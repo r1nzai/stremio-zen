@@ -1,1 +1,20 @@
+//! stremio-core on the desktop. Core does the thinking; this gives it a network, a disk and a
+//! clock ([`DesktopEnv`]), starts it ([`Bridge`]), and turns its state into what the screens draw
+//! ([`Title`], [`Row`]). See `specs/architecture.md`.
 
+mod cache;
+mod env;
+mod merge;
+mod model;
+mod runtime;
+mod store;
+mod timing;
+mod views;
+
+pub use env::DesktopEnv;
+pub use merge::{Merged, merge};
+pub use model::{AppModel, AppModelField as Field};
+pub use runtime::{Bridge, Change, StartError};
+pub use stremio_core::runtime::msg::Event;
+pub use timing::HostTiming;
+pub use views::{Addon, Resume, Row, RowState, Shape, Title, keep_ready};

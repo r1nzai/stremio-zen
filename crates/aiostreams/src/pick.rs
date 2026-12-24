@@ -19,9 +19,8 @@ pub fn play_best(results: &[Stream], binge_group: Option<&str>) -> Option<Choice
             .filter(|(_, stream)| stream.playable().is_ok())
     };
     let cached = |stream: &Stream| stream.cached == Some(true);
-    let same = |stream: &Stream| {
-        binge_group.is_some() && stream.binge_group.as_deref() == binge_group
-    };
+    let same =
+        |stream: &Stream| binge_group.is_some() && stream.binge_group.as_deref() == binge_group;
     playable()
         .find(|(_, s)| same(s) && cached(s))
         .or_else(|| playable().find(|(_, s)| cached(s)))

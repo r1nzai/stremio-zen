@@ -183,16 +183,19 @@ impl Stream {
         parts.extend(file.resolution.clone());
         parts.extend(file.quality.clone());
         parts.extend(file.visual_tags.iter().cloned());
-        parts.extend(file.audio_tags.first().map(|tag| {
-            match file.audio_channels.first() {
-                Some(channels) => format!("{tag} {channels}"),
-                None => tag.clone(),
-            }
-        }));
+        parts.extend(
+            file.audio_tags
+                .first()
+                .map(|tag| match file.audio_channels.first() {
+                    Some(channels) => format!("{tag} {channels}"),
+                    None => tag.clone(),
+                }),
+        );
         parts.extend(self.size_label());
-        parts.extend(self.cached.map(|cached| {
-            if cached { "cached" } else { "not cached" }.to_owned()
-        }));
+        parts.extend(
+            self.cached
+                .map(|cached| if cached { "cached" } else { "not cached" }.to_owned()),
+        );
         if parts.is_empty() {
             parts.extend(self.filename.clone());
         }

@@ -12,7 +12,10 @@ const UUID: &str = "11111111-2222-4333-8444-555555555555";
 
 /// Answers every request on one port with `status` and `body`; the returned future is what the
 /// first request said.
-async fn serve(status: &'static str, body: &'static str) -> (String, tokio::task::JoinHandle<String>) {
+async fn serve(
+    status: &'static str,
+    body: &'static str,
+) -> (String, tokio::task::JoinHandle<String>) {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let base = format!("http://{}", listener.local_addr().unwrap());
     let served = tokio::spawn(async move {
@@ -41,7 +44,10 @@ fn client(base: &str) -> Client {
 #[tokio::test]
 async fn searches_and_reads_everything_it_parsed() {
     let (base, served) = serve("200 OK", BODY).await;
-    let found = client(&base).search("series", "tt0000001:1:2").await.unwrap();
+    let found = client(&base)
+        .search("series", "tt0000001:1:2")
+        .await
+        .unwrap();
 
     let request = served.await.unwrap().to_lowercase();
     assert!(request.starts_with("get /api/v1/search?type=series&id=tt0000001%3a1%3a2 "));
@@ -52,7 +58,10 @@ async fn searches_and_reads_everything_it_parsed() {
     let first = &found.results[0];
     assert_eq!(first.parsed_file.resolution.as_deref(), Some("2160p"));
     assert_eq!(first.parsed_file.visual_tags, ["DV", "HDR10+"]);
-    assert_eq!(first.parsed_file.audio_tracks[1].lang.as_deref(), Some("hin"));
+    assert_eq!(
+        first.parsed_file.audio_tracks[1].lang.as_deref(),
+        Some("hin")
+    );
     assert!(first.parsed_file.audio_tracks[2].commentary);
     assert_eq!(first.request_headers["Referer"], "https://ref.example/");
     assert_eq!(

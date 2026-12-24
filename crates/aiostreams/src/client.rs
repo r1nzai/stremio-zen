@@ -261,9 +261,14 @@ mod tests {
             read(StatusCode::from_u16(status).unwrap(), body.as_bytes()).unwrap_err()
         };
         let api = |code: &str| {
-            format!(r#"{{"success":false,"detail":null,"data":null,"error":{{"code":"{code}","message":"m"}}}}"#)
+            format!(
+                r#"{{"success":false,"detail":null,"data":null,"error":{{"code":"{code}","message":"m"}}}}"#
+            )
         };
-        assert!(matches!(refused(400, &api("USER_INVALID_DETAILS")), Error::Credentials));
+        assert!(matches!(
+            refused(400, &api("USER_INVALID_DETAILS")),
+            Error::Credentials
+        ));
         assert!(matches!(refused(500, &api("OTHER")), Error::Refused(m) if m == "m"));
         assert!(matches!(refused(502, "<html>"), Error::Unreachable));
         assert!(matches!(refused(429, "slow down"), Error::TooMany));

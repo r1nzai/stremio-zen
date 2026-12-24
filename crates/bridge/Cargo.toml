@@ -1,5 +1,24 @@
 [package]
 name = "bridge"
+description = "stremio-core on the desktop: its Env, the app's model, and what the screens read."
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
+
+[dependencies]
+stremio-core.workspace = true
+chrono = "0.4"
+futures = "0.3"
+http = "1"
+reqwest = { version = "0.13.5", default-features = false, features = ["native-tls", "gzip", "system-proxy"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+serde_path_to_error = "0.1"
+tokio = { version = "1", features = ["rt-multi-thread", "time", "sync", "macros"] }
+tracing = "0.1"
+unicode-normalization = "0.1"
+url = "2"
+
+[dev-dependencies]
+tempfile = "3"
+tokio = { version = "1", features = ["net", "io-util"] }

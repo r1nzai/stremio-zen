@@ -19,7 +19,7 @@ gpui = { git = "https://github.com/r1nzai/gpui", rev = "a5c5dc39c818a329d4ceff86
 gpui_platform = { git = "https://github.com/r1nzai/gpui", rev = "a5c5dc39c818a329d4ceff86c72f3946176e8348", features = ["font-kit", "wayland", "x11"] }
 
 # Upstream, 0.72.0. Its crate version never changes, so the rev is the version.
-stremio-core = { git = "https://github.com/Stremio/stremio-core", rev = "e0b1862f", features = ["derive", "env-future-send"] }
+stremio-core = { git = "https://github.com/Stremio/stremio-core", rev = "e0b1862fd4b5a1f5714dba4d824ead0f580e9372", features = ["derive", "env-future-send"] }
 
 [profile.release]
 lto = "thin"
