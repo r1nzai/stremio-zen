@@ -39,6 +39,7 @@ use crate::{
     frame::{TOP, icon_button, window_buttons},
     look::{OnPicture, round, round_card},
     mini::{Mini, Place},
+    remembered::{change, looks},
 };
 
 /// The controls go this long after the pointer stops.
@@ -262,7 +263,12 @@ impl Watch {
                 cx.background_executor().timer(rest).await;
             }
         });
+        let looks = looks(&bridge);
         let mut state = player.state();
+        if let Some(volume) = looks.volume {
+            state.volume = volume.clamp(0.0, 100.0);
+            player.set_volume(state.volume);
+        }
         state.speed = tracks.title.speed.unwrap_or(1.0);
         player.set_speed(state.speed);
         let this = Self {
@@ -288,7 +294,7 @@ impl Watch {
             looked_ahead: false,
             stays: false,
             mini: None,
-            place: Place::default(),
+            place: looks.mini,
             pointed_at: false,
             mini_focus: cx.focus_handle(),
             art,
@@ -322,8 +328,9 @@ impl Watch {
         Some(&self.asked.keep.video)
     }
 
-    pub fn time(&self) -> f64 {
-        self.state.time
+    /// Where it is, and in how long a file.
+    pub fn time(&self) -> (f64, Option<f64>) {
+        (self.state.time, self.state.duration)
     }
 
     pub fn is_closing(&self) -> bool {
@@ -529,6 +536,13 @@ impl Watch {
     pub fn save(&mut self) {
         self.keep();
         self.kept = None;
+        let place = self.mini.as_ref().map_or(self.place, |mini| mini.place);
+        // A boost was for this one's sound.
+        let volume = self.state.volume.min(100.0);
+        change(&self.bridge, |looks| {
+            looks.mini = place;
+            looks.volume = Some(volume);
+        });
     }
 
     /// Changes something and shows it at once, without waiting to hear it back.

@@ -30,6 +30,8 @@ Request headers go in `http-header-fields`. mpv splits that on commas, so each i
 
 **Servers that close the connection.** Until 0.12.0 a film could end where it stood right after a start or a seek, on Windows with the libmpv the official app installs. FFmpeg keeps the connection it had for the next request though it asked the server to close it, Windows answers "reset" (-10054), and mpv takes that for the end of the film. `stream-lavf-o` with `reconnect=1,reconnect_on_network_error=1` makes it connect again at once. *Confirmed* under Wine with that file: a start at 1:40 in a film failed on a server that closes and works with the options, on a server that keeps the connection too. The shell sets options of this family itself. Not seen with Linux's older FFmpeg.
 
+**Another release may be longer or shorter.** What was left is a second in one file. In another it's the same second, as other cuts mostly differ by their credits; with a film at television's 25 pictures a second instead of 23.976 it's that second in the faster one; and past the end of a shorter file it's the same share of it, instead of its end, which would count as watched. `start_in` in `player/src/player.rs`, since 0.12.1.
+
 ## Two windows as one
 
 There's one window to whoever uses it, and it's the app's: its title bar, its place in the taskbar and Alt+Tab, its snapping, its fullscreen. While something plays it's see-through, and a second window with mpv's picture lies exactly under it. In code: `player::window::VideoWindow`.
@@ -112,7 +114,7 @@ Rinzai, 2026-12-24: "i dont see a way to go to the next episode or see the episo
 
 **Changing episode**
 - What's on plays on until a release of the other one is there, with a line saying it's being looked for and a way to cancel. If there's none it says why, and nothing changes.
-- **The same release group** is taken first (AIOStreams' `bingeGroup`), then the same group's release in the same resolution and quality, then the first cached one: `aiostreams::play_best`.
+- **The release chosen for the series** is taken, and without one the same as is playing: its file name or group in the same resolution, from the same service. Then the best one: `Played::next` in `app/src/title.rs`, and [aiostreams.md](aiostreams.md).
 - The one before is saved and let go of before the next begins, so each keeps its own position.
 - Five minutes before the end the next episode is searched for, so that it starts at once.
 

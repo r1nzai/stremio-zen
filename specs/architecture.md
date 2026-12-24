@@ -74,3 +74,11 @@ GPUI has its own executor. Work from tokio reaches it through a channel that a G
 - The Stremio session key lives in core's `profile` key. The official web app keeps it in browser storage the same way. Moving it to Credential Manager is phase 4 work.
 - `STREMIO_ZEN_AIOSTREAMS` gives an addon link for one session, for testing; nothing is saved.
 - Links that contain credentials (manifest URLs, debrid links) are treated as secrets: redacted in logs, in `Debug` output and in errors.
+
+## When it goes wrong
+
+A panic on the main thread ends the app: on Windows it can't go back through Windows' own calls. Since 0.12.1 (`app/src/crashes.rs`) its message and where it happened are written to `last-crash.txt` and `log.txt` before that, and the next start says so with a button to the file. `log.txt` starts anew each time and the one before is `log-before.txt`. *Confirmed* under Wine with a finished build: the first panic's message is there, and not only the second one that ends the app.
+
+`request_animation_frame` and `current_view` in GPUI may only be called while drawing. In a click they panic; `refresh` is for that. This was the crash of the row's arrows: every press in 0.12.0 and before.
+
+What's still to be written down when the window closes is written by `Root::finish`: the position, and changes that wait for their *Undo*. Until 0.12.1 it wasn't called when the window was closed by its cross, so changes of the last 30 seconds were lost.

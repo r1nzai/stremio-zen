@@ -9,9 +9,12 @@ use zen::{
     TextSize, ZenTextExt,
 };
 
+use serde::{Deserialize, Serialize};
+
 use crate::{
     grid::Grid,
     menus::What,
+    remembered::{Looks, change},
     root::{Page, Root},
 };
 
@@ -24,8 +27,8 @@ const ORDERS: [(Order, &str, &str); 5] = [
 ];
 
 /// How far it's watched, as the marks on the posters have it.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-enum Which {
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Which {
     #[default]
     Any,
     Unwatched,
@@ -67,9 +70,13 @@ pub struct Library {
 }
 
 impl Library {
-    pub fn new(order: Order) -> Self {
+    /// As it was left. What it was looked through for isn't: it would hide the rest for no reason
+    /// that's still known.
+    pub fn new(order: Order, looks: Looks) -> Self {
         Self {
             order,
+            kind: looks.library_kind,
+            which: looks.library_which,
             ..Self::default()
         }
     }
@@ -207,6 +214,10 @@ impl Root {
                                         library.which = Which::Any;
                                         library.looked_for.clear();
                                     });
+                                    change(&this.bridge, |looks| {
+                                        looks.library_kind = None;
+                                        looks.library_which = Which::Any;
+                                    });
                                     this.library_typed += 1;
                                     cx.notify();
                                 })),
@@ -233,7 +244,8 @@ impl Root {
                 .child(name)
                 .on_click(cx.listener(move |this, _, _, cx| {
                     let kind = kind.clone();
-                    this.library.show(|library| library.kind = kind);
+                    this.library.show(|library| library.kind = kind.clone());
+                    change(&this.bridge, |looks| looks.library_kind = kind);
                     cx.notify();
                 }))
         };
@@ -253,6 +265,7 @@ impl Root {
                     .child(name)
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.library.show(|library| library.which = which);
+                        change(&this.bridge, |looks| looks.library_which = which);
                         cx.notify();
                     }))
             }),

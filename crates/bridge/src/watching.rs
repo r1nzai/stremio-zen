@@ -92,6 +92,8 @@ pub struct Left {
     pub at: f64,
     /// 0 to 1.
     pub progress: f32,
+    /// How long the file was, in seconds. Another release of it may not be.
+    pub whole: Option<f64>,
 }
 
 /// The last position, on disk for when the app doesn't get to say it's done.
@@ -363,6 +365,7 @@ pub(crate) fn left(item: &LibraryItem) -> Left {
             .unwrap_or_else(|| item.id.clone()),
         at: item.state.time_offset as f64 / 1000.0,
         progress: (item.progress() / 100.0) as f32,
+        whole: (item.state.duration > 0).then_some(item.state.duration as f64 / 1000.0),
     }
 }
 

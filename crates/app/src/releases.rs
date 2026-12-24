@@ -10,9 +10,10 @@ use zen::{
 use crate::{
     look::round,
     menus::{release_menu, with_menu},
+    remembered::change,
     root::Root,
     streams::Streams,
-    title::{Showing, TitlePage},
+    title::{Showing, Takes, TitlePage},
 };
 
 const RELEASE: f32 = 62.0;
@@ -100,9 +101,17 @@ impl Root {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let best = play_best(&data.results, None).map(|choice| choice.index);
+        let best = play_best(&data.results).map(|choice| choice.index);
+        let last = page.takes(data).filter(|(_, takes)| *takes == Takes::Again);
+        let last = last.map(|(choice, _)| choice.index);
+        let forgets = page.has_chosen();
         let fitting =
             |showing| (0..data.results.len()).filter(move |&at| fits(&data.results[at], showing));
+        // Chosen for another title, it may leave nothing of this one.
+        let now = match page.showing {
+            other if fitting(other).next().is_none() => Showing::All,
+            showing => showing,
+        };
         let pills = [
             (Showing::All, "All"),
             (Showing::Cached, "Cached"),
@@ -110,17 +119,22 @@ impl Root {
         ]
         .map(|(showing, name)| {
             Pill::new(name)
-                .active(page.showing == showing)
+                .active(now == showing)
                 .child(format!("{name} {}", fitting(showing).count()))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     if let Some(page) = &mut this.title {
                         page.showing = showing;
+                        change(&this.bridge, |looks| looks.releases = showing);
                         page.releases_scroll.set_offset(gpui::Point::default());
                         cx.notify();
                     }
                 }))
         });
-        let kept: Vec<usize> = fitting(page.showing).collect();
+        // The one used last is first: it's what's most often looked for.
+        let mut kept: Vec<usize> = fitting(now).collect();
+        if let Some(at) = kept.iter().position(|at| Some(*at) == last) {
+            kept[..=at].rotate_right(1);
+        }
         let trouble = (!data.errors.is_empty()).then(|| {
             let sources: Vec<_> = data
                 .errors
@@ -138,7 +152,14 @@ impl Root {
         let mut draw = |rows: std::ops::Range<usize>| {
             let drawn: Vec<_> = rows
                 .clone()
-                .map(|n| release(kept[n], &data.results[kept[n]], best, room, cx))
+                .map(|n| {
+                    let (at, stream) = (kept[n], &data.results[kept[n]]);
+                    let marks = [
+                        (last == Some(at)).then_some("Last used"),
+                        (best == Some(at)).then_some("Best"),
+                    ];
+                    release(at, stream, marks, forgets, room, cx)
+                })
                 .collect();
             div()
                 .child(div().h(px(RELEASE * rows.start as f32)))
@@ -189,7 +210,8 @@ fn joined<'a>(parts: impl IntoIterator<Item = &'a Option<String>>) -> String {
 fn release(
     at: usize,
     stream: &Stream,
-    best: Option<usize>,
+    marks: [Option<&'static str>; 2],
+    forgets: bool,
     room: Pixels,
     cx: &mut Context<Root>,
 ) -> impl IntoElement + use<> {
@@ -279,7 +301,10 @@ fn release(
                         .items_center()
                         .gap(px(6.0))
                         .children(
-                            (best == Some(at)).then(|| Badge::new().flex_none().child("Best")),
+                            marks
+                                .into_iter()
+                                .flatten()
+                                .map(|mark| Badge::new().flex_none().child(mark)),
                         )
                         .children(
                             file.visual_tags
@@ -319,7 +344,7 @@ fn release(
         round(cx),
         true,
         row.into_any_element(),
-        release_menu(&cx.weak_entity(), at, link),
+        release_menu(&cx.weak_entity(), at, link, forgets),
         cx,
     ))
 }

@@ -435,6 +435,7 @@ fn resume(item: &LibraryItem, new_episodes: usize) -> Resume {
         video,
         at,
         progress,
+        ..
     } = left(item);
     Resume {
         video,

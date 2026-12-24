@@ -1,5 +1,5 @@
-//! What was chosen while watching, for the next time: the sound and the subtitles of a title, and
-//! when a release's subtitles show.
+//! What was chosen while watching, for the next time: the release, the sound and the subtitles of a
+//! title, and when a release's subtitles show.
 //!
 //! Core has a place for this too, but only finds it again for a stream with the same link, and a
 //! debrid service gives a new one each time. So it's a file of our own, on this machine alone.
@@ -7,7 +7,7 @@
 
 use std::sync::{Arc, Mutex};
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use stremio_core::runtime::{Env, EnvFutureExt};
 
 use crate::{Bridge, DesktopEnv, Order};
@@ -98,6 +98,10 @@ pub(crate) struct Choices {
     /// The last one changed is last.
     titles: Vec<(String, ForTitle)>,
     releases: Vec<(String, ForRelease)>,
+    /// What was played of each title, as whoever found it knows it again.
+    played: Vec<(String, serde_json::Value)>,
+    /// How the app was left, as it knows it.
+    looks: serde_json::Value,
 }
 
 pub(crate) type Shared = Arc<Mutex<Choices>>;
@@ -133,6 +137,29 @@ impl Bridge {
 
     pub fn set_release(&self, release: &str, choice: ForRelease) {
         self.change_choices(|all| put(&mut all.releases, release, choice, RELEASES));
+    }
+
+    /// The release of a title that was played last, by [`crate::Title::key`].
+    pub fn played_of<T: DeserializeOwned>(&self, title: &str) -> Option<T> {
+        let played = find(&self.choices.lock().expect("choices").played, title);
+        serde_json::from_value(played).ok()
+    }
+
+    /// None forgets it.
+    pub fn set_played(&self, title: &str, played: Option<impl Serialize>) {
+        let played = serde_json::to_value(played).unwrap_or_default();
+        self.change_choices(|all| put(&mut all.played, title, played, TITLES));
+    }
+
+    /// How the app was left, as [`Bridge::keep_looks`] was told it.
+    pub fn looks<T: DeserializeOwned>(&self) -> Option<T> {
+        let looks = self.choices.lock().expect("choices").looks.clone();
+        serde_json::from_value(looks).ok()
+    }
+
+    pub fn keep_looks(&self, looks: &impl Serialize) {
+        let looks = serde_json::to_value(looks).unwrap_or_default();
+        self.change_choices(|all| all.looks = looks);
     }
 
     /// By the id in the library.

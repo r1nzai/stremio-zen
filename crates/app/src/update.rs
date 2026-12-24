@@ -33,7 +33,7 @@ use crate::{
 };
 
 /// The commit this was built from (`build.rs`); empty outside a git checkout.
-const COMMIT: &str = env!("STREMIO_ZEN_COMMIT");
+pub const COMMIT: &str = env!("STREMIO_ZEN_COMMIT");
 const REPOSITORY: &str = "https://api.github.com/repos/r1nzai/stremio-zen";
 const SCRIPT: &str = "tools/update-from-source.ps1";
 /// An installed copy may be on a PC that never built one.

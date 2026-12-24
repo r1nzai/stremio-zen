@@ -1,6 +1,6 @@
 # Progress
 
-**Phase 1, the spike.** Version 0.12.0. Last updated 2026-12-24.
+**Phase 1, the spike.** Version 0.12.1. Last updated 2026-12-24.
 
 The spike runs on Rinzai's PC. Seen there in screenshots on 2026-12-24: the window with its own title bar, Board with real addons and posters, Continue Watching, a series with its episodes, and 26 releases from their own AIOStreams. They have since played something there: the controls, the audio and subtitle menus and the volume work well enough to complain about. **Not told yet: how the picture itself behaves**, and everything else in [WINDOWS.md](WINDOWS.md).
 
@@ -28,6 +28,7 @@ Seen working on Linux, with the made-up addons of `tools/demo.py`, unless it say
 - **Speed page.** Memory, start, addon times, AIOStreams' time and the time to a picture.
 - `tools/measure.ps1` for both apps. *Never run.*
 - **The installer.** Setup, uninstaller, icon, one running copy, and its own libmpv ([installer.md](installer.md)). Tried under Wine, from the setup to a film playing.
+- **It opens as it was left**, and a crash leaves its reason behind ([design.md](design.md#whats-remembered), [architecture.md](architecture.md)).
 - **Updating from source.** The Updates page, the hourly look and the script, tried here against a made-up repository.
 
 ## From Rinzai's first look
@@ -59,6 +60,10 @@ Seen working on Linux, with the made-up addons of `tools/demo.py`, unless it say
 | "and where do i see my library": beside Board, Ctrl+2 ([design.md](design.md#library)) | 0.12.0 |
 | "get me an installer ready so i can try this out properly": [installer.md](installer.md) | 0.12.0 |
 | Found while trying it under Wine: with the official app's libmpv on Windows, a film could end where it stood after a seek, when the server closes its connections ([player.md](player.md)) | 0.12.0 |
+| "it doesnt seem to remember which debrid i chose": the release picked for a film or series is taken from then on ([aiostreams.md](aiostreams.md)) | 0.12.1 |
+| "does it remember which tab i chose in library?": now it does, with the releases' filter, the volume, the window and the small player ([design.md](design.md#whats-remembered)) | 0.12.1 |
+| "hitting next on one of the carousels not only clicked the card behind but also crashed the app": both, on every press, in every version before. Reproduced with 0.12.0's Windows build: it ends in the same place as the crash Windows recorded on the PC. A crash leaves its reason now ([architecture.md](architecture.md)) | 0.12.1 |
+| Found on the way: after opening a title from Library or Search the keys did nothing; closing the window lost changes of the last 30 seconds | 0.12.1 |
 | "lets also see if we can do a PIP mode", "no last phase is fine": phase 8, with what's known of it in [player.md](player.md) | phase 8 |
 
 ## Next

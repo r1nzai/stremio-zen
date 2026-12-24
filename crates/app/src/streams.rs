@@ -5,7 +5,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use aiostreams::{SearchData, Stream, play_best};
+use aiostreams::{Known, SearchData, Stream};
 use bridge::{Addon, Episode, Title, ToWatch};
 use gpui::{AppContext, Context, Window};
 use player::Media;
@@ -15,6 +15,7 @@ use zen::{Toast, Tone};
 use crate::{
     menus::What,
     root::Root,
+    title::{Played, say_instead},
     watch::{Asked, Watch, WatchError, audio_languages},
 };
 
@@ -229,7 +230,7 @@ impl Root {
             self.choose(video.clone(), window, cx);
         }
         let for_it = video.clone();
-        let then: Then = Box::new(move |this, streams, _, cx| {
+        let then: Then = Box::new(move |this, streams, window, cx| {
             let Some(watch) = this.watch.clone() else {
                 return;
             };
@@ -239,10 +240,25 @@ impl Root {
             }
             let found = match streams {
                 Streams::Ready(data) => {
-                    let like = &watch.read(cx).release().clone();
-                    play_best(&data.results, Some(like))
-                        .map(|choice| data.results[choice.index].clone())
-                        .ok_or_else(|| "AIOStreams has no release of it that plays.".to_owned())
+                    // What was chosen for the series, or else what plays now.
+                    let now = Known::from(watch.read(cx).release());
+                    let key = watch.read(cx).title().key().to_owned();
+                    let played = this.bridge.played_of(&key).filter(|p: &Played| p.chosen);
+                    let played = played.unwrap_or(Played {
+                        what: now.clone(),
+                        chosen: false,
+                    });
+                    match Played::next(Some(&played), true, &data) {
+                        Some((choice, takes)) => {
+                            let stream = data.results[choice.index].clone();
+                            // Once is enough: it's told when it changes.
+                            if now.find(std::slice::from_ref(&stream)).is_none() {
+                                say_instead(takes, &stream, window, cx);
+                            }
+                            Ok(stream)
+                        }
+                        None => Err("AIOStreams has no release of it that plays.".to_owned()),
+                    }
                 }
                 Streams::Failed(why) => Err(why),
                 Streams::None | Streams::Waiting => return,
@@ -255,10 +271,12 @@ impl Root {
             match asked {
                 Ok(mut asked) => {
                     let left = this.bridge.read(|model| model.left(&asked.title));
-                    asked.media.start = left
-                        .filter(|left| left.video == for_it)
-                        .map_or(0.0, |left| left.at);
+                    if let Some(left) = left.filter(|left| left.video == for_it) {
+                        asked.media.start = left.at;
+                        asked.media.start_of = left.whole;
+                    }
                     this.later.drop_for(What::StopResuming, &asked.title);
+                    this.keep_played(&asked.keep.title, &asked.release, false);
                     watch.update(cx, |watch, cx| watch.play_instead(asked, cx));
                 }
                 Err(why) => watch.update(cx, |watch, cx| watch.found_nothing(why, cx)),

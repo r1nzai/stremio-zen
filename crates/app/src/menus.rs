@@ -256,12 +256,14 @@ pub fn release_menu(
     this: &WeakEntity<Root>,
     at: usize,
     link: Option<SharedString>,
+    forgets: bool,
 ) -> impl Fn(&mut Window, &mut App) -> Vec<MenuEntry> + 'static {
     let this = this.clone();
     move |_, _| {
         let this = this.clone();
         let copied = link.clone();
-        vec![
+        let forget = this.clone();
+        let mut entries = vec![
             MenuItem::new("Play")
                 .icon(icon(IconName::Play))
                 .disabled(link.is_none())
@@ -281,7 +283,18 @@ pub fn release_menu(
                     }
                 })
                 .into(),
-        ]
+        ];
+        if forgets {
+            entries.push(
+                MenuItem::new("Forget the release I chose")
+                    .icon(icon(IconName::XMark))
+                    .on_select(move |_, cx| {
+                        let _ = forget.update(cx, |this, cx| this.forget_played(cx));
+                    })
+                    .into(),
+            );
+        }
+        entries
     }
 }
 

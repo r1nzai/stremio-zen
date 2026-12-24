@@ -11,6 +11,7 @@ use gpui::{
     LayerEffects, LayoutId, Pixels, Point, Size, Window, black, bounds, point, px, quad, size,
     transparent_black,
 };
+use serde::{Deserialize, Serialize};
 use zen::ease;
 
 use crate::frame::TOP;
@@ -27,7 +28,8 @@ const GLIDE: Duration = Duration::from_millis(220);
 const SLACK: f32 = 5.0;
 
 /// Which corner it's in, and how wide it was made.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Place {
     right: bool,
     bottom: bool,

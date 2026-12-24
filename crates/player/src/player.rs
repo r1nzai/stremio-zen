@@ -24,6 +24,8 @@ pub struct Media {
     pub headers: HashMap<String, String>,
     /// Seconds.
     pub start: f64,
+    /// How long the file was that `start` is a place in, if it may have been another.
+    pub start_of: Option<f64>,
     /// Languages in order of preference, as `eng` or `en`. Empty leaves it to the file.
     pub audio: Vec<String>,
 }
@@ -85,6 +87,24 @@ struct Shared {
     louder: Option<f64>,
     /// The file asked for last has begun: what's heard before that is of the one before.
     begun: bool,
+    /// Where it was told to start, and in how long a file, until it's known how long this one is.
+    start: Option<(f64, Option<f64>)>,
+    /// On its way to where it starts instead. It hasn't begun before it's there.
+    going: Option<f64>,
+    /// There's a picture or sound.
+    restarted: bool,
+}
+
+impl Shared {
+    /// It has begun, as soon as it has a picture and is where it should start.
+    fn show(&mut self) {
+        let there = self.restarted && self.start.is_none() && self.going.is_none();
+        if there && self.state.phase == Phase::Loading {
+            self.state.phase = Phase::Showing;
+            let asked = self.asked_at.take();
+            self.state.first_frame_ms = asked.map(|asked| asked.elapsed().as_millis() as u64);
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -103,8 +123,9 @@ const OBSERVED: &[(&str, Format)] = &[
     ("paused-for-cache", Format::Flag),
     ("seeking", Format::Flag),
     ("eof-reached", Format::Flag),
-    ("time-pos", Format::Double),
+    // They're told in this order: how long it is, and then where in that.
     ("duration", Format::Double),
+    ("time-pos", Format::Double),
     ("demuxer-cache-time", Format::Double),
     ("volume", Format::Double),
     ("mute", Format::Flag),
@@ -258,6 +279,9 @@ impl Player {
             };
             shared.asked_at = Some(Instant::now());
             shared.begun = false;
+            shared.start = (media.start > 0.0).then_some((media.start, media.start_of));
+            shared.going = None;
+            shared.restarted = false;
         }
         let start = if media.start > 0.0 {
             format!("{:.3}", media.start)
@@ -506,20 +530,42 @@ impl Mpv {
         unsafe { (self.library.functions.terminate_destroy)(self.handle) };
     }
 
+    /// Once it's known how long the file is, goes to where it should have started.
+    fn start_right(&self, shared: &mut Shared, told: &str) {
+        if !shared.begun {
+            return;
+        }
+        if let Some(now) = shared.state.duration
+            && let Some((start, was)) = shared.start.take()
+            && let Some(to) = start_in(start, was, now)
+        {
+            shared.going = Some(to);
+            self.command(&["seek", &format!("{to:.3}"), "absolute"]);
+            // It may have paused itself at the end.
+            self.set("pause", "no");
+        }
+        if told == "time-pos" {
+            // It would have been told how long it is before that.
+            shared.start = None;
+            shared.going = shared
+                .going
+                .filter(|to| (shared.state.time - to).abs() > 3.0);
+        }
+        shared.show();
+    }
+
     fn apply(&self, event: &RawEvent, shared: &mut Shared) {
         let state = &mut shared.state;
         match event.id {
             event::START_FILE => {
                 state.phase = Phase::Loading;
                 shared.begun = true;
+                state.duration = None;
             }
             // Comes after each seek too.
-            event::PLAYBACK_RESTART if shared.begun && state.phase == Phase::Loading => {
-                state.phase = Phase::Showing;
-                state.first_frame_ms = shared
-                    .asked_at
-                    .take()
-                    .map(|asked| asked.elapsed().as_millis() as u64);
+            event::PLAYBACK_RESTART if shared.begun => {
+                shared.restarted = true;
+                shared.show();
             }
             event::END_FILE => {
                 // SAFETY: this event's data is an `mpv_event_end_file`, which starts so.
@@ -565,10 +611,27 @@ impl Mpv {
                     name if event.reply == DETAIL => state.detail(name, value),
                     name => state.set(name, value),
                 }
+                self.start_right(shared, name.unwrap_or_default());
             }
             _ => {}
         }
     }
+}
+
+/// Where in a file of `now` seconds is what was at `start` in one of `was`. None where it is.
+fn start_in(start: f64, was: Option<f64>, now: f64) -> Option<f64> {
+    /// A film's 24 pictures a second shown as television's 25, which some releases are.
+    const FASTER: f64 = 24_000.0 / 1001.0 / 25.0;
+    let ratio = was.map(|was| now / was);
+    let sped_up = ratio.is_some_and(|ratio| {
+        (ratio / FASTER - 1.0).abs() < 0.002 || (ratio * FASTER - 1.0).abs() < 0.002
+    });
+    // Another cut mostly differs by its credits, so the second is the same. Past its end there's
+    // only the share of it to go by.
+    if !sped_up && start < now - 1.0 || ratio.is_some_and(|ratio| (ratio - 1.0).abs() < 0.002) {
+        return None;
+    }
+    Some(ratio.map_or(0.0, |ratio| start * ratio).clamp(0.0, now))
 }
 
 /// `text` with its web addresses taken out: a stream's is a credential, and logs get passed on.
@@ -704,6 +767,26 @@ impl State {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn starts_at_the_same_place_in_another_cut() {
+        use super::start_in;
+        let hour = 3600.0;
+        // The same file, one with longer credits, and nothing known.
+        assert_eq!(start_in(hour, Some(6000.0), 6001.0), None);
+        assert_eq!(start_in(hour, Some(6000.0), 6400.0), None);
+        assert_eq!(start_in(hour, None, 6000.0), None);
+        // From television, and back.
+        let to = start_in(hour, Some(6000.0), 6000.0 * 0.95904).unwrap();
+        assert!((to - 3452.5).abs() < 1.0, "{to}");
+        let to = start_in(hour, Some(6000.0), 6000.0 / 0.95904).unwrap();
+        assert!((to - 3753.7).abs() < 1.0, "{to}");
+        // Past its end.
+        assert_eq!(start_in(hour, Some(6000.0), 3000.0), Some(1800.0));
+        assert_eq!(start_in(hour, None, 3000.0), Some(0.0));
+        // Its very end is its end.
+        assert_eq!(start_in(5999.9, Some(6000.0), 6000.0), None);
+    }
+
     #[test]
     fn turns_colours_round() {
         assert_eq!(super::alpha_first("#FFFF0080"), "#80FFFF00");

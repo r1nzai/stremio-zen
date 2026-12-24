@@ -20,6 +20,9 @@ pub const GAP: f32 = 16.0;
 pub struct Shelf {
     scroll: ScrollHandle,
     glide: Rc<Cell<Option<Glide>>>,
+    /// The arrow that was pressed, until the pointer leaves it. It stays there at the row's end, or
+    /// the next press would be on the poster under it.
+    pressed: Rc<Cell<Option<bool>>>,
 }
 
 #[derive(Clone, Copy)]
@@ -31,7 +34,8 @@ struct Glide {
 
 impl Shelf {
     /// A screenful further, `ahead` or back, ending on a whole item.
-    fn page(&self, ahead: bool, item: Pixels, window: &Window) {
+    fn page(&self, ahead: bool, item: Pixels, window: &mut Window) {
+        self.pressed.set(Some(ahead));
         let now = self
             .glide
             .get()
@@ -44,7 +48,9 @@ impl Shelf {
             to: to.clamp(-self.scroll.max_offset().x, px(0.0)),
             since: Instant::now(),
         }));
-        window.request_animation_frame();
+        // Not `request_animation_frame`: outside of drawing GPUI doesn't know for whom, and
+        // panics.
+        window.refresh();
     }
 
     fn step(&self, window: &Window) {
@@ -92,14 +98,17 @@ impl Shelf {
             .collect();
         let (offset, most) = (self.scroll.offset().x, self.scroll.max_offset().x);
         let group = SharedString::from(format!("{id}-row"));
-        let arrow = |ahead: bool, shown: bool| {
+        let arrow = |ahead: bool, leads: bool| {
+            let shown = leads || self.pressed.get() == Some(ahead);
             shown.then(|| {
                 let (shelf, group) = (self.clone(), group.clone());
+                let pressed = self.pressed.clone();
                 let button = Button::new(ElementId::from((id.clone(), usize::from(ahead))))
                     .variant(ButtonVariant::Secondary)
                     .size(ButtonSize::Icon)
                     .label(if ahead { "Further" } else { "Back" })
                     .focusable(false)
+                    .disabled(!leads)
                     .child(
                         Icon::new(if ahead {
                             IconName::ChevronRight
@@ -108,15 +117,23 @@ impl Shelf {
                         })
                         .size(px(20.0)),
                     )
-                    .on_click(move |_, window, _| {
-                        shelf.page(ahead, item, window);
-                        window.refresh();
-                    });
+                    .on_click(move |_, window, _| shelf.page(ahead, item, window));
                 let place = div()
+                    .id(ElementId::from((id.clone(), 2 + usize::from(ahead))))
                     .absolute()
                     .top(px((height - 40.0) / 2.0))
+                    // What's under it isn't pressed, nor pointed at. The wheel still moves the row.
+                    .block_mouse_except_scroll()
+                    .on_hover(move |over, window, _| {
+                        if !over && pressed.get() == Some(ahead) {
+                            pressed.set(None);
+                            window.refresh();
+                        }
+                    })
                     .opacity(0.0)
                     .group_hover(group, |s| s.opacity(1.0))
+                    // The row isn't pointed at then either.
+                    .hover(|s| s.opacity(1.0))
                     .child(button);
                 if ahead {
                     place.right(px(16.0))

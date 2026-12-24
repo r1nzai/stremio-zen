@@ -225,6 +225,8 @@ impl Root {
             .flex()
             .items_center()
             .window_control_area(WindowControlArea::Drag)
+            // The page's own under it isn't pressed.
+            .occlude()
             .when(!bare, |bar| {
                 bar.bg(t.background.color(0.6))
                     .backdrop_blur(px(24.0))

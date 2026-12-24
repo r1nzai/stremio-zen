@@ -6,5 +6,5 @@ mod pick;
 mod types;
 
 pub use client::{Account, Client, Error, Health};
-pub use pick::{Choice, play_best};
+pub use pick::{Again, Choice, Known, play_best};
 pub use types::{MediaTrack, Note, ParsedFile, SearchData, Stream, Unplayable};

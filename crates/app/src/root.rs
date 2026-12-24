@@ -24,6 +24,7 @@ use crate::{
     library::Library,
     menus::Later,
     mini::with_hole,
+    remembered::looks,
     search::Search,
     speed::Speed,
     streams::{Found, Then},
@@ -96,6 +97,8 @@ pub struct Root {
     /// To play as soon as the one before has let go.
     pub next: Option<Asked>,
     refresh: Option<Task<()>>,
+    /// Until the window has stopped being moved.
+    pub moved: Option<Task<()>>,
     _changes: Task<()>,
 }
 
@@ -111,12 +114,13 @@ impl Root {
         let art = cx.new(|_| Art::new(folder.join("art"), bridge.tokio()));
         cx.observe(&art, |_, _, cx| cx.notify()).detach();
         cx.on_app_quit(|this, cx| {
-            this.save_position(cx);
-            this.change_all_now();
-            this.bridge.finish();
+            this.finish(cx);
             async {}
         })
         .detach();
+        // Closing the window comes first, and takes this with it: nothing is left to hear the
+        // app quit then.
+        cx.on_release(Self::finish).detach();
         let focus = cx.focus_handle();
         focus.focus(window, cx);
         let mut this = Self {
@@ -127,7 +131,7 @@ impl Root {
             focus,
             board: Board::default(),
             search: Search::new(cx),
-            library: Library::new(bridge.ours().library),
+            library: Library::new(bridge.ours().library, looks(&bridge)),
             library_typed: 0,
             title: None,
             found: HashMap::new(),
@@ -143,9 +147,12 @@ impl Root {
             watch: None,
             next: None,
             refresh: None,
+            moved: None,
             _changes: Self::listen(changes, window, cx),
             bridge,
         };
+        Self::follow_window(window, cx);
+        Self::tell_of_crash(&folder, window, cx);
         this.read_profile();
         this.read_board(cx);
         this.bridge.sync();
@@ -286,6 +293,9 @@ impl Root {
         }
         if page == Page::Search {
             self.search.focus.focus(window, cx);
+        } else {
+            // What was pressed has gone with its page, and the keys would go nowhere.
+            self.focus.focus(window, cx);
         }
         self.page = page;
         if page == Page::Library {
@@ -307,6 +317,12 @@ impl Root {
             self.read_library();
         }
         self.focus.focus(window, cx);
+        // To the poster it was opened from.
+        match page {
+            Page::Library => self.library.grid.come_back(window, cx),
+            Page::Search => self.search.grid.come_back(window, cx),
+            _ => {}
+        }
         cx.notify();
     }
 
@@ -321,13 +337,15 @@ impl Root {
         let id = title.key().to_owned();
         self.bridge.open_title(&title.kind, &id);
         let film = title.kind == "movie";
+        let played = self.bridge.played_of(title.key());
+        let showing = looks(&self.bridge).releases;
         let left = self.bridge.read(|model| model.left(&title));
         let halfway = left.as_ref().filter(|left| left.at > 0.0);
         let video = film
             .then_some(id)
             .or(from)
             .or_else(|| halfway.map(|left| left.video.clone()));
-        self.title = Some(TitlePage::new(title, video.clone(), left));
+        self.title = Some(TitlePage::new(title, video.clone(), left, played, showing));
         self.go(Page::Title, window, cx);
         if let Some(video) = video {
             self.find_streams(video, window, cx);
@@ -400,8 +418,15 @@ impl Root {
         cx.notify();
     }
 
+    /// The last chance to write down what's still to be.
+    fn finish(&mut self, cx: &mut gpui::App) {
+        self.save_position(cx);
+        self.change_all_now();
+        self.bridge.finish();
+    }
+
     /// Saves where what's playing is, for when there may be no other chance.
-    pub fn save_position(&mut self, cx: &mut Context<Self>) {
+    pub fn save_position(&mut self, cx: &mut gpui::App) {
         if let Some(watch) = &self.watch {
             watch.update(cx, |watch, _| watch.save());
         }

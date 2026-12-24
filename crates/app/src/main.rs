@@ -7,6 +7,7 @@ mod account;
 mod art;
 mod board;
 mod card;
+mod crashes;
 mod desktop;
 mod frame;
 mod grid;
@@ -16,6 +17,7 @@ mod measure;
 mod menus;
 mod mini;
 mod releases;
+mod remembered;
 mod root;
 mod search;
 mod shelf;
@@ -27,7 +29,7 @@ mod watch;
 
 use std::{borrow::Cow, fs, path::PathBuf, sync::Mutex, time::Instant};
 
-use gpui::{App, AppContext, Bounds, TitlebarOptions, WindowBounds, WindowOptions, px, size};
+use gpui::{App, AppContext, TitlebarOptions, WindowOptions};
 
 struct Assets;
 
@@ -84,6 +86,8 @@ fn log_to(folder: &std::path::Path) {
     let filter = tracing_subscriber::EnvFilter::try_from_env("STREMIO_ZEN_LOG")
         .unwrap_or_else(|_| "warn,stremio_zen=info,bridge=info,player=info".into());
     let log = tracing_subscriber::fmt().with_env_filter(filter);
+    // The one of a crash is asked for when the app has been started again.
+    let _ = fs::rename(folder.join("log.txt"), folder.join("log-before.txt"));
     match fs::File::create(folder.join("log.txt")) {
         Ok(file) => log.with_ansi(false).with_writer(Mutex::new(file)).init(),
         Err(_) => log.init(),
@@ -100,6 +104,7 @@ fn main() {
         return;
     }
     log_to(&folder);
+    crashes::write_down(&folder);
     if let Err(error) = made {
         desktop::tell(&format!("{} can't be made: {error}", folder.display()));
         std::process::exit(1);
@@ -121,13 +126,12 @@ fn main() {
         .with_assets(Assets)
         .run(move |cx: &mut App| {
             zen::init(cx);
+            let place = remembered::looks(&bridge).window;
+            let (window_bounds, display_id) = remembered::window(place, cx);
             let options = WindowOptions {
-                window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
-                    None,
-                    size(px(1320.0), px(840.0)),
-                    cx,
-                ))),
-                window_min_size: Some(size(px(720.0), px(480.0))),
+                window_bounds: Some(window_bounds),
+                display_id,
+                window_min_size: Some(remembered::LEAST),
                 titlebar: Some(TitlebarOptions {
                     title: Some(desktop::NAME.into()),
                     // The app draws its own.

@@ -90,6 +90,8 @@ Checked on Linux: every mark, on dark, coloured and white posters; the menu, Und
 2. **Up Next** and **Recommended** from Trakt (phase 6).
 3. A row per catalog, each title in it once, where it came first: a history has an entry for every episode watched. Repeats in *different* rows stay. A row that's short for it asks its addon for up to 5 pages: `Carousel` without snapping to one, title on the left, See all on the right. Arrows show on hover.
 
+**The arrows** at a row's ends show while the pointer is over it. They take the click for themselves, and one that has come to its end stays, greyed out, until the pointer leaves it, so that a next press doesn't open the poster under it. Rinzai, 2026-12-24: "hitting next on one of the carousels not only clicked the card behind but also crashed the app". What lies over something that can be pressed (arrows, the title bar, the small player, panels, toasts, menus) always keeps the click.
+
 No spotlight that rotates by itself.
 
 ## Details
@@ -121,8 +123,8 @@ One row per release, 56 px, read across like a table:
 Under 700 px the sound and the languages go in the second line, before the source. Each thing is said once.
 
 - Resolution is large and first. HDR tags are `Badge`s. Size lines up on the right. Cached is a filled dot and a word, never colour alone.
-- Above: `Pills` for Cached and 4K, with counts; HDR and language later. They hide rows and never reorder.
-- The release Play best would take is marked **Best**; later, the last one used is marked **Last used**.
+- Above: `Pills` for Cached and 4K, with counts; HDR and language later. They hide rows and never reorder. Which one is on is remembered; where it would leave nothing of a title, all are shown.
+- The release Play best would take is marked **Best**. The one that was chosen last, for this film or series, is marked **Last used** and stands first: the one exception to AIOStreams' order ([aiostreams.md](aiostreams.md)).
 - AIOStreams' errors: one `Alert` above the list. Its statistics, later: a `Disclosure` below.
 - Can't be played: greyed, with the reason in words.
 - Only the rows in view are drawn, so 500 scroll like 5.
@@ -152,6 +154,21 @@ Rinzai, 2026-12-24: "and where do i see my library". Built in 0.12.0, on Ctrl+2.
 - Next episode: a card bottom right with the still, the name and the time until it starts.
 - A button without words says what it does and its key once the pointer rests on it.
 - Buffering: nothing for the first 400 ms, then a small spinner.
+
+## What's remembered
+
+Rinzai, 2026-12-24: "does it remember which tab i chose in library?" It didn't, and other things weren't either. Since 0.12.1, after a restart:
+
+| As it was left | Not, and why |
+| --- | --- |
+| Library: films or series, how far watched, the order | What was typed in its search: it would hide titles for no reason that's still known |
+| The releases' filter: All, Cached, 4K | The page. It opens on Board, where Continue watching is |
+| The release, sound, subtitles and speed chosen for a title | The season looked at. A series opens at what's next to watch |
+| The volume, up to 100% | A louder one, which was for one title's sound; and mute, or the next film would seem broken |
+| The window's place, its size, and whether it was maximized | Fullscreen: that was for a film |
+| The small player's corner and size | Filters of Discover, once it's there: only the kind and the catalog |
+
+If the display that the window was on is gone, it opens in the middle of the main one. All of it is in one file of our own, `core/stremio_zen_choices.json`; in code `app/src/remembered.rs` and `bridge/src/choices.rs`.
 
 ## States
 

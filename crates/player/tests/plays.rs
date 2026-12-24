@@ -213,3 +213,26 @@ fn goes_back_after_all_of_the_file_came() {
         });
     }
 }
+
+#[test]
+fn starts_elsewhere_in_a_shorter_file() {
+    let Some((player, changes)) = player() else {
+        return;
+    };
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}/film.wav", listener.local_addr().unwrap());
+    std::thread::spawn(move || serve(listener, silence().into()));
+    player.load(&Media {
+        url,
+        start: 3000.0,
+        start_of: Some(6000.0),
+        ..Media::default()
+    });
+    let state = until(&player, &changes, "began", |s| {
+        // Its end would count as having watched it.
+        assert_ne!(s.phase, Phase::Ended);
+        s.phase == Phase::Showing
+    });
+    assert!((28.0..33.0).contains(&state.time), "{}", state.time);
+    until(&player, &changes, "went on", |s| s.time > 30.5 && !s.paused);
+}

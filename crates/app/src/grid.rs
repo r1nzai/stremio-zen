@@ -33,6 +33,8 @@ pub struct Grid {
     /// Of the posters that had one, by their place.
     focus: Rc<RefCell<HashMap<usize, FocusHandle>>>,
     laid: Rc<Cell<Laid>>,
+    /// The poster that had the focus as it was drawn last.
+    had: Rc<Cell<Option<usize>>>,
 }
 
 /// How it was laid out last.
@@ -99,6 +101,10 @@ impl Grid {
         let kept =
             |at: &usize, focus: &mut FocusHandle| drawn.contains(at) || focus.is_focused(window);
         self.focus.borrow_mut().retain(kept);
+        self.had.set(self.focused(window));
+        // One that was scrolled away still hears the keys, for itself and for the window.
+        let away = self.had.get().filter(|at| !drawn.contains(at));
+        let away = away.map(|at| div().track_focus(&self.handle(at, cx)));
         let lines: Vec<_> = shown
             .range
             .clone()
@@ -136,6 +142,7 @@ impl Grid {
                                     cx.stop_propagation();
                                 }
                             })
+                            .children(away)
                             .child(div().h(shown.before))
                             .children(lines)
                             .child(div().h(shown.after)),
@@ -152,14 +159,15 @@ impl Grid {
             .clone()
     }
 
+    fn focused(&self, window: &Window) -> Option<usize> {
+        let all = self.focus.borrow();
+        let mut all = all.iter();
+        Some(*all.find(|(_, focus)| focus.is_focused(window))?.0)
+    }
+
     /// Moves the focus by an arrow, Home or End. Whether there was anywhere to go.
     fn go(&self, key: &str, window: &mut Window, cx: &mut App) -> bool {
-        let at = {
-            let all = self.focus.borrow();
-            all.iter()
-                .find(|(_, focus)| focus.is_focused(window))
-                .map(|(at, _)| *at)
-        };
+        let at = self.focused(window);
         let laid = self.laid.get();
         let Some(to) = at.and_then(|at| onward(key, at, laid.columns, laid.count)) else {
             return false;
@@ -170,12 +178,19 @@ impl Grid {
 
     /// Goes to the first poster, from what's above them. Whether there is one.
     pub fn enter(&self, window: &mut Window, cx: &mut App) -> bool {
-        let inside = self.focus.borrow().values().any(|f| f.is_focused(window));
-        if inside || self.laid.get().count == 0 {
+        if self.focused(window).is_some() || self.laid.get().count == 0 {
             return false;
         }
         self.focus_on(0, window, cx);
         true
+    }
+
+    /// Gives the focus back to the poster that had it when the page was left.
+    pub fn come_back(&self, window: &mut Window, cx: &mut App) {
+        let all = self.focus.borrow();
+        if let Some(focus) = self.had.get().and_then(|at| all.get(&at)) {
+            focus.focus(window, cx);
+        }
     }
 
     /// Takes the focus to a poster, and it into view.
@@ -201,6 +216,7 @@ impl Grid {
     pub fn begin_again(&self) {
         self.scroll.set_offset(point(px(0.0), px(0.0)));
         self.focus.borrow_mut().clear();
+        self.had.take();
     }
 }
 

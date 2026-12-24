@@ -1,6 +1,8 @@
 //! One film or series: its picture, one button that plays, and the releases to choose from.
 
-use aiostreams::play_best;
+use aiostreams::{Again, Choice, Known, SearchData, Stream, play_best};
+use serde::{Deserialize, Serialize};
+
 use bridge::{Details, Episode, Left, Title};
 use gpui::{
     AnyElement, Context, FontWeight, IntoElement, Pixels, Point, ScrollHandle, SharedString, Size,
@@ -36,6 +38,8 @@ pub struct TitlePage {
     video: Option<String>,
     /// Where the account has it, up to now.
     left: Option<Left>,
+    /// The release that was played last.
+    played: Option<Played>,
     season: u32,
     pub streams: Streams,
     /// Play was pressed before there was anything to play.
@@ -48,15 +52,64 @@ pub struct TitlePage {
     on_releases: bool,
 }
 
-#[derive(Clone, Copy, PartialEq)]
+/// The release of a film or a series that was played last.
+#[derive(Clone, Serialize, Deserialize)]
+pub struct Played {
+    pub what: Known,
+    /// Chosen from the list, and not by Play.
+    pub chosen: bool,
+}
+
+/// What Play takes, and why.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Takes {
+    Best,
+    /// What was chosen last, or was left halfway.
+    Again,
+    /// What was chosen isn't there: the nearest to it.
+    Nearest,
+    /// Nor is anything like it.
+    BestInstead,
+}
+
+impl Played {
+    /// What Play takes of `data`. What was chosen from the list counts from then on, for all of a
+    /// series. What Play took by itself counts only while it's halfway: something better may have
+    /// come by the next time.
+    pub fn next(
+        played: Option<&Self>,
+        halfway: bool,
+        data: &SearchData,
+    ) -> Option<(Choice, Takes)> {
+        let best = play_best(&data.results)?;
+        let Some(Self { what, chosen }) = played.filter(|played| played.chosen || halfway) else {
+            return Some((best, Takes::Best));
+        };
+        Some(match what.find(&data.results) {
+            Some((found, Again::File | Again::Same)) => (found, Takes::Again),
+            Some((found, Again::Close)) if *chosen => (found, Takes::Nearest),
+            None if *chosen => (best, Takes::BestInstead),
+            _ => (best, Takes::Best),
+        })
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub enum Showing {
+    #[default]
     All,
     Cached,
     FourK,
 }
 
 impl TitlePage {
-    pub fn new(title: Title, video: Option<String>, left: Option<Left>) -> Self {
+    pub fn new(
+        title: Title,
+        video: Option<String>,
+        left: Option<Left>,
+        played: Option<Played>,
+        showing: Showing,
+    ) -> Self {
         Self {
             season: video
                 .as_deref()
@@ -66,14 +119,25 @@ impl TitlePage {
             details: None,
             video,
             left,
+            played,
             streams: Streams::None,
             play_soon: false,
-            showing: Showing::All,
+            showing,
             scroll: ScrollHandle::new(),
             releases_scroll: ScrollHandle::new(),
             one_pane: false,
             on_releases: false,
         }
+    }
+
+    /// What Play takes of `data`.
+    pub fn takes(&self, data: &SearchData) -> Option<(Choice, Takes)> {
+        Played::next(self.played.as_ref(), self.start() > 0.0, data)
+    }
+
+    /// Whether there's a choice of theirs to forget.
+    pub fn has_chosen(&self) -> bool {
+        self.played.as_ref().is_some_and(|played| played.chosen)
     }
 
     fn only_releases(&self) -> bool {
@@ -285,10 +349,11 @@ impl Root {
             }
             Streams::Failed(_) => return,
         };
-        let at = chosen.or_else(|| play_best(&data.results, None).map(|choice| choice.index));
         let Some(page) = &self.title else {
             return;
         };
+        let takes = page.takes(&data);
+        let at = chosen.or(takes.map(|(choice, _)| choice.index));
         let Some(stream) = at.and_then(|at| data.results.get(at)) else {
             Toast::new("Nothing here can be played")
                 .tone(Tone::Negative)
@@ -305,13 +370,53 @@ impl Root {
             }
         };
         asked.media.start = page.start();
+        asked.media.start_of = page.left.as_ref().and_then(|left| left.whole);
+        if chosen.is_none()
+            && let Some((_, takes)) = takes
+        {
+            say_instead(takes, stream, window, cx);
+        }
+        let key = asked.keep.title.clone();
+        self.keep_played(&key, stream, chosen.is_some());
         // It's being watched again, so it stays where it was going to be taken from.
         self.later.drop_for(What::StopResuming, &asked.title);
         // Another release of what's playing goes on from the same second.
         if let Some(watch) = self.watching(cx) {
-            asked.media.start = watch.read(cx).time();
+            (asked.media.start, asked.media.start_of) = watch.read(cx).time();
         }
         self.watch_this(asked, window, cx);
+    }
+
+    /// Remembers what's played of the title with this key. What was chosen from the list stays
+    /// until another is, also while it isn't there.
+    pub fn keep_played(&mut self, key: &str, stream: &Stream, chosen: bool) {
+        let before = self.bridge.played_of(key);
+        if !chosen && before.is_some_and(|before: Played| before.chosen) {
+            return;
+        }
+        let played = Played {
+            what: stream.into(),
+            chosen,
+        };
+        self.set_played(key, Some(played));
+    }
+
+    /// From now on Play takes the best one again.
+    pub fn forget_played(&mut self, cx: &mut Context<Self>) {
+        let Some(key) = self.title.as_ref().map(|page| page.title.key().to_owned()) else {
+            return;
+        };
+        self.set_played(&key, None);
+        cx.notify();
+    }
+
+    fn set_played(&mut self, key: &str, played: Option<Played>) {
+        self.bridge.set_played(key, played.as_ref());
+        if let Some(page) = &mut self.title
+            && page.title.key() == key
+        {
+            page.played = played;
+        }
     }
 
     /// The player in its corner, if it's on what this page is on.
@@ -515,8 +620,17 @@ impl Root {
             }
             Streams::Waiting => ("Finding releases".into(), true),
             Streams::Failed(why) => (why.clone(), false),
-            Streams::Ready(data) => match play_best(&data.results, None) {
-                Some(choice) => (data.results[choice.index].summary(), true),
+            Streams::Ready(data) => match page.takes(data) {
+                Some((choice, takes)) => {
+                    let what = data.results[choice.index].summary();
+                    let what = match takes {
+                        Takes::Best => what,
+                        Takes::Again => format!("Last used: {what}"),
+                        Takes::Nearest => format!("Nearest to your last choice: {what}"),
+                        Takes::BestInstead => format!("Your last choice is gone. The best: {what}"),
+                    };
+                    (what, true)
+                }
                 None => ("No release that plays was found".into(), false),
             },
         };
@@ -749,6 +863,18 @@ impl TitlePage {
     }
 }
 
+/// Says so when it isn't the release that was chosen.
+pub fn say_instead(takes: Takes, stream: &Stream, window: &mut Window, cx: &mut gpui::App) {
+    let this = match takes {
+        Takes::Best | Takes::Again => return,
+        Takes::Nearest => "Playing the nearest to it",
+        Takes::BestInstead => "Playing the best one",
+    };
+    Toast::new("The release you chose isn't there now")
+        .description(format!("{this}: {}", stream.summary()))
+        .show(window, cx);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -765,7 +891,7 @@ mod tests {
             about: None,
             rating: None,
         };
-        TitlePage::new(title, Some("tt1:2:5".into()), None)
+        TitlePage::new(title, Some("tt1:2:5".into()), None, None, Showing::All)
     }
 
     #[test]
