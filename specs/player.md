@@ -114,7 +114,7 @@ Rinzai, 2026-12-24: "i dont see a way to go to the next episode or see the episo
 - The one before is saved and let go of before the next begins, so each keeps its own position.
 - Five minutes before the end the next episode is searched for, so that it starts at once.
 
-**Up next.** 35 s before the end (core's setting, *confirmed in its source*), a card at the bottom right has the next episode's still and name and the time until it starts. *Play now* or Enter goes there; *Stay on this one* or Esc keeps what's on, and then it ends as a film does, with the next one offered and not started. With autoplay off, the card comes only at the end and waits.
+**Up next.** 35 s before the end (core's setting, *confirmed in its source*), a card at the bottom right has the next episode's still and name and the time until it starts. *Play now* or Enter goes there; *Stay on this one* or Esc keeps what's on, and then it ends as a film does, with the next one offered and not started. With autoplay off, the card comes only at the end and waits. Where the credits are known it comes with them ([Skip intro](#skip-intro)).
 
 **Checks** (Linux, made-up series)
 - [x] Next, previous, the first and the last, across a season: tests in `bridge/src/views.rs`, and the first two in the app.
@@ -164,6 +164,35 @@ Rinzai, 2026-12-24: "Subtitles menu needs a lot of work, it is much worse than t
 - [x] What addons are asked: once, with the hash. `bridge/tests/subtitles.rs`.
 - [ ] *PC:* auto sync on real films, and how long it takes over your line.
 - [ ] *PC:* switching between two languages of sound, without a gap or a loss of sync.
+
+## Skip intro
+
+Rinzai, 2026-12-24: "where is the skip intro feature", "yes i only want it to work if the account has premium". In code: `bridge/src/skip.rs` and `app/src/watch/skip.rs`. Built in 0.9.0.
+
+**Only with active Stremio premium.** The app looks at the same date core does (*confirmed in core*). Without it nothing is asked, no chapter is read, and neither the button nor the switch is there. An account whose premium has run out counts as without.
+
+**Where the times come from**
+1. **Stremio**, for series. Core sends the title, season, episode, length, and two hashes of the file, and gets the times other people skipped. Only those for a file exactly this long are taken (*confirmed in core*), so another release's times never land in this one.
+2. **The file's own chapters**, for what Stremio doesn't know, and for films. Only by names that leave no doubt, as "Intro", "Opening", "Previously on", "End Credits". A chapter called "Chapter 5" is left alone.
+3. Nothing else. No outside database (decision 24).
+
+What makes no sense is dropped: titles under 4 s, over 5 minutes or in the second half, credits in the first half.
+
+**What it does**
+- *Skip intro* or *Skip recap* at the bottom right while one plays, for 15 s by itself and after that with the bar. Click it or press Enter. Going back brings it back.
+- **Credits.** Up next comes when they start and not 35 s before the end, and says when the next episode begins.
+- **Skip intros without asking**, under Playback, off to begin with. It skips each once: whoever goes back into the titles wants to see them. With it on, the next episode starts 10 s into the credits, and *Stay on this one* keeps them.
+
+The log says whether Stremio was asked and whether times came, never for what.
+
+**What else premium has in core that a player could use** (*read in core*): auto sync, used since 0.8.0. Storing a file's width, height and frame rate with Stremio is the other, and mpv already knows those. The rest (stream sorting, catalog weights, profiles) isn't the player's.
+
+**Checks** (Linux, a made-up Stremio and made-up accounts)
+- [x] Premium: the button, Enter, going back, the switch, credits into the next episode. *In the app.*
+- [x] Premium, and Stremio knows nothing: recap, opening and credits from chapters. *In the app.*
+- [x] Premium run out, and never had: nothing asked, nothing shown, with chapters in the file as well. *In the app.*
+- [x] Stremio's own auto sync is asked and followed. *In the app.*
+- [ ] *PC:* real times from Stremio for a real episode.
 
 ## The small player
 
@@ -257,7 +286,7 @@ Read through in stremio-web's player (*confirmed in its source*, 2026-12-24), so
 | V | Fit, fill, stretch |
 | N, P | Next episode, the one before |
 | E, I | The list of episodes |
-| Enter | Take what's offered on the picture: the next episode |
+| Enter | Take what's offered on the picture: skip the intro or recap, the next episode |
 | F, double click | Fullscreen |
 | Esc | Close what's open at the right, decline the next episode, leave fullscreen, then shrink the player to its corner: the first that applies |
 | Ctrl+Space, Ctrl+Enter | Pause the small player, and go back to it, from any page |

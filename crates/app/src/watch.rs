@@ -10,11 +10,12 @@ mod bar;
 mod episodes;
 mod playback;
 mod side;
+mod skip;
 mod tracks;
 
 use std::time::{Duration, Instant};
 
-use bridge::{Autoplay, Bridge, Details, Moment, Title, ToWatch, Watching};
+use bridge::{Autoplay, Bridge, Details, Moment, Ours, Title, ToWatch, Watching};
 use futures::{StreamExt, channel::mpsc::unbounded};
 use gpui::{
     AnyElement, Bounds, Context, CursorStyle, DispatchPhase, Entity, EventEmitter, ExternalPaths,
@@ -31,7 +32,7 @@ use zen::{
 };
 
 pub use self::tracks::audio_languages;
-use self::{playback::SPEEDS, side::Side, tracks::Tracks};
+use self::{playback::SPEEDS, side::Side, skip::Skips, tracks::Tracks};
 use crate::{
     art::Art,
     card::{look, picture},
@@ -130,6 +131,8 @@ pub struct Watch {
     series: Option<Details>,
     autoplay: Autoplay,
     tracks: Tracks,
+    skips: Skips,
+    ours: Ours,
     scale: Scale,
     /// Space is down, and it plays at twice the speed until that's let go: the speed from before.
     held: Option<Held>,
@@ -223,6 +226,7 @@ impl Watch {
     ) -> Self {
         window.set_background_appearance(WindowBackgroundAppearance::Transparent);
         let tracks = Tracks::new(&bridge, &asked.keep.title, release_key(&asked));
+        let ours = bridge.ours();
         let focus = cx.focus_handle();
         focus.focus(window, cx);
         cx.on_release(|this, _| {
@@ -271,6 +275,8 @@ impl Watch {
             asked,
             series: None,
             tracks,
+            skips: Skips::default(),
+            ours,
             scale: Scale::default(),
             held: None,
             side: None,
@@ -355,6 +361,7 @@ impl Watch {
         player.set_speed(tracks.title.speed.unwrap_or(1.0));
         self.stop_fitting();
         self.tracks = tracks;
+        self.skips = Skips::default();
         self.held = None;
         // Its panels show the one before. The list of episodes goes, having done its work.
         self.close_side(cx);
@@ -487,6 +494,9 @@ impl Watch {
         self.look_ahead(cx);
         self.settle(cx);
         self.follow_lines();
+        self.read_skips();
+        self.skip_by_itself(cx);
+        self.leave_credits(cx);
         let goes_on = over && self.goes_on(cx);
         // Nobody left it in a corner to look at its last picture.
         if over && !goes_on && self.mini.is_some() {
@@ -914,6 +924,11 @@ impl Watch {
             "down" => self.volume_by(-5.0, cx),
             "m" => self.mute(cx),
             "f" | "f11" => window.toggle_fullscreen(),
+            "enter" if self.offered_skip().is_some() => {
+                if let Some(part) = self.offered_skip() {
+                    self.skip(part, cx);
+                }
+            }
             "enter" if self.up_next().is_some() => self.go_next(cx),
             "n" => self.go_next(cx),
             "p" => self.go_back_one(cx),
@@ -1103,6 +1118,7 @@ impl Render for Watch {
             .children(self.waiting_for(cx))
             .children(self.side_panel(window, cx))
             .children(self.up_next_card(window, cx))
+            .children(self.skip_button(cx))
             .children(self.did.as_ref().map(|did| {
                 div()
                     .absolute()

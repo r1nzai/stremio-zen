@@ -27,6 +27,8 @@ const STILL: Size<Pixels> = size(px(120.0), px(68.0));
 /// Searched for when this much is left, if not already: long enough for a slow search, and short
 /// enough for what's found to still be there.
 const AHEAD: f64 = 300.0;
+/// As much of the credits as plays when they're skipped without asking.
+const CREDITS: f64 = 10.0;
 
 pub struct Panel {
     season: u32,
@@ -162,16 +164,49 @@ impl Watch {
         let next = self.around().1?;
         let soon = match self.state.phase {
             Phase::Ended => true,
-            Phase::Showing => {
-                self.autoplay.on
-                    && !self.stays
-                    && self
-                        .left_to_play()
-                        .is_some_and(|left| left <= self.autoplay.notice)
-            }
+            Phase::Showing => self.autoplay.on && !self.stays && self.near_the_end(),
             _ => false,
         };
         soon.then_some(next)
+    }
+
+    /// The credits are on, or it's as near the end as the next one is announced.
+    fn near_the_end(&self) -> bool {
+        let credits = self.skips.credits;
+        credits.is_some_and(|credits| self.state.time >= credits)
+            || self
+                .left_to_play()
+                .is_some_and(|left| left <= self.autoplay.notice)
+    }
+
+    /// How long until the next one starts. Titles that are skipped without asking go for the
+    /// credits too: a little of them, to say no in.
+    fn starts_in(&self) -> Option<f64> {
+        let left = self.left_to_play()?;
+        let Some(seen) = self.skips.credits_seen else {
+            return Some(left);
+        };
+        Some((seen + CREDITS - self.state.time).clamp(0.0, left))
+    }
+
+    /// With each new time: goes on a little into the credits, if that's what they want.
+    pub(super) fn leave_credits(&mut self, cx: &mut Context<Self>) {
+        let on = self.skips.credits.is_some_and(|at| self.state.time >= at);
+        if !on || !self.ours.skips || self.up_next().is_none() || self.state.paused {
+            // Gone back to before them, they count again.
+            if !on {
+                self.skips.credits_seen = None;
+            }
+            return;
+        }
+        let now = self.state.time;
+        let seen = *self.skips.credits_seen.get_or_insert(now);
+        // Moved about in them, not played.
+        if now < seen || now > seen + CREDITS + 3.0 {
+            self.skips.credits_seen = Some(now);
+        } else if now >= seen + CREDITS {
+            self.go_next(cx);
+        }
     }
 
     pub(super) fn stay(&mut self, cx: &mut Context<Self>) {
@@ -321,7 +356,7 @@ impl Watch {
         let when = if ended {
             "Next episode".to_owned()
         } else {
-            let left = self.left_to_play().unwrap_or_default();
+            let left = self.starts_in().unwrap_or_default();
             format!("Next episode in {}", format_duration(left.ceil()))
         };
         let shown = size(px(152.0), px(86.0));

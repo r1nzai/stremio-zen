@@ -3,13 +3,13 @@
 use gpui::{AnyElement, ClipboardItem, Context, IntoElement, div, prelude::*, px, white};
 use player::Scale;
 use zen::{
-    Button, ButtonSize, ButtonVariant, Icon, IconName, Segmented, SegmentedItem, TextSize,
+    Button, ButtonSize, ButtonVariant, Icon, IconName, Segmented, SegmentedItem, TextSize, Toggle,
     ZenTextExt, format_duration,
 };
 
 use super::{
     Watch,
-    side::{note, pick_row, section},
+    side::{field, note, pick_row, section},
     tracks::{in_words, sound_details, sound_name},
 };
 
@@ -181,11 +181,27 @@ impl Watch {
                             })),
                     ),
             );
-        self.scrolls(vec![
-            speed.into_any_element(),
-            picture.into_any_element(),
-            info.into_any_element(),
-        ])
+        let mut parts = vec![speed.into_any_element(), picture.into_any_element()];
+        if self.skips.premium {
+            let this = cx.weak_entity();
+            let name = "Skip intros without asking";
+            let switch = Toggle::new("skips")
+                .checked(self.ours.skips)
+                .label(name)
+                .on_change(move |on, _, cx| {
+                    let _ = this.update(cx, |this, cx| {
+                        this.ours.skips = on;
+                        this.bridge.set_ours(this.ours);
+                        cx.notify();
+                    });
+                });
+            let part = section("Intros and credits")
+                .child(field(name, switch))
+                .child(note("Recaps too. The next episode starts 10 s into the credits.").px_0());
+            parts.push(part.into_any_element());
+        }
+        parts.push(info.into_any_element());
+        self.scrolls(parts)
     }
 
     /// What's known of the file and how it plays, in the order it's looked for.

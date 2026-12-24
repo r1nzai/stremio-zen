@@ -32,3 +32,4 @@ Newest last. Change one by adding a new entry that names the old.
 | 26 | 2026-12-24 | Auto sync asks Stremio first and otherwise listens to the film, with nothing new to install | mpv can already do the hearing. An addon that syncs elsewhere would be sent what's watched, and Stremio's only knows releases it has seen, for its own addon's files. See [player.md](player.md) |
 | 27 | 2026-12-24 | Auto sync moves nothing unless it's sure | A wrong place is worse than a late one: nobody can tell any more what was right |
 | 28 | 2026-12-24 | What's picked while watching is kept in our own file, by series and by release | Core keeps it by link, and debrid links change |
+| 29 | 2026-12-24 | Skipping without asking is off to begin with, and happens once per episode | Stremio's times are what others skipped, not a fact. A wrong one that nobody asked for would lose a scene |

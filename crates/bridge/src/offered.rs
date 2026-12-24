@@ -155,6 +155,10 @@ async fn part(what: &ToWatch, bytes: std::ops::Range<u64>) -> Option<(Vec<u8>, u
     }
     let size = answer.headers().get(CONTENT_RANGE)?.to_str().ok()?;
     let size = size.rsplit('/').next()?.parse().ok()?;
+    // Nor all the rest of it.
+    if answer.content_length()? > bytes.end - bytes.start {
+        return None;
+    }
     let body = answer.bytes().await.ok()?;
     Some((body.to_vec(), size))
 }

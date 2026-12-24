@@ -1,11 +1,17 @@
 #!/usr/bin/env python3
-"""Addons and an AIOStreams made up on this machine, to try the app without an account or a network.
+r"""Addons and an AIOStreams made up on this machine, to try the app without an account or a network.
 
     python3 tools/demo.py FOLDER [VIDEO]
 
 writes a signed-out profile with its addons into FOLDER and serves them until stopped. Then:
 
     STREMIO_ZEN_DATA=FOLDER cargo run
+
+With STREMIO=premium (or expired, or free) the profile is signed in to a made-up account of that
+kind, and a made-up Stremio answers for it. The app has to be sent there, and to nowhere else:
+
+    HTTPS_PROXY=http://127.0.0.1:7798 NO_PROXY=127.0.0.1 SSL_CERT_FILE=FOLDER/stremio.pem \\
+        STREMIO_ZEN_DATA=FOLDER cargo run
 
 VIDEO is what every release plays. SRT files beside it are what the subtitle addon has for it, by
 their names: `anything.eng.srt`. Without any it makes some up. The addons answer late on purpose, each by its own delay, and
@@ -16,8 +22,11 @@ import colorsys
 import json
 import os
 import random
+import ssl
 import struct
+import subprocess
 import sys
+import threading
 import time
 import urllib.parse
 import zlib
@@ -25,6 +34,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 PORT = 7799
 BASE = f"http://127.0.0.1:{PORT}"
+STREMIO = os.environ.get("STREMIO")
 UUID = "11111111-2222-4333-8444-555555555555"
 
 FIRST = "Silent Paper Hollow Amber Winter Glass Second Northern Velvet Broken Distant Copper".split()
@@ -156,6 +166,16 @@ class Server(BaseHTTPRequestHandler):
         except (BrokenPipeError, ConnectionResetError):
             pass
 
+    def do_POST(self):
+        """Only how the captions fit, which Stremio's own addon says for premium."""
+        asked = json.loads(self.rfile.read(int(self.headers["content-length"])))
+        print("subsync:", asked["extra"], flush=True)
+        self.send({"subtitles": [
+            {"id": name, "lang": name.split(".")[-2], "url": f"{BASE}/srt/{urllib.parse.quote(name)}",
+             **({"subGroup": 1, "subGroupOffset": -2750} if name.startswith("late") else {})}
+            for name in captions(self.video)
+        ]})
+
     def answer(self, parts):
         if parts[0] in ("poster", "wide"):
             size = (300, 450) if parts[0] == "poster" else (640, 360)
@@ -212,13 +232,82 @@ class Server(BaseHTTPRequestHandler):
 
     def play(self):
         size = os.path.getsize(self.video)
-        start = int((self.headers.get("range") or "bytes=0-").split("=")[1].split("-")[0])
+        start, last = (self.headers.get("range") or "bytes=0-").split("=")[1].split("-")
+        start, last = int(start), int(last or size)
         with open(self.video, "rb") as file:
             file.seek(start)
-            body = file.read(4 << 20)
+            body = file.read(min(4 << 20, last - start + 1))
         end = start + len(body) - 1
         more = [("content-range", f"bytes {start}-{end}/{size}"), ("accept-ranges", "bytes")]
         self.send(body, "video/x-matroska", 206, more)
+
+
+class Stremio(BaseHTTPRequestHandler):
+    """api.strem.io for one account, behind a proxy that lets nothing else through."""
+    protocol_version = "HTTP/1.1"
+    tls = None
+
+    def log_message(self, *_):
+        pass
+
+    def do_CONNECT(self):
+        if self.path != "api.strem.io:443":
+            print("kept from", self.path, flush=True)
+            return self.send_error(502)
+        self.send_response(200)
+        self.end_headers()
+        self.wfile.flush()
+        self.connection = self.tls.wrap_socket(self.connection, server_side=True)
+        self.rfile, self.wfile = self.connection.makefile("rb"), self.connection.makefile("wb", 0)
+        self.close_connection = False
+
+    def do_POST(self):
+        asked = json.loads(self.rfile.read(int(self.headers["content-length"])))
+        what = self.path.strip("/").split("/")[-1]
+        result = {}
+        if what == "getSkipGaps":
+            asked["authKey"] = "..."
+            print("getSkipGaps:", asked, flush=True)
+            gaps = {"seekHistory": [{"records": 9, "seekFrom": 12000, "seekTo": 40000}], "outro": 190000}
+            result = {"accuracy": "", "gaps": {}} if os.environ.get("SKIPS") == "none" else {
+                "accuracy": "byEpisode", "gaps": {str(asked["duration"]): gaps, "99": {"seekHistory": []}}}
+        elif what == "supporterToken":
+            result = {"token": "made-up", "expiresIn": 3600}
+        elif what == "getUser":
+            result = user()
+        elif what == "addonCollectionGet":
+            result = {"addons": profile(), "lastModified": "2026-12-01T00:00:00.000Z"}
+        elif what in ("datastoreMeta", "datastoreGet"):
+            result = []
+        else:
+            print("Stremio was asked for", what, flush=True)
+            result = {"success": True}
+        body = json.dumps({"result": result}).encode()
+        self.send_response(200)
+        self.send_header("content-type", "application/json")
+        self.send_header("content-length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+
+def user():
+    until = {"premium": "2099-01-01T00:00:00Z", "expired": "2026-01-01T00:00:00Z"}.get(STREMIO)
+    return {
+        "_id": "made-up", "email": "somebody@example.com", "lastModified": "2026-12-01T00:00:00Z",
+        "dateRegistered": "2020-01-01T00:00:00Z", "premium_expire": until,
+        "gdpr_consent": {"tos": True, "privacy": True, "marketing": False, "from": None},
+    }
+
+
+def stremio(folder):
+    pem = os.path.join(folder, "stremio.pem")
+    subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "30", "-keyout", pem + ".key",
+                    "-out", pem, "-subj", "/CN=api.strem.io", "-addext", "subjectAltName=DNS:api.strem.io"],
+                   check=True, capture_output=True)
+    Stremio.tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    Stremio.tls.load_cert_chain(pem, pem + ".key")
+    server = ThreadingHTTPServer(("127.0.0.1", 7798), Stremio)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
 
 
 def profile():
@@ -236,8 +325,8 @@ def profile():
     ]
     link = f"{BASE}/stremio/{UUID}/demo/manifest.json"
     addons.append({"transportUrl": link, "flags": {}, "manifest": manifest("aio", "AIOStreams", [], ["stream"])})
-    addons.append({"transportUrl": f"{BASE}/captions/manifest.json", "flags": {},
-                   "manifest": manifest("captions", "Open Captions", [], ["subtitles"])})
+    addons.append({"transportUrl": f"{BASE}/captions/manifest.json", "flags": {"official": bool(STREMIO), "protected": False},
+                   "manifest": manifest("org.stremio.opensubtitlesv3" if STREMIO else "captions", "Open Captions", [], ["subtitles"])})
     return addons
 
 
@@ -274,7 +363,7 @@ def library():
             },
             "behaviorHints": {},
         }
-    return {"uid": None, "items": items}
+    return {"uid": "made-up" if STREMIO else None, "items": items}
 
 
 def main():
@@ -283,13 +372,15 @@ def main():
     core = os.path.join(folder, "core")
     os.makedirs(core, exist_ok=True)
     files = {
-        "profile": {"auth": None, "addons": profile(), "settings": SETTINGS},
+        "profile": {"auth": STREMIO and {"key": "made-up", "user": user()}, "addons": profile(), "settings": SETTINGS},
         "library_recent": library(),
         "schema_version": 31,  # stremio-core's SCHEMA_VERSION
     }
     for name, content in files.items():
         with open(os.path.join(core, f"{name}.json"), "w") as file:
             json.dump(content, file)
+    if STREMIO:
+        stremio(folder)
     print(f"Serving on {BASE}. Stop with Ctrl+C.", flush=True)
     ThreadingHTTPServer(("127.0.0.1", PORT), Server).serve_forever()
 

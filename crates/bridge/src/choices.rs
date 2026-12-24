@@ -72,9 +72,18 @@ pub struct ForRelease {
     pub audio_delay: f64,
 }
 
+/// Settings that core has no place for.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Ours {
+    /// Opening titles and recaps are skipped without asking.
+    pub skips: bool,
+}
+
 #[derive(Default, Serialize, Deserialize)]
 #[serde(default)]
 pub(crate) struct Choices {
+    ours: Ours,
     /// The last one changed is last.
     titles: Vec<(String, ForTitle)>,
     releases: Vec<(String, ForRelease)>,
@@ -113,6 +122,14 @@ impl Bridge {
 
     pub fn set_release(&self, release: &str, choice: ForRelease) {
         self.change_choices(|all| put(&mut all.releases, release, choice, RELEASES));
+    }
+
+    pub fn ours(&self) -> Ours {
+        self.choices.lock().expect("choices").ours
+    }
+
+    pub fn set_ours(&self, ours: Ours) {
+        self.change_choices(|all| all.ours = ours);
     }
 
     fn change_choices(&self, change: impl FnOnce(&mut Choices)) {
