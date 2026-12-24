@@ -159,24 +159,10 @@ impl Root {
 
     pub fn top_bar(&self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let t = cx.theme().tokens;
-        let name = match self.page {
-            // Lit in the row of places, and said by the box.
-            Page::Board
-            | Page::Discover
-            | Page::Library
-            | Page::Calendar
-            | Page::Search
-            | Page::Title => "",
-            Page::Speed => "Speed",
-            Page::Updates => "Updates",
-            Page::Account => "Account",
-            Page::Addons => "Addons",
-            Page::Settings => "Settings",
-        };
         // A title's name and facts, once they've left the page.
         let title = self.title.as_ref().filter(|_| self.page == Page::Title);
         let shown = title.map_or(0.0, |title| title.in_header(window.viewport_size()));
-        let says = shown > 0.0 || !name.is_empty();
+        let says = shown > 0.0;
         let name = match title {
             Some(title) if shown > 0.0 => {
                 let facts: Vec<_> = title.number().into_iter().chain(title.facts()).collect();
@@ -198,12 +184,8 @@ impl Root {
                             .child(facts.join("  ·  ")),
                     )
             }
-            _ => div()
-                .truncate()
-                .text(TextSize::Lg)
-                .font_weight(FontWeight::SEMIBOLD)
-                .tracking_tight()
-                .child(name),
+            // The others are lit in the row of places, or say it themselves.
+            _ => div(),
         };
         // Where the name and the search box don't both fit, the box waits behind its icon.
         let room = window.viewport_size().width;

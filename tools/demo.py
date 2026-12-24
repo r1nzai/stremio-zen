@@ -13,6 +13,9 @@ kind, and a made-up Stremio answers for it. The app has to be sent there, and to
     HTTPS_PROXY=http://127.0.0.1:7798 NO_PROXY=127.0.0.1 SSL_CERT_FILE=FOLDER/stremio.pem \\
         STREMIO_ZEN_DATA=FOLDER cargo run
 
+The account is linked to Trakt, with TRAKT=expired it was, and with TRAKT=none it isn't. What the app
+tells Stremio for it is printed.
+
 The same address is a made-up Trakt, for any client ID; put `made-up-app` in Settings. It has no
 sign-in page: open the redirect address yourself, with any `code` and the `state` from the address the
 app opened. What the app tells it is printed. While there's a file called
@@ -45,6 +48,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 PORT = 7799
 BASE = f"http://127.0.0.1:{PORT}"
 STREMIO = os.environ.get("STREMIO")
+# What the account knows of Trakt: linked, expired or none.
+LINK = os.environ.get("TRAKT", "linked") if STREMIO else "none"
+USER = "made-up"
 UUID = "11111111-2222-4333-8444-555555555555"
 
 FIRST = "Silent Paper Hollow Amber Winter Glass Second Northern Velvet Broken Distant Copper".split()
@@ -340,9 +346,10 @@ class Server(BaseHTTPRequestHandler):
             return self.send(found[0]) if found else self.send({"error": "not here"}, status=404)
         if parts[-1] == "configure":
             return self.send(b"<h1>Set it up here</h1>", "text/html")
-        if parts[0] == "one" and parts[1] == "addon_catalog":
+        if "addon_catalog" in parts:
+            parts = parts[parts.index("addon_catalog") - 1:]
             time.sleep(0.8)
-            return self.send({"addons": [a for a in others() if parts[3] == "community.json" or a["flags"]["official"]]})
+            return self.send({"addons": [a for a in others() if parts[3].endswith("community.json") or a["flags"]["official"]]})
         if parts[0] in ("plain", "shop") and "stream" in parts:
             time.sleep(3 if parts[0] == "plain" else 0.4)
             return self.send({"streams": plain_streams() if parts[0] == "plain" else [
@@ -416,6 +423,8 @@ class Stremio(BaseHTTPRequestHandler):
             self.send_header("content-length", str(len(body)))
             self.end_headers()
             return self.wfile.write(body)
+        if self.host == "www.strem.io":
+            return self.answer(*stremios_trakt(self.path))
         self.answer(*trakt("GET", self.path, None))
 
     def answer(self, status, content):
@@ -448,6 +457,10 @@ class Stremio(BaseHTTPRequestHandler):
             ACCOUNT[:] = asked["addons"]
             print("the account's addons:", [a["manifest"]["name"] for a in ACCOUNT], flush=True)
             result = {"success": True}
+        elif what == "events":
+            for event in asked["events"]:
+                print("told to Stremio:", json.dumps(event), flush=True)
+            result = {"success": True}
         elif what in ("datastoreMeta", "datastoreGet"):
             result = []
         else:
@@ -456,8 +469,20 @@ class Stremio(BaseHTTPRequestHandler):
         self.answer(200, {"result": result})
 
 
+def stremios_trakt(path):
+    """Stremio's own addon for an account that's linked to Trakt: three lists of each kind."""
+    parts = path.strip("/").split("/")[3:]
+    if parts == ["manifest.json"]:
+        return 200, next(a["manifest"] for a in profile() if "strem.io" in a["transportUrl"])
+    if LINK == "expired" or parts[0] != "catalog":
+        return 200, {"metas": []}
+    offset = {"trakt_history.json": 40, "trakt_watchlist.json": 60, "trakt_recommendations.json": 80}[parts[2]]
+    wanted = [n for n in range(offset, offset + 40) if (n % 4 == 3) == (parts[1] == "series")][:12]
+    return 200, {"metas": [film(n) for n in wanted]}
+
+
 # Whom the app reaches here in place of the real ones. Nobody else is reached at all.
-HOSTS = ["api.strem.io", "auth.trakt.tv", "api.trakt.tv", "images.metahub.space"]
+HOSTS = ["api.strem.io", "www.strem.io", "auth.trakt.tv", "api.trakt.tv", "images.metahub.space"]
 
 
 def now(days=0.0):
@@ -545,9 +570,12 @@ def trakt(method, path, asked):
 def user():
     until = {"premium": "2099-01-01T00:00:00Z", "expired": "2026-01-01T00:00:00Z"}.get(STREMIO)
     return {
-        "_id": "made-up", "email": "somebody@example.com", "lastModified": "2026-12-01T00:00:00Z",
+        "_id": USER, "email": "somebody@example.com", "lastModified": "2026-12-01T00:00:00Z",
         "dateRegistered": "2020-01-01T00:00:00Z", "premium_expire": until,
         "gdpr_consent": {"tos": True, "privacy": True, "marketing": False, "from": None},
+        "trakt": None if LINK == "none" else {
+            "created_at": int(time.time()) - (100 if LINK == "expired" else 1) * 86400, "expires_in": 90 * 86400,
+            "access_token": "made-up"},
     }
 
 
@@ -586,8 +614,25 @@ def profile():
          "manifest": manifest(id, name, catalogs, ["catalog", "meta"] if id == "one" else ["catalog"])}
         for id, (name, _, catalogs) in ADDONS.items()
     ]
+    addons[0]["flags"] = {"official": True, "protected": True}
+    addons[0]["manifest"]["description"] = "The official addon for movie and series catalogs"
+    # As in every account, and without the server that answers for it.
+    addons.append({"transportUrl": "http://127.0.0.1:11470/local-addon/manifest.json", "flags": {"official": True, "protected": True},
+                   "manifest": manifest("org.stremio.local", "Local Files (without catalog support)", [], ["meta", "stream"])
+                   | {"description": "Local add-on to find playable files: .torrent, .mp4, .mkv and .avi", "version": "1.10.0", "idPrefixes": ["local:", "bt:"]}})
+    if LINK != "none":
+        # What Stremio adds by itself once an account is linked to Trakt.
+        lists = [(kind, f"trakt_{list.lower()}", list) for list in ("History", "Watchlist", "Recommendations") for kind in ("movie", "series")]
+        about = manifest("com.linvo.trakt", "Trakt Integration", lists, ["catalog"])
+        for one in about["catalogs"]:
+            one["extra"] = []
+        addons.append({"transportUrl": f"https://www.strem.io/trakt/addon/{USER}/manifest.json", "flags": {}, "manifest": about})
     link = f"{BASE}/stremio/{UUID}/demo/manifest.json"
-    addons.append({"transportUrl": link, "flags": {}, "manifest": manifest("aio", "AIOStreams", [], ["stream"])})
+    # It passes on the lists of addons that the first one has too, as the real one does.
+    addons.append({"transportUrl": link, "flags": {}, "manifest": manifest("aio", "AIOStreams", [], ["stream"]) | {
+        "description": "AIOStreams brings your Stremio addons, debrid services and Usenet together into one list, filtered, sorted and formatted your way.",
+        "version": "2.39.1", "logo": f"{BASE}/poster/3.png", "behaviorHints": {"configurable": True},
+        "addonCatalogs": [{"type": "all", "id": f"a1.{i}", "name": i.capitalize()} for i in ("official", "community")]}})
     addons.append({"transportUrl": f"{BASE}/captions/manifest.json", "flags": {"official": bool(STREMIO), "protected": False},
                    "manifest": manifest("org.stremio.opensubtitlesv3" if STREMIO else "captions", "Open Captions", [], ["subtitles"])})
     return addons

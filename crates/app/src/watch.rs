@@ -12,6 +12,8 @@ pub mod outside;
 mod playback;
 mod side;
 mod skip;
+#[cfg(windows)]
+mod stills;
 mod tracks;
 
 use std::time::{Duration, Instant};
@@ -125,6 +127,12 @@ pub struct Watch {
     player: Option<Player>,
     #[cfg(windows)]
     under: Option<player::window::VideoWindow>,
+    /// Brings the stills that Windows asks for.
+    #[cfg(windows)]
+    stills: Option<Task<()>>,
+    /// When the last one was told to be old.
+    #[cfg(windows)]
+    told_old: Instant,
     state: State,
     asked: Asked,
     bridge: Bridge,
@@ -290,6 +298,10 @@ impl Watch {
             player: Some(player),
             #[cfg(windows)]
             under: Some(under),
+            #[cfg(windows)]
+            stills: None,
+            #[cfg(windows)]
+            told_old: Instant::now(),
             kept: Some(bridge.watching(asked.keep.clone())),
             told,
             autoplay: bridge.read(|model| model.autoplay()),
@@ -481,6 +493,8 @@ impl Watch {
         let at = self.mini.as_ref()?.now(self.aspect(), window);
         #[cfg(windows)]
         if let Some(under) = &self.under {
+            // The page round it is there to be seen.
+            under.stands_in(None);
             let device =
                 |length: Pixels| (f32::from(length) * window.scale_factor()).round() as i32;
             under.place(Some(player::window::Part {
@@ -528,6 +542,14 @@ impl Watch {
         }
         let over = state.phase == Phase::Ended;
         self.state = state;
+        #[cfg(windows)]
+        if let Some(under) = &self.under {
+            under.stay();
+            if self.told_old.elapsed() > stills::OLD {
+                self.told_old = Instant::now();
+                under.went_on();
+            }
+        }
         self.keep_shape(cx);
         self.keep();
         cx.notify();
@@ -1059,6 +1081,8 @@ impl Render for Watch {
             Phase::Failed(failure) => Some(failure.reason()),
             _ => None,
         };
+        #[cfg(windows)]
+        self.stand_in(!covered && failed.is_none(), cx);
         let still = (covered || failed.is_some())
             .then_some(self.asked.backdrop.as_ref())
             .flatten()

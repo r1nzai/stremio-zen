@@ -10,7 +10,7 @@ use url::Url;
 
 use crate::{
     AppModel, Bridge, DesktopEnv,
-    views::{kind_name, said},
+    views::{is_local_files, kind_name, said},
 };
 
 /// An addon, installed or not. Its link can hold a password: it isn't for the log or the screen.
@@ -146,35 +146,49 @@ pub fn addon_link(text: &str) -> Option<Url> {
 impl AppModel {
     pub fn plugins(&self) -> Vec<Plugin> {
         let addons = self.ctx.profile.addons.iter();
-        addons.cloned().map(Plugin).collect()
+        let there = addons.filter(|addon| !is_local_files(addon));
+        there.cloned().map(Plugin).collect()
     }
 
     /// The lists of addons there are, each for all kinds where it can be.
     pub fn plugin_lists(&self) -> Vec<PluginList> {
-        let mut lists: Vec<PluginList> = vec![];
-        for addon in &self.ctx.profile.addons {
-            let catalogs = &addon.manifest.addon_catalogs;
-            for catalog in catalogs {
-                let first = catalogs.iter().filter(|other| other.id == catalog.id);
-                let whole = first.clone().find(|other| other.r#type == "all");
-                if whole.or(first.clone().next()) != Some(catalog) {
-                    continue;
-                }
-                lists.push(PluginList {
-                    name: catalog.name.clone().unwrap_or(catalog.id.clone()),
-                    request: ResourceRequest {
-                        base: addon.transport_url.clone(),
-                        path: ResourcePath::without_extra(
-                            "addon_catalog",
-                            &catalog.r#type,
-                            &catalog.id,
-                        ),
-                    },
-                });
-            }
-        }
-        lists
+        plugin_lists(&self.ctx.profile.addons)
     }
+}
+
+/// Each once: an addon like AIOStreams passes on the lists of others, under the same names. The
+/// first one's are the list's own.
+fn plugin_lists(addons: &[Descriptor]) -> Vec<PluginList> {
+    let mut lists: Vec<PluginList> = vec![];
+    for addon in addons {
+        let catalogs = &addon.manifest.addon_catalogs;
+        for catalog in catalogs {
+            let first = catalogs.iter().filter(|other| other.id == catalog.id);
+            let whole = first.clone().find(|other| other.r#type == "all");
+            if whole.or(first.clone().next()) != Some(catalog) {
+                continue;
+            }
+            let name = catalog.name.clone().unwrap_or(catalog.id.clone());
+            if lists
+                .iter()
+                .any(|list| list.name.eq_ignore_ascii_case(&name))
+            {
+                continue;
+            }
+            lists.push(PluginList {
+                name,
+                request: ResourceRequest {
+                    base: addon.transport_url.clone(),
+                    path: ResourcePath::without_extra(
+                        "addon_catalog",
+                        &catalog.r#type,
+                        &catalog.id,
+                    ),
+                },
+            });
+        }
+    }
+    lists
 }
 
 /// Asks an addon what it is, now: not what it said the last time.
@@ -251,6 +265,46 @@ mod tests {
         ] {
             assert_eq!(link(text), None, "{text}");
         }
+    }
+
+    #[test]
+    fn a_list_that_two_addons_have_is_there_once() {
+        let addon = |link: &str, lists: serde_json::Value| -> Descriptor {
+            serde_json::from_value(serde_json::json!({
+                "transportUrl": link,
+                "manifest": {
+                    "id": link, "version": "1.0.0", "name": "A", "types": ["movie"],
+                    "resources": [], "addonCatalogs": lists,
+                },
+            }))
+            .unwrap()
+        };
+        let own = serde_json::json!([
+            { "type": "all", "id": "official", "name": "Official" },
+            { "type": "movie", "id": "official", "name": "Official" },
+            { "type": "all", "id": "community", "name": "Community" },
+        ]);
+        let passed_on = serde_json::json!([
+            { "type": "all", "id": "x1.official", "name": "Official" },
+            { "type": "all", "id": "x1.community", "name": "Community" },
+            { "type": "all", "id": "more", "name": "More" },
+        ]);
+        let lists = plugin_lists(&[
+            addon("https://one.example/manifest.json", own),
+            addon("https://two.example/manifest.json", passed_on),
+        ]);
+        let there: Vec<_> = lists
+            .iter()
+            .map(|list| (list.name.as_str(), list.request.base.host_str().unwrap()))
+            .collect();
+        assert_eq!(
+            there,
+            [
+                ("Official", "one.example"),
+                ("Community", "one.example"),
+                ("More", "two.example"),
+            ]
+        );
     }
 
     #[test]

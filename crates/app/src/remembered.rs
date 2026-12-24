@@ -34,6 +34,8 @@ pub struct Looks {
     pub posters: Option<u32>,
     /// One of Zen's presets.
     pub colour: Option<String>,
+    /// How clear the lines behind the pages are, by Zen's name for it.
+    pub lines: Option<String>,
 }
 
 /// Where the window is when it isn't maximized, and whether it is.

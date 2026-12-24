@@ -99,6 +99,7 @@ impl Bridge {
         let _inside = DesktopEnv::shared().tokio.enter();
         let (runtime, events) = Runtime::new(model, effects.into_iter().collect(), EVENTS);
         DesktopEnv::exec_concurrent(forward(events, send));
+        DesktopEnv::exec_concurrent(DesktopEnv::shared().trakt.work());
         let choices = Arc::new(Mutex::new(choices));
         Ok((Self { runtime, choices }, changes))
     }
@@ -120,9 +121,10 @@ impl Bridge {
         self.act(ActionCtx::Logout);
     }
 
-    /// Brings the account's addons and library up to date. Nothing when signed out.
+    /// Brings the account, its addons and its library up to date. Nothing when signed out.
     pub fn sync(&self) {
         if self.read(|model| model.ctx.profile.auth.is_some()) {
+            self.read_account();
             self.act(ActionCtx::PullAddonsFromAPI);
             self.act(ActionCtx::SyncLibraryWithAPI);
         }
@@ -309,7 +311,10 @@ async fn forward(
     while let Some(event) = events.next().await {
         let change = match event {
             RuntimeEvent::NewState(fields) => Change::State(fields),
-            RuntimeEvent::CoreEvent(event) => Change::Event(Box::new(event)),
+            RuntimeEvent::CoreEvent(event) => {
+                DesktopEnv::shared().trakt.hear(&event);
+                Change::Event(Box::new(event))
+            }
         };
         if changes.unbounded_send(change).is_err() {
             return;

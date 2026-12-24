@@ -6,9 +6,9 @@ A ticked line was seen on the PC; the rest is for these steps to find out.
 
 The quickest way in, since 0.12.0 ([installer.md](installer.md)). It was made on Linux and tried under Wine, so each line is new.
 
-- [ ] Run `StremioZen-0.15.0-setup.exe`. Windows warns, as it isn't signed: *More info*, *Run anyway*. It asks for no administrator.
+- [ ] Run `StremioZen-0.16.0-setup.exe`. Windows warns, as it isn't signed: *More info*, *Run anyway*. It asks for no administrator.
 - [ ] The app opens, signed in, with your Board as it was.
-- [ ] The icon is sharp in the title of Alt+Tab, on the taskbar, in Start and in Installed apps, where the version is 0.15.0.
+- [ ] The icon is sharp in the title of Alt+Tab, on the taskbar, in Start and in Installed apps, where the version is 0.16.0.
 - [ ] Play something: the picture shows with the controls over it.
 - [ ] Start it a second time from Start: the first window comes to the front.
 - [ ] Run the setup again while a film plays: it closes the app, and *Resume* goes on from there.
@@ -51,6 +51,23 @@ Each line is something only the PC can tell. Write what you see beside it, or ju
 - [ ] Rest the pointer on the maximize button: Windows 11's layouts show.
 - [ ] Maximized, no edge is cut off.
 
+**In the taskbar, Alt+Tab and Kaze** (0.16.0). For each: one Stremio Zen, with its name and icon, and a small picture that isn't empty.
+- [ ] On Board, with nothing playing.
+- [ ] While a film plays: the small picture is of the film, at most some seconds old. Also in fullscreen.
+- [ ] Minimized while a film plays.
+- [ ] After closing the film.
+- [ ] If Kaze still leaves it out on Board, the reason is in Kaze: [player.md](player.md#as-other-programs-see-it) has what it can compare.
+- [ ] While a film plays, open another app over it and click Stremio Zen again: the picture and its buttons are together at once, and nothing shows between them.
+- [ ] Win+Ctrl+arrow to another virtual desktop while it plays: nothing of it is left there.
+
+**Trakt through your Stremio account** (0.16.0)
+- [ ] Settings, Trakt says *Connected*, or that the link has expired.
+- [ ] Watch some minutes of something: Trakt shows it as watching now. Watch one to its end: it's in the history once.
+
+**Settings and Addons** (0.16.0)
+- [ ] Maximized, each entry of the list at the left uses the window's width, and your addons have their logos.
+- [ ] A title with *Some sources had trouble* doesn't name Local Files.
+
 **Picture in picture** (0.15.0)
 - [ ] Press W while something plays: it goes on in a small window at the bottom right, over your other apps.
 - [ ] Drag it, pull its corner: the picture and its buttons stay together, without black edges.
@@ -65,8 +82,8 @@ Each line is something only the PC can tell. Write what you see beside it, or ju
 **Calendar** (0.15.0)
 - [ ] Ctrl+4: your series, on the days the official app has them.
 
-**Trakt** (0.14.0)
-- [ ] Settings, Trakt: connect it. Trakt's page may look different from what's said there.
+**An own Trakt app** (0.14.0), only if you want what it adds
+- [ ] Settings, Trakt, *Set up*. Trakt's page may look different from what's said there.
 - [ ] Watch some minutes of something and close it: Trakt has it as in progress. Watch one to its end: it's in the history once, not twice.
 - [ ] Go on with something in another app that has Trakt: Continue watching has it there within minutes.
 - [ ] The watchlist and the recommendations on Board are yours.
@@ -118,7 +135,7 @@ Each line is something only the PC can tell. Write what you see beside it, or ju
 - [ ] Play. The picture shows, with the controls over it.
 - [ ] Drag the window, resize it, maximize it, press F for fullscreen and Esc to leave. The picture and the controls never come apart, and nothing flashes.
 - [ ] Move it to another monitor, if there is one.
-- [ ] Alt + Tab shows one window. Minimize and restore bring both back.
+- [ ] Minimize, restore and maximize: the picture and the controls go and come together, at once (0.16.0).
 - [ ] HDR looks as it does in the official app.
 - [ ] `log.txt` says `decoded by d3d11va` after playing something.
 - [ ] Closing the window ends the program.

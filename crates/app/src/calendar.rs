@@ -4,7 +4,7 @@
 use bridge::{Calendar, Coming};
 use chrono::{Datelike, Local, NaiveDate};
 use gpui::{
-    AnyElement, Context, FontWeight, IntoElement, ScrollHandle, SharedString, Window, div,
+    AnyElement, Context, Div, FontWeight, IntoElement, ScrollHandle, SharedString, Window, div,
     prelude::*, px, size,
 };
 use zen::{
@@ -314,7 +314,7 @@ impl Root {
         let room = f32::from(view.width) - LIST - 2.0 * MARGIN - 24.0;
         let wide = room / 7.0;
         let left = f32::from(view.height) - TOP - 12.0 - HEAD - 28.0 - MARGIN;
-        let high = (left / weeks as f32).clamp(88.0, 180.0).floor();
+        let high = (left / weeks as f32).clamp(88.0, 320.0).floor();
         let mut names = weekday_names(&locale, NameStyle::Short);
         names.rotate_left(starts as usize);
         let all = batches(&self.calendar.seen.coming);
@@ -445,14 +445,16 @@ impl Root {
     }
 
     /// Day after day, from today or the one that's picked to the end of the month.
-    fn what_comes(&self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    fn what_comes(&self, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let t = cx.theme().tokens;
         let muted = t.muted_foreground.color(1.0);
         let locale = cx.locale().locale;
         let calendar = &self.calendar;
         let (from, month, now) = (calendar.from(), calendar.month, today());
         let names = weekday_names(&locale, NameStyle::Long);
-        let mut parts: Vec<AnyElement> = vec![];
+        // Beside the month they're under each other; alone they have the width of two.
+        let beside = window.viewport_size().width >= px(BESIDE);
+        let mut days: Vec<Div> = vec![];
         let mut day = None;
         for (at, batch) in batches(&calendar.seen.coming).iter().enumerate() {
             let on = date(batch.first().day);
@@ -466,47 +468,47 @@ impl Root {
                     -1 => "Yesterday".to_owned(),
                     _ => names[on.day_of_week() as usize].clone(),
                 };
-                parts.push(
-                    div()
-                        .when(day.is_some(), |head| head.pt(px(20.0)))
-                        .pb(px(6.0))
-                        .flex()
-                        .items_baseline()
-                        .gap(px(8.0))
-                        .child(div().font_weight(FontWeight::SEMIBOLD).child(name))
-                        .child(
-                            div()
-                                .text(TextSize::Xs)
-                                .text_color(muted)
-                                .child(format_date(on, &locale, DateStyle::Day)),
-                        )
-                        .into_any_element(),
-                );
+                let head = div()
+                    .pb(px(6.0))
+                    .flex()
+                    .items_baseline()
+                    .gap(px(8.0))
+                    .child(div().font_weight(FontWeight::SEMIBOLD).child(name))
+                    .child(
+                        div()
+                            .text(TextSize::Xs)
+                            .text_color(muted)
+                            .child(format_date(on, &locale, DateStyle::Day)),
+                    );
+                days.push(div().min_w_0().child(head));
                 day = Some(on);
             }
-            parts.push(self.one_that_comes(at, batch, window, cx));
+            let one = self.one_that_comes(at, batch, window, cx);
+            if let Some(last) = days.pop() {
+                days.push(last.child(one));
+            }
         }
-        if parts.is_empty() && !calendar.seen.loading {
+        if days.is_empty() && !calendar.seen.loading {
             let next = month.add(1);
             let says = if from == month.first_day() {
                 "Nothing comes out this month"
             } else {
                 "Nothing more this month"
             };
-            parts.push(
-                EmptyState::new(says)
-                    .child(
-                        Button::new("next-month")
-                            .variant(ButtonVariant::Outline)
-                            .child(format_month(next, &locale, NameStyle::Long))
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                this.show_month(next, None, cx);
-                            })),
-                    )
-                    .into_any_element(),
-            );
+            let next = Button::new("next-month")
+                .variant(ButtonVariant::Outline)
+                .child(format_month(next, &locale, NameStyle::Long))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.show_month(next, None, cx);
+                }));
+            return div().child(EmptyState::new(says).child(next));
         }
-        div().children(parts)
+        div()
+            .grid()
+            .grid_cols(if beside { 1 } else { 2 })
+            .gap_x(px(32.0))
+            .gap_y(px(20.0))
+            .children(days)
     }
 
     fn one_that_comes(

@@ -20,6 +20,7 @@ mod settings;
 mod skip;
 mod store;
 mod timing;
+mod trakt_link;
 mod views;
 mod watching;
 
@@ -40,6 +41,7 @@ pub use settings::{Autoplay, Playback, Tastes};
 pub use skip::SkipTimes;
 pub use stremio_core::runtime::msg::Event;
 pub use timing::HostTiming;
+pub use trakt_link::TraktLink;
 pub use views::{
     Addon, Details, Episode, Resume, Row, RowState, Shape, Title, keep_ready, kind_name,
 };

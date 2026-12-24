@@ -23,7 +23,7 @@ use stremio_core::{
 use tokio::sync::{mpsc, oneshot};
 use url::Url;
 
-use crate::{cache::AddonCache, runtime::Change, store::Store, timing::Timings};
+use crate::{cache::AddonCache, runtime::Change, store::Store, timing::Timings, trakt_link};
 
 type Job = Pin<Box<dyn Future<Output = ()> + Send>>;
 
@@ -43,6 +43,8 @@ pub(crate) struct Shared {
     sending: AtomicUsize,
     /// Addons that aren't told what's watched, by what their links begin with.
     pub(crate) untold: Mutex<Vec<String>>,
+    /// What plays, for the Trakt account that's linked to the Stremio account.
+    pub(crate) trakt: trakt_link::Teller,
 }
 
 /// Core's [`Env`] on this machine.
@@ -81,6 +83,7 @@ impl DesktopEnv {
             changes,
             sending: AtomicUsize::new(0),
             untold: Mutex::default(),
+            trakt: trakt_link::Teller::default(),
         };
         SHARED
             .set(shared)
@@ -322,7 +325,7 @@ impl Env for DesktopEnv {
         Utc::now()
     }
 
-    /// Nothing is sent to anyone.
+    /// Nothing is sent to anyone, but for what [`crate::trakt_link`] says.
     fn flush_analytics() -> EnvFuture<'static, ()> {
         futures::future::ready(()).boxed()
     }

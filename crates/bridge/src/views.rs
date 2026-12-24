@@ -212,14 +212,25 @@ impl AppModel {
         }))
     }
 
+    /// Those that can answer here.
     pub fn addons(&self) -> Vec<Addon> {
-        self.ctx.profile.addons.iter().map(Addon::from).collect()
+        let addons = self.ctx.profile.addons.iter();
+        let there = addons.filter(|addon| !is_local_files(addon));
+        there.map(Addon::from).collect()
     }
 
     pub fn email(&self) -> Option<&str> {
         let auth = self.ctx.profile.auth.as_ref()?;
         Some(&auth.user.email)
     }
+}
+
+/// Stremio's Local Files. The official app's own server answers for it, on this PC, and there's no
+/// such server here: nothing asks it, and nothing speaks of it.
+pub(crate) fn is_local_files(addon: &Descriptor) -> bool {
+    let link = &addon.transport_url;
+    addon.manifest.id == "org.stremio.local"
+        && matches!(link.host_str(), Some("127.0.0.1" | "localhost" | "[::1]"))
 }
 
 /// `new`, with what `old` had where a row is only being read again: a refresh mustn't blink.

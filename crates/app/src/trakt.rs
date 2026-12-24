@@ -7,7 +7,7 @@ mod tell;
 
 use std::{collections::HashSet, path::PathBuf, time::Duration};
 
-use bridge::{Bridge, Left, Resume, Row, RowState, Title};
+use bridge::{Bridge, Left, Resume, Row, RowState, Title, TraktLink};
 use chrono::{DateTime, TimeDelta, Utc};
 use gpui::{Context, Entity, Task, Window};
 use serde::{Deserialize, Serialize};
@@ -88,6 +88,16 @@ pub struct Trakt {
     /// What's being rated. It stays while its dialog closes.
     rating: Option<Title>,
     rates: bool,
+    /// The one that the Stremio account has, which needs no app of the user's own.
+    link: TraktLink,
+    /// Whether Stremio's own lists from Trakt are among the addons.
+    lists_there: bool,
+    /// The browser was sent to make the link, or to make it again.
+    linking: bool,
+    /// The dialog that connects an app of the user's own is open.
+    sets_up: bool,
+    /// The question before the link is ended.
+    unlinks: bool,
 }
 
 /// The tokens' own file, which only this Windows account can read.
@@ -130,6 +140,11 @@ impl Trakt {
             episodes: Default::default(),
             rating: None,
             rates: false,
+            link: TraktLink::default(),
+            lists_there: false,
+            linking: false,
+            sets_up: false,
+            unlinks: false,
         };
         this.work_out();
         this
@@ -297,6 +312,20 @@ async fn pick(client: &Client, films: bool) -> Result<Picks, Error> {
 }
 
 impl Root {
+    /// Who tells Trakt what's watched, once: the app itself where the user has connected it, or
+    /// else Stremio, if the account is linked. An addon that does the same is told only when
+    /// neither does.
+    pub fn tell_trakt(&mut self) {
+        let own = self.trakt.is_on();
+        let linked = self.bridge.tell_trakt_through_stremio(!own);
+        self.bridge.tell_trakt_addons(!own && !linked);
+        let (link, lists_there) = self
+            .bridge
+            .read(|model| (model.trakt_link(), model.has_trakts_lists()));
+        self.trakt.linking &= link != TraktLink::On;
+        (self.trakt.link, self.trakt.lists_there) = (link, lists_there);
+    }
+
     fn keep_trakt(&mut self, cx: &mut Context<Self>) {
         self.trakt.work_out();
         self.bridge.store(KEPT, Some(&self.trakt.own));
@@ -328,7 +357,7 @@ impl Root {
                     Ok(Some(lists)) => this.trakt.own.lists = lists,
                     Err(Error::SignedOut) => {
                         this.trakt.state = State::Lost;
-                        this.bridge.tell_trakt_addons(true);
+                        this.tell_trakt();
                     }
                     Err(error) => return tracing::warn!("Trakt can't be asked: {error}"),
                 }
@@ -339,6 +368,10 @@ impl Root {
 
     /// The window is being looked at again.
     pub fn trakt_may_be_old(&mut self, cx: &mut Context<Self>) {
+        if self.trakt.linking {
+            // Back from the browser, perhaps with a link.
+            self.bridge.read_account();
+        }
         let old = |at: DateTime<Utc>| Utc::now() - at > OLD;
         if self.trakt.asked_at.is_none_or(old) {
             self.refresh_trakt(Duration::ZERO, cx);
@@ -581,7 +614,8 @@ impl Root {
         (own.app, own.name) = (app, name);
         self.trakt.state = State::On(Teller::new(client.clone(), self.bridge.clone()));
         self.trakt.client = Some(client);
-        self.bridge.tell_trakt_addons(false);
+        self.trakt.sets_up = false;
+        self.tell_trakt();
         self.keep_trakt(cx);
         self.refresh_trakt(Duration::ZERO, cx);
         Toast::new("Trakt is connected")
@@ -612,7 +646,6 @@ impl Root {
             drop(sending);
         });
         Teller::forget(&self.bridge);
-        self.bridge.tell_trakt_addons(true);
         let app = std::mem::take(&mut self.trakt.own.app);
         self.trakt.own = Own {
             app,
@@ -620,6 +653,7 @@ impl Root {
         };
         self.trakt.state = State::Off;
         self.trakt.asking = None;
+        self.tell_trakt();
         self.keep_trakt(cx);
     }
 }

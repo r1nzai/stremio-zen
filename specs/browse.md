@@ -71,23 +71,31 @@ Ctrl+4, or the fourth place in the title bar. In code: `app/src/calendar.rs`, `b
 
 **Checks** (Linux, made-up series, 2026-12-24):
 - [x] Months back and on, days, the list, opening an episode and coming back to the same day.
-- [x] From 900 to 1900 px wide.
+- [x] From 900 to 2560 px wide. The weeks share the window's height, up to 320 px each (0.16.0).
 - [ ] *PC:* the days and times are those of the official app.
 
 ## Settings
 
-From the menu at the right, or Ctrl+comma. Sections at the left, over the page in a narrow window. Everything but AIOStreams takes effect at once, also in the small player.
+From the menu at the right, or Ctrl+comma. Everything but AIOStreams takes effect at once, also in the small player.
 
-| Section | Has |
+**One place, one layout**, since 0.16.0. Rinzai, 2026-12-24, of the Addons page: "what even is this ui and layout", and then: "most of your settings pages are like that". Account, Addons, Settings, Updates and Speed were pages of their own, each laid out for itself in a strip down the middle. Now all of them are entries of one list, on one layout ([design.md](design.md#settings-and-the-like)). In code: `app/src/place.rs`.
+
+| Entry | Has |
 | --- | --- |
-| Playback | The next episode by itself, and how long before the end it's announced. Skipping intros without asking. How far the arrows go, also with Shift. Pause when minimized. Decoding on the graphics card |
-| Sound | Two languages to choose by themselves. Dolby and DTS as they are, for a receiver |
+| *Your account* | |
+| Account | Who is signed in, what the account has in it, and whether AIOStreams and Trakt work, each with the way to it |
+| Addons | [addons.md](addons.md) |
+| AIOStreams | Its sources, debrid services and limits, and posters with ratings ([aiostreams.md](aiostreams.md#settings-and-posters)). The one that changes something elsewhere, so it has a Save |
+| Trakt | Whether it's connected through the Stremio account, and an own Trakt app for more ([trakt.md](trakt.md)) |
+| *Preferences* | |
+| Playback | The next episode by itself, and how long before the end it's announced. Skipping intros without asking. How far the arrows go, also with Shift. Pause when minimized. Decoding on the graphics card. Sound: two languages to choose by themselves; Dolby and DTS as they are, for a receiver |
 | Subtitles | On by themselves, two languages, and how they look, with a line to see it on |
-| AIOStreams | Its sources, debrid services and limits, and posters with ratings ([aiostreams.md](aiostreams.md#settings-and-posters)). The one section that changes something elsewhere, so it has a Save |
-| Trakt | Connecting it, and what of it shows ([trakt.md](trakt.md)) |
-| Look | The posters' size (80, 100, 120 or 135%), and the colour: Zen's presets |
-| Keys | All of them; Ctrl+/ opens it, and the player's Playback tab has its own |
-| About | The version and commit, Updates, Speed, the log, the data's folder, the licences |
+| Appearance | The posters' size (80, 100, 120 or 135%) with a poster at that size, the colour (Zen's presets), and the lines behind the pages: none, faint or clear |
+| Shortcuts | All the keys, by where they work; Ctrl+/ opens it, and the player's Playback tab has its own |
+| *Stremio Zen* | |
+| Updates | [updates.md](updates.md) |
+| Speed | Memory, times, and how fast each addon answers |
+| About | The version and commit, the log, the data's folder, the licences |
 
 What core has a setting for is kept there (`crates/bridge/src/settings.rs`). Those stay on this PC: core doesn't send settings to the account (*confirmed* in its source). The controls for sound and subtitles are the same code as the player's panel (`crates/app/src/tastes.rs`), so the two can't differ.
 
@@ -98,5 +106,5 @@ Settings of the official app that aren't here: the streaming server's and extern
 **Checks** (Linux and Wine, on a made-up account, 2026-12-24):
 - [x] Each control changes what it says, and it's there after a restart.
 - [x] The arrow keys go as far as chosen, in what's already playing. A hidden window pauses it and goes on when it's back.
-- [x] Narrow and wide windows.
+- [x] Narrow and wide windows: every entry at 2560 x 1440 and at 900 x 700 (0.16.0).
 - [ ] *PC:* Dolby and DTS to a receiver; decoding with and without the graphics card; minimizing.

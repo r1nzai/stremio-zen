@@ -3,13 +3,18 @@
 use std::time::{Duration, Instant};
 
 use bridge::RowState;
-use gpui::{AnyElement, ClipboardItem, Context, IntoElement, Task, Window, div, prelude::*, px};
-use zen::{ActiveTheme, Button, ButtonVariant, Card, ScrollArea, TextSize, Toast, ZenTextExt};
+use gpui::{
+    AnyElement, ClipboardItem, Context, FontWeight, ScrollHandle, SharedString, Task, Window, div,
+    prelude::*, px,
+};
+use zen::{
+    Button, ButtonVariant, Stat, Table, TableCell, TableContainer, TableHead, TableRow, Toast,
+};
 
 use crate::{
-    board::{Board, head},
-    frame::{MARGIN, TOP},
+    board::Board,
     measure::{megabytes, memory},
+    place::{Sheet, Spot, room},
     root::Root,
 };
 
@@ -28,6 +33,7 @@ pub struct Speed {
     first_picture: Option<u64>,
     /// Draws the page again in a second.
     tick: Option<Task<()>>,
+    scroll: ScrollHandle,
 }
 
 impl Speed {
@@ -43,6 +49,7 @@ impl Speed {
             last_search: None,
             first_picture: None,
             tick: None,
+            scroll: ScrollHandle::new(),
         }
     }
 
@@ -102,17 +109,17 @@ impl Root {
         let speed = &self.speed;
         vec![
             ("Memory now", megabytes(speed.now)),
-            ("Most memory so far", megabytes(speed.most)),
+            ("Most memory used", megabytes(speed.most)),
             (
                 "Pictures in memory",
                 megabytes(self.art.read(cx).held() as u64),
             ),
-            ("First frame after start", time(speed.first_frame)),
-            ("First row of posters", time(speed.first_row)),
-            ("First three rows", time(speed.first_screen)),
+            ("Window after start", time(speed.first_frame)),
+            ("First posters", time(speed.first_row)),
+            ("First full screen", time(speed.first_screen)),
             ("Last AIOStreams search", time(speed.last_search)),
             (
-                "Last time to picture",
+                "Last film started in",
                 speed
                     .first_picture
                     .map_or_else(|| "not yet".into(), |ms| milliseconds(ms.into())),
@@ -146,83 +153,70 @@ impl Root {
             cx.background_executor().timer(EACH).await;
             let _ = this.update(cx, |_, cx| cx.notify());
         }));
-        let muted = cx.theme().tokens.muted_foreground.color(1.0);
-        let figures = self.figures(cx).into_iter().map(|(name, value)| {
-            Card::new()
-                .p(px(16.0))
-                .w(px(210.0))
-                .child(div().text(TextSize::Xs).text_color(muted).child(name))
-                .child(
-                    div()
-                        .pt(px(4.0))
-                        .text(TextSize::Xl)
-                        .font_weight(gpui::FontWeight::SEMIBOLD)
-                        .child(value),
-                )
-        });
-        let addons = self.bridge.timings().into_iter().map(|timing| {
-            let cell = |text: String, width: f32| {
-                div()
-                    .w(px(width))
-                    .flex_none()
-                    .text_right()
-                    .text_color(muted)
-                    .child(text)
+        let figures = self.figures(cx).into_iter();
+        let figures = figures.map(|(name, value)| Stat::new(name, value));
+        let across = if room(window) >= 900.0 { 4 } else { 2 };
+        let figures = div()
+            .grid()
+            .grid_cols(across)
+            .gap(px(16.0))
+            .children(figures);
+        // With so much the figures beside it have their room.
+        let widest = room(window) * 0.4;
+        let plugins = self.bridge.read(|model| model.plugins());
+        let rows = self.bridge.timings().into_iter().map(|timing| {
+            let own = plugins.iter().filter(|one| one.host() == timing.host);
+            let mut names: Vec<_> = own.map(|one| one.name().to_owned()).collect();
+            names.dedup();
+            let name = match names.as_slice() {
+                [] if timing.host == "api.strem.io" => "Your Stremio account".to_owned(),
+                [] => timing.host.clone(),
+                names => names.join(", "),
             };
-            div()
-                .h(px(40.0))
-                .flex()
-                .items_center()
-                .gap(px(16.0))
-                .child(div().flex_1().min_w_0().truncate().child(timing.host))
-                .child(cell(milliseconds(timing.median.as_millis()), 80.0))
-                .child(cell(
-                    format!("{} at worst", milliseconds(timing.slowest.as_millis())),
-                    130.0,
-                ))
-                .child(cell(format!("{} asked", timing.requests), 80.0))
-                .child(cell(format!("{} from disk", timing.from_disk), 100.0))
-                .child(cell(format!("{} failed", timing.failed), 80.0))
-        });
-        ScrollArea::new("speed")
-            .size_full()
-            .child(
-                div()
-                    .pt(px(TOP + 24.0))
-                    .pb(self.foot(window, cx))
-                    .child(head("This app", "measured as it runs", cx))
-                    .child(
+            let figure = |says: String| TableCell::new().numeric().child(says);
+            TableRow::new(SharedString::from(timing.host.clone()))
+                .cell(
+                    TableCell::new().child(
                         div()
-                            .px(px(MARGIN))
-                            .pb(px(28.0))
-                            .flex()
-                            .flex_wrap()
-                            .gap(px(12.0))
-                            .children(figures),
-                    )
-                    .child(head(
-                        "Addons",
-                        "how long each takes to answer, slowest first",
-                        cx,
-                    ))
-                    .child(
-                        div()
-                            .px(px(MARGIN))
-                            .child(Card::new().px(px(20.0)).py(px(8.0)).children(addons)),
-                    )
-                    .child(
-                        div().p(px(MARGIN)).flex().child(
-                            Button::new("copy")
-                                .variant(ButtonVariant::Outline)
-                                .child("Copy these figures")
-                                .on_click(cx.listener(|this, _, window, cx| {
-                                    let report = this.report(cx);
-                                    cx.write_to_clipboard(ClipboardItem::new_string(report));
-                                    Toast::new("Copied").show(window, cx);
-                                })),
-                        ),
+                            .max_w(px(widest))
+                            .truncate()
+                            .font_weight(FontWeight::MEDIUM)
+                            .child(name),
                     ),
+                )
+                .cell(figure(milliseconds(timing.median.as_millis())))
+                .cell(figure(milliseconds(timing.slowest.as_millis())))
+                .cell(figure(timing.requests.to_string()))
+                .cell(figure(timing.from_disk.to_string()))
+                .cell(figure(timing.failed.to_string()))
+        });
+        let table = Table::new("speeds")
+            .header(
+                TableRow::new("heads")
+                    .cell(TableHead::new("Addon"))
+                    .cell(TableHead::new("Usual answer").numeric())
+                    .cell(TableHead::new("Slowest").numeric())
+                    .cell(TableHead::new("Requests").numeric())
+                    .cell(TableHead::new("From this PC").numeric())
+                    .cell(TableHead::new("Failed").numeric()),
             )
-            .into_any_element()
+            .rows(rows);
+        let copy = Button::new("copy")
+            .variant(ButtonVariant::Outline)
+            .child("Copy all")
+            .on_click(cx.listener(|this, _, window, cx| {
+                let report = this.report(cx);
+                cx.write_to_clipboard(ClipboardItem::new_string(report));
+                Toast::new("Copied").show(window, cx);
+            }));
+        let body = div()
+            .flex()
+            .flex_col()
+            .gap(px(28.0))
+            .child(figures)
+            .child(TableContainer::new("speeds-panel", table).label("How long addons take"));
+        let scroll = self.speed.scroll.clone();
+        let sheet = Sheet::new(body).actions(copy);
+        self.place(Spot::Speed, &scroll, sheet, window, cx)
     }
 }

@@ -2,75 +2,45 @@
 
 use std::path::{Path, PathBuf};
 
-use bridge::{Autoplay, Bridge, Ours, Playback, Tastes};
+use bridge::{Autoplay, Bridge, Ours, Playback, RowState, Shape, Tastes};
 use gpui::{
     AnyElement, App, Context, FontWeight, IntoElement, ScrollHandle, SharedString, Window, black,
-    div, hsla, prelude::*, px, rgba,
+    div, hsla, prelude::*, px, rgba, size,
 };
 use zen::{
-    ActiveTheme, Button, ButtonVariant, Card, Pill, Pills, ScrollArea, Segmented, SegmentedItem,
-    Select, SelectItem, SideNav, SideNavLink, TextSize, Theme, ThemePreset, Toggle, ZenTextExt,
+    ActiveTheme, Button, ButtonVariant, RadioCard, RadioCards, Segmented, SegmentedItem, Select,
+    SelectItem, TextSize, Theme, ThemePreset, ThemeSettings, Toggle, Topography, ZenTextExt,
     set_theme,
 };
 
 use crate::{
-    board::head,
-    card,
-    frame::{MARGIN, TOP},
+    card::{self, look, picture},
     keys,
-    look::round_card,
+    look::{round, round_card},
+    place::{Block, GAP, Sheet, Spot, columns, part, titled},
     remembered::{Looks, change, looks},
     root::{Page, Root},
     tastes::{self, HasTastes, Setting},
     update::COMMIT,
 };
 
-/// With this much width the sections stand beside what's in them; with less, over it.
-const BESIDE: f32 = 900.0;
 const POSTERS: [(u32, &str); 4] = [
     (80, "Small"),
-    (100, "Usual"),
+    (100, "Normal"),
     (120, "Large"),
-    (135, "Larger"),
+    (135, "Extra large"),
 ];
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Section {
     #[default]
     Playback,
-    Sound,
     Subtitles,
     Look,
     Sources,
     Trakt,
     Keys,
     About,
-}
-
-impl Section {
-    const ALL: [Self; 8] = [
-        Self::Playback,
-        Self::Sound,
-        Self::Subtitles,
-        Self::Look,
-        Self::Sources,
-        Self::Trakt,
-        Self::Keys,
-        Self::About,
-    ];
-
-    fn name(self) -> &'static str {
-        match self {
-            Self::Playback => "Playback",
-            Self::Sound => "Sound",
-            Self::Subtitles => "Subtitles",
-            Self::Look => "Look",
-            Self::Sources => "AIOStreams",
-            Self::Trakt => "Trakt",
-            Self::Keys => "Keys",
-            Self::About => "About",
-        }
-    }
 }
 
 pub struct Settings {
@@ -100,14 +70,18 @@ impl Settings {
     }
 }
 
-/// The posters' size and the colour, as they were chosen.
+/// The posters' size, the colour and the lines behind the pages, as they were chosen.
 pub fn wear(looks: &Looks, cx: &mut App) {
     card::set_scale(looks.posters.unwrap_or(100));
     let preset = looks.colour.as_deref().and_then(ThemePreset::from_id);
-    set_theme(
-        cx,
-        Theme::from_settings(preset.unwrap_or_default().into(), true),
-    );
+    let settings = ThemeSettings::from(preset.unwrap_or_default()).topography(lines(looks));
+    set_theme(cx, Theme::from_settings(settings, true));
+}
+
+/// None unless they were asked for: words stand on every page, and lines run through them.
+fn lines(looks: &Looks) -> Topography {
+    let lines = looks.lines.as_deref().and_then(Topography::from_id);
+    lines.unwrap_or(Topography::Off)
 }
 
 impl HasTastes for Root {
@@ -181,89 +155,24 @@ impl Root {
     }
 
     pub fn settings_page(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        let beside = window.viewport_size().width >= px(BESIDE);
         let now = self.settings.section;
-        let inside = match now {
-            Section::Playback => self.playback_settings(cx),
-            Section::Sound => self.sound_settings(cx),
-            Section::Subtitles => self.subtitle_settings(cx),
-            Section::Look => self.look_settings(cx),
-            Section::Sources => self.source_settings(cx),
-            Section::Trakt => self.trakt_settings(cx),
-            Section::Keys => keys_there_are(cx),
-            Section::About => self.about(cx),
+        let sheet = match now {
+            Section::Playback => Sheet::new(columns(self.playback_settings(cx), window)),
+            Section::Subtitles => Sheet::new(columns(self.subtitle_settings(window, cx), window)),
+            Section::Look => Sheet::new(columns(self.look_settings(window, cx), window)),
+            Section::Sources => {
+                let body = columns(self.source_settings(cx), window);
+                Sheet::new(body).foot(self.sources_to_save(cx))
+            }
+            Section::Trakt => self.trakt_settings(window, cx),
+            Section::Keys => Sheet::new(columns(keys_there_are(), window)),
+            Section::About => Sheet::new(columns(self.about(cx), window)),
         };
-        let places = if beside {
-            let links = Section::ALL.map(|section| {
-                SideNavLink::new(section.name())
-                    .active(section == now)
-                    .child(section.name())
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        this.show_section(section, window, cx);
-                    }))
-            });
-            div().flex_none().w(px(200.0)).child(
-                SideNav::new("sections")
-                    .aria_label("Settings")
-                    .children(links),
-            )
-        } else {
-            let pills = Section::ALL.map(|section| {
-                Pill::new(section.name())
-                    .active(section == now)
-                    .child(section.name())
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        this.show_section(section, window, cx);
-                    }))
-            });
-            div().flex_none().child(Pills::new("sections", pills))
-        };
-        let save = (now == Section::Sources)
-            .then(|| self.sources_to_save(cx))
-            .flatten();
-        let side = if beside { 232.0 } else { 0.0 };
-        let save = save.map(|save| {
-            div()
-                .flex_none()
-                .pt(px(8.0))
-                .pb(self.foot(window, cx) - px(12.0))
-                .pl(px(MARGIN + side))
-                .pr(px(MARGIN))
-                .child(div().max_w(px(720.0)).child(save))
-        });
-        let page = ScrollArea::new("settings")
-            .track_scroll(&self.settings.scroll)
-            .size_full()
-            .child(
-                div()
-                    .pt(px(TOP + 24.0))
-                    .pb(self.foot(window, cx))
-                    .px(px(MARGIN))
-                    .flex()
-                    .map(|page| if beside { page } else { page.flex_col() })
-                    .gap(px(if beside { 32.0 } else { 20.0 }))
-                    .child(places)
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .max_w(px(720.0))
-                            .flex()
-                            .flex_col()
-                            .gap(px(28.0))
-                            .children(inside),
-                    ),
-            );
-        div()
-            .size_full()
-            .flex()
-            .flex_col()
-            .child(div().flex_1().min_h_0().child(page))
-            .children(save)
-            .into_any_element()
+        let scroll = self.settings.scroll.clone();
+        self.place(Spot::Settings(now), &scroll, sheet, window, cx)
     }
 
-    fn playback_settings(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
+    fn playback_settings(&self, cx: &mut Context<Self>) -> Vec<Block> {
         let Settings {
             autoplay,
             playback,
@@ -281,22 +190,22 @@ impl Root {
                     }
                 }),
             )
-            .says("It starts by itself when one ends, with a chance to stay."),
+            .says("Starts by itself when an episode ends. You can still stop it."),
             Setting::new(
-                "Announce it",
+                "Offer it before the end",
                 seconds(
                     "notice",
                     &[10, 15, 20, 25, 30, 35, 45, 60, 90],
                     playback.notice,
-                    |seconds| format!("{seconds} seconds before"),
+                    |seconds| format!("{seconds} seconds"),
                     |playback, to| playback.notice = to,
                     cx,
                 ),
             )
-            .says("Before the end, where nobody knows when the credits begin."),
+            .says("Used when Stremio doesn't know where the credits begin."),
             Setting::new(
-                "Skip intros without asking",
-                toggle("skips", "Skip intros without asking", ours.skips, cx, {
+                "Skip intros and recaps",
+                toggle("skips", "Skip intros and recaps", ours.skips, cx, {
                     |this, on, cx| {
                         this.settings.ours.skips = on;
                         this.bridge.change_ours(|ours| ours.skips = on);
@@ -304,12 +213,12 @@ impl Root {
                     }
                 }),
             )
-            .says("Recaps too. Stremio knows them for accounts with premium."),
+            .says("By itself, without a button to press. Needs Stremio premium."),
         ];
         let steps = [3, 5, 10, 15, 20, 30, 60];
         let keys = vec![
             Setting::new(
-                "Back and on",
+                "Left and right arrow",
                 seconds(
                     "step",
                     &steps,
@@ -318,10 +227,9 @@ impl Root {
                     |playback, to| playback.step = to,
                     cx,
                 ),
-            )
-            .says("With the left and right arrows."),
+            ),
             Setting::new(
-                "Back and on, a little",
+                "With Shift held",
                 seconds(
                     "short-step",
                     &[1, 2, 3, 5, 10],
@@ -333,10 +241,9 @@ impl Root {
                     |playback, to| playback.short_step = to,
                     cx,
                 ),
-            )
-            .says("With Shift held."),
+            ),
         ];
-        let rest = vec![
+        let video = vec![
             Setting::new(
                 "Pause when minimized",
                 toggle(
@@ -347,64 +254,56 @@ impl Root {
                     |this, on, cx| this.set_playback(cx, |playback| playback.pause_minimized = on),
                 ),
             )
-            .says("It goes on when the window is back."),
+            .says("Plays on when you open the window again."),
             Setting::new(
-                "Decode on the graphics card",
+                "Use the graphics card",
                 toggle(
                     "hardware",
-                    "Decode on the graphics card",
+                    "Use the graphics card",
                     playback.hardware,
                     cx,
                     |this, on, cx| this.set_playback(cx, |playback| playback.hardware = on),
                 ),
             )
-            .says("Turn it off if a picture has wrong colours or blocks in it."),
+            .says("Turn it off if the picture has wrong colours or blocks in it."),
         ];
+        let mut sound = tastes::languages(self, false, cx);
+        sound.push(
+            Setting::new(
+                "Send Dolby and DTS untouched",
+                toggle(
+                    "passthrough",
+                    "Send Dolby and DTS untouched",
+                    playback.passthrough,
+                    cx,
+                    |this, on, cx| this.set_playback(cx, |playback| playback.passthrough = on),
+                ),
+            )
+            .says("For a receiver or soundbar that decodes them. You set the volume there then."),
+        );
         vec![
             part("Episodes", next, cx),
-            part("Arrow keys", keys, cx),
-            part("Player", rest, cx),
+            part("Audio language", sound, cx),
+            part("Video", video, cx),
+            part("Skip back and forward", keys, cx),
         ]
     }
 
-    fn sound_settings(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        let languages = tastes::languages(self, false, cx);
-        let through = Setting::new(
-            "Dolby and DTS as they are",
-            toggle(
-                "passthrough",
-                "Dolby and DTS as they are",
-                self.settings.playback.passthrough,
-                cx,
-                |this, on, cx| this.set_playback(cx, |playback| playback.passthrough = on),
-            ),
-        )
-        .says("For a receiver or a soundbar that decodes them. The volume is set there then.");
-        vec![
-            part("Language", languages, cx),
-            part("Receiver", vec![through], cx),
-        ]
-    }
-
-    fn subtitle_settings(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
+    fn subtitle_settings(&self, window: &Window, cx: &mut Context<Self>) -> Vec<Block> {
         let languages = tastes::languages(self, true, cx);
         let look = tastes::look(self, cx);
-        vec![
-            part("Language", languages, cx),
-            div()
-                .flex()
-                .flex_col()
-                .gap(px(12.0))
-                .child(self.sample(cx))
-                .child(part("How they look", look, cx))
-                .into_any_element(),
-        ]
+        // As wide as the column, in a picture's shape.
+        let sample = titled("Preview").child(self.sample(cx));
+        let look = part("Style", look, cx);
+        let languages = part("Language", languages, cx);
+        let _ = window;
+        vec![Block::new(380.0, sample), look, languages]
     }
 
     /// A line of subtitles over something bright and something dark, as they'd look.
     fn sample(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let tastes = &self.settings.tastes;
-        let height = 180.0;
+        let height = 300.0;
         let behind = colour(&tastes.behind);
         let shade = |x: f32, y: f32| {
             div()
@@ -415,7 +314,7 @@ impl Root {
         };
         // mpv's own size is this share of the picture's height.
         let size = height * 0.076 * f32::from(tastes.size) / 100.0;
-        let words = "This is how a line will look.";
+        let words = "This is how subtitles will look.";
         let line = div()
             .relative()
             .px(px(6.0))
@@ -457,14 +356,40 @@ impl Root {
             )
     }
 
-    fn look_settings(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
+    fn look_settings(&self, window: &mut Window, cx: &mut Context<Self>) -> Vec<Block> {
         let looks = &self.settings.looks;
+        let this = cx.weak_entity();
+        let now = looks.colour.as_deref().and_then(ThemePreset::from_id);
+        let colours = ThemePreset::ALL.iter().map(|preset| {
+            let own = Theme::from_settings((*preset).into(), true).tokens;
+            RadioCard::new(preset.id())
+                .child(
+                    div()
+                        .flex_none()
+                        .size(px(20.0))
+                        .rounded_full()
+                        .bg(own.primary.color(1.0)),
+                )
+                .child(preset.label())
+        });
+        let colours = RadioCards::new("colour", colours)
+            .value(Some(now.unwrap_or_default().id()))
+            .on_change(move |to: &SharedString, _, cx| {
+                let to = to.to_string();
+                let _ = this.update(cx, |this, cx| {
+                    this.set_looks(cx, |looks| looks.colour = Some(to.clone()));
+                });
+            })
+            .grid()
+            .grid_cols(3)
+            .gap(px(12.0));
         let this = cx.weak_entity();
         let sizes = Segmented::new(
             "posters",
             POSTERS.map(|(percent, name)| SegmentedItem::new(percent.to_string()).child(name)),
         )
         .aria_label("Posters")
+        .fill(true)
         .value(Some(looks.posters.unwrap_or(100).to_string()))
         .on_change(move |to, _, cx| {
             let to = to.parse().ok();
@@ -473,84 +398,131 @@ impl Root {
             });
         });
         let this = cx.weak_entity();
-        let now = looks.colour.as_deref().and_then(ThemePreset::from_id);
-        let colours = Select::new("colour")
-            .value(Some(now.unwrap_or_default().id()))
-            .items(
-                ThemePreset::ALL
-                    .iter()
-                    .map(|preset| SelectItem::new(preset.id(), preset.label())),
-            )
-            .on_change(move |to: &SharedString, _, cx| {
-                let to = to.to_string();
-                let _ = this.update(cx, |this, cx| {
-                    this.set_looks(cx, |looks| looks.colour = Some(to.clone()));
-                });
-            })
-            .w(px(190.0));
-        vec![part(
-            "Look",
-            vec![
-                Setting::new("Posters", sizes),
-                Setting::new("Colour", colours),
-            ],
-            cx,
-        )]
+        let lines = Segmented::new(
+            "lines",
+            [
+                (Topography::Off, "Off"),
+                (Topography::Subtle, "Faint"),
+                (Topography::Visible, "Clear"),
+            ]
+            .map(|(lines, name)| SegmentedItem::new(lines.id()).child(name)),
+        )
+        .aria_label("Lines behind the pages")
+        .value(Some(lines(looks).id()))
+        .on_change(move |to, _, cx| {
+            let to = to.to_string();
+            let _ = this.update(cx, |this, cx| {
+                this.set_looks(cx, |looks| looks.lines = Some(to.clone()))
+            });
+        });
+        let samples = self.some_posters(window, cx);
+        let tall = card::height() + 160.0;
+        let posters = titled("Posters")
+            .child(div().pt(px(8.0)).child(sizes))
+            .child(samples);
+        vec![
+            Block::new(
+                240.0,
+                titled("Colour").child(div().pt(px(8.0)).child(colours)),
+            ),
+            Block::new(tall, posters),
+            part(
+                "Background",
+                vec![Setting::new("Lines behind the pages", lines).says("Contours, as on a map.")],
+                cx,
+            ),
+        ]
     }
 
-    fn about(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
+    /// Some of Board's, as large as they are there.
+    fn some_posters(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let area = size(px(card::width(Shape::Poster)), px(card::height()));
+        let titles = self.board.rows.iter().find_map(|row| match &row.state {
+            RowState::Ready(titles) if titles.len() > 3 => Some(titles),
+            _ => None,
+        });
+        let empty = cx.theme().tokens.muted.color(0.5);
+        let links = titles.into_iter().flatten().take(6);
+        let links: Vec<_> = links.map(|title| title.poster.clone()).collect();
+        let all = (0..6).map(|at| {
+            let link = links.get(at).cloned().flatten();
+            let look = link.map(|link| look(&self.art, &link, area, window, cx));
+            div()
+                .relative()
+                .flex_none()
+                .w(area.width)
+                .h(area.height)
+                .rounded(round(cx))
+                .bg(empty)
+                .children(look.and_then(|look| picture(look, area, round(cx))))
+        });
+        let all: Vec<_> = all.collect();
+        div()
+            .pt(px(GAP))
+            .overflow_hidden()
+            .flex()
+            .gap(px(16.0))
+            .children(all)
+    }
+
+    fn about(&self, cx: &mut Context<Self>) -> Vec<Block> {
         let folder = self.settings.folder.clone();
         let log = folder.join("log.txt");
-        let short = COMMIT.get(..8).unwrap_or(COMMIT);
-        let version = match short {
-            "" => env!("CARGO_PKG_VERSION").to_owned(),
-            short => format!("{} ({short})", env!("CARGO_PKG_VERSION")),
-        };
+        let muted = cx.theme().tokens.muted_foreground.color(1.0);
         let shows = |id: &'static str, path: PathBuf| {
             Button::new(id)
                 .variant(ButtonVariant::Outline)
-                .child("Show")
+                .child("Show in folder")
                 .on_click(move |_, _, cx| cx.reveal_path(&path))
         };
-        let goes = |id: &'static str, page: Page, cx: &mut Context<Self>| {
-            Button::new(id)
-                .variant(ButtonVariant::Outline)
-                .child("Open")
-                .on_click(cx.listener(move |this, _, window, cx| this.go(page, window, cx)))
-        };
-        let mut rows = vec![
-            Setting::new("Version", div().tabular_nums().child(version)),
-            Setting::new("Updates", goes("updates", Page::Updates, cx))
-                .says("What's new, and building it on this PC."),
-            Setting::new("Speed", goes("speed", Page::Speed, cx))
-                .says("Memory, and how long each addon takes."),
+        let short = COMMIT.get(..8).unwrap_or(COMMIT);
+        let updates = Button::new("updates")
+            .variant(ButtonVariant::Outline)
+            .child("Updates")
+            .on_click(cx.listener(|this, _, window, cx| this.go(Page::Updates, window, cx)));
+        let mut version = Setting::new(
+            concat!("Version ", env!("CARGO_PKG_VERSION")),
+            updates.into_any_element(),
+        );
+        if !short.is_empty() {
+            version = version.says(format!("Built from {short}"));
+        }
+        let files = vec![
             Setting::new("Log", shows("log", log))
-                .says("What to send when something goes wrong. No links or passwords are in it."),
+                .says("Send it when something goes wrong. It has no links or passwords in it."),
             Setting::new("Data", shows("data", folder))
-                .says("Settings, pictures and addons' answers on this PC."),
+                .says("Your settings, and pictures and answers kept so that pages open at once."),
         ];
         let licences = std::env::current_exe()
             .ok()
             .and_then(|exe| Some(exe.parent()?.join("licences.txt")))
             .filter(|file| file.is_file());
-        rows.extend(licences.map(|file| Setting::new("Licences", shows("licences", file))));
-        vec![part("Stremio Zen", rows, cx)]
+        let made = "Stremio Zen is a personal client for Stremio. It isn't made or endorsed by \
+                    Stremio. It stands on stremio-core, mpv, GPUI and Zen.";
+        let made = titled("What it's made of")
+            .child(div().text(TextSize::Sm).text_color(muted).child(made))
+            .children(licences.map(|file| {
+                div()
+                    .pt(px(16.0))
+                    .flex()
+                    .child(shows("licences", file).child("Licences"))
+            }));
+        vec![
+            part("Stremio Zen", vec![version], cx),
+            part("Files on this PC", files, cx),
+            Block::new(150.0, made),
+        ]
     }
 }
 
-fn keys_there_are(cx: &mut Context<Root>) -> Vec<AnyElement> {
-    let list = |name: &'static str, keys: &[(&'static str, &'static [&'static str])]| {
-        div()
-            .child(heading(name, cx))
-            .child(
-                Card::new()
-                    .px(px(20.0))
-                    .py(px(8.0))
-                    .children(keys.iter().map(keys::line)),
-            )
-            .into_any_element()
-    };
-    vec![list("Everywhere", keys::APP), list("Player", keys::PLAYER)]
+fn keys_there_are() -> Vec<Block> {
+    let lists = keys::APP.iter().chain(keys::PLAYER);
+    lists
+        .map(|(name, keys)| {
+            let list = titled(*name).children(keys.iter().map(keys::line));
+            Block::new(72.0 + 36.0 * keys.len() as f32, list)
+        })
+        .collect()
 }
 
 /// `#RRGGBBAA`.
@@ -562,40 +534,6 @@ fn colour(text: &str) -> gpui::Hsla {
         (6, Some(colour)) => rgba(colour << 8 | 0xff).into(),
         _ => black(),
     }
-}
-
-fn heading(name: &'static str, cx: &App) -> gpui::Div {
-    head(name, "", cx).px_0()
-}
-
-/// Settings that go together, each on a line of its own.
-pub fn part(name: &'static str, settings: Vec<Setting>, cx: &mut Context<Root>) -> AnyElement {
-    let t = cx.theme().tokens;
-    let muted = t.muted_foreground.color(1.0);
-    let rows = settings.into_iter().enumerate().map(|(at, setting)| {
-        div()
-            .min_h(px(60.0))
-            .py(px(10.0))
-            .flex()
-            .items_center()
-            .justify_between()
-            .gap(px(20.0))
-            .when(at > 0, |row| {
-                row.border_t_1().border_color(t.tint.color(0.06))
-            })
-            .child(
-                div().min_w_0().flex_1().child(setting.name).children(
-                    setting
-                        .says
-                        .map(|says| div().text(TextSize::Sm).text_color(muted).child(says)),
-                ),
-            )
-            .child(div().flex_none().child(setting.control))
-    });
-    div()
-        .child(heading(name, cx))
-        .child(Card::new().px(px(20.0)).py(px(4.0)).children(rows))
-        .into_any_element()
 }
 
 pub fn toggle(

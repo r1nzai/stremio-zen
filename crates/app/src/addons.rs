@@ -2,41 +2,42 @@
 
 use std::collections::HashMap;
 
-use bridge::{HostTiming, Plugin, PluginList, addon_link, look_at};
+use bridge::{Plugin, PluginList, addon_link, look_at};
 use gpui::{
     AnyElement, App, Context, FontWeight, IntoElement, ScrollHandle, SharedString, Window, div,
     prelude::*, px, size,
 };
 use zen::{
-    ActiveTheme, Alert, Avatar, Badge, BadgeVariant, Button, ButtonSize, ButtonTone, ButtonVariant,
-    ConfirmDialog, Dialog, DialogFooter, EmptyState, Icon, IconName, Input, Pill, Pills,
-    ScrollArea, Skeleton, TextSize, Toast, Tone, ZenTextExt, virtual_rows,
+    ActiveTheme, Alert, Badge, BadgeVariant, Button, ButtonSize, ButtonTone, ButtonVariant, Card,
+    ConfirmDialog, Dialog, DialogFooter, EmptyState, Icon, IconName, Input, InputGroup,
+    InputGroupAddon, InputGroupInput, Pill, Pills, Skeleton, TextSize, Toast, Tone, ZenTextExt,
+    virtual_rows,
 };
 
 use crate::{
     card::{look, picture},
-    frame::{MARGIN, TOP},
-    look::{round, round_inside},
+    look::{round, round_card},
+    place::{Sheet, Spot, room},
     root::Root,
 };
 
-/// One addon, with the space under it.
-const ADDON: f32 = 104.0;
-const LOGO: f32 = 48.0;
-/// So wide at most is what's read.
-const READ: f32 = 1040.0;
+/// An addon's card, and what's between two.
+const ADDON: f32 = 190.0;
+const BETWEEN: f32 = 16.0;
+const LOGO: f32 = 52.0;
 
 #[derive(Default)]
 pub struct Addons {
     installed: Vec<Plugin>,
     lists: Vec<PluginList>,
-    times: Vec<HostTiming>,
     /// The list that shows, by its name; None for what's installed.
     showing: Option<String>,
     read: HashMap<String, Listed>,
     /// Part of a name.
     looked_for: String,
     link: String,
+    /// The dialog that takes a link is open.
+    adding: bool,
     /// One is being asked what it is.
     asking: bool,
     wrong: Option<String>,
@@ -84,7 +85,6 @@ impl Root {
             .read(|model| (model.plugins(), model.plugin_lists()));
         let page = &mut self.addon_page;
         (page.installed, page.lists) = (installed, lists);
-        page.times = self.bridge.timings();
         let there = |name: &String| page.lists.iter().any(|list| &list.name == name);
         page.showing = page.showing.take().filter(there);
     }
@@ -144,6 +144,11 @@ impl Root {
                 page.asking = false;
                 match answer {
                     Ok(Ok(plugin)) => {
+                        // Closed while it was asked: it isn't wanted any more.
+                        if !std::mem::take(&mut page.adding) {
+                            return;
+                        }
+                        page.link.clear();
                         page.offered = Some(plugin);
                         page.offering = true;
                     }
@@ -165,25 +170,23 @@ impl Root {
         let Some(one) = one.as_ref().filter(|one| one.id() == id) else {
             return;
         };
-        let says = if came { "is installed" } else { "is gone" };
+        let says = if came { "is installed" } else { "is removed" };
         Toast::new(format!("{} {says}", one.name())).show(window, cx);
     }
 
     pub fn addons_page(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let page = &self.addon_page;
-        let muted = cx.theme().tokens.muted_foreground.color(1.0);
         let words = page.looked_for.trim().to_lowercase();
         let matches = |plugin: &&Plugin| {
             [plugin.name(), plugin.about()]
                 .iter()
                 .any(|text| text.to_lowercase().contains(&words))
         };
-        let nothing = |title: String, why: String| {
-            div()
-                .py(px(48.0))
-                .flex()
-                .justify_center()
-                .child(EmptyState::new(title).description(why))
+        let nothing = |title: &'static str, why: String| {
+            let icon = Icon::path("addons.svg").size(px(24.0));
+            EmptyState::new(title)
+                .icon(icon)
+                .description(why)
                 .into_any_element()
         };
         let listed = page.showing.as_ref().map(|name| page.read.get(name));
@@ -192,35 +195,56 @@ impl Root {
             Some(Some(Listed::Ready(all))) => all.iter().filter(matches).collect(),
             Some(_) => vec![],
         };
+        let room = room(window);
+        // So wide at least is a card; a little less in a small window, so that there are two.
+        let least = if room < 900.0 { 400.0 } else { 440.0 };
+        let across = ((room + BETWEEN) / (least + BETWEEN)).max(1.0) as usize;
+        let row = || {
+            div()
+                .grid()
+                .grid_cols(across as u16)
+                .gap(px(BETWEEN))
+                .h(px(ADDON))
+                .mb(px(BETWEEN))
+        };
         let body = match &listed {
             Some(None | Some(Listed::Waiting)) => div()
-                .flex()
-                .flex_col()
-                .gap(px(8.0))
-                .children((0..6).map(|at| {
-                    Skeleton::new(("addon-wait", at as usize))
-                        .w_full()
-                        .h(px(ADDON - 8.0))
-                        .rounded(round(cx))
+                .children((0..3).map(|line| {
+                    row().children((0..across).map(|at| {
+                        Skeleton::new(("addon-wait", line * across + at))
+                            .size_full()
+                            .rounded(round_card(cx))
+                    }))
                 }))
                 .into_any_element(),
-            Some(Some(Listed::Failed(why))) => nothing("The list didn't load".into(), why.clone()),
+            Some(Some(Listed::Failed(why))) => nothing("The list didn't load", why.clone()),
             _ if all.is_empty() && !words.is_empty() => {
-                nothing("No addon like that".into(), "Try part of its name.".into())
+                nothing("No addon like that", "Try part of its name.".into())
             }
-            _ if all.is_empty() => nothing("No addons yet".into(), "Paste a link above.".into()),
+            _ if all.is_empty() => nothing(
+                "No addons yet",
+                "Add one by its link, or pick one from the lists.".into(),
+            ),
             _ => {
+                let lines: Vec<_> = all.chunks(across).collect();
                 // The list starts some way down its page, so a little more is drawn than shows.
-                let rows = virtual_rows(&page.scroll, all.len(), px(ADDON), window).range;
-                let rows = rows.start.saturating_sub(4)..rows.end;
-                let (above, under) = (rows.start, all.len() - rows.end);
-                let drawn: Vec<_> = rows
-                    .map(|at| self.addon(at, all[at], listed.is_none(), window, cx))
-                    .collect();
+                let tall = px(ADDON + BETWEEN);
+                let rows = virtual_rows(&page.scroll, lines.len(), tall, window).range;
+                let rows = rows.start.saturating_sub(3)..rows.end;
+                let (above, under) = (rows.start, lines.len() - rows.end);
+                let mut drawn = vec![];
+                for line in rows {
+                    let mut cards = vec![];
+                    for (at, one) in lines[line].iter().enumerate() {
+                        let at = line * across + at;
+                        cards.push(self.addon(at, one, listed.is_none(), window, cx));
+                    }
+                    drawn.push(row().children(cards));
+                }
                 div()
-                    .child(div().h(px(ADDON * above as f32)))
+                    .child(div().h(tall * above as f32))
                     .children(drawn)
-                    .child(div().h(px(ADDON * under as f32)))
+                    .child(div().h(tall * under as f32))
                     .into_any_element()
             }
         };
@@ -233,40 +257,31 @@ impl Root {
                     this.show_list(name.clone(), window, cx);
                 }))
         };
-        let mut pills = vec![pill(
-            None,
-            format!("Installed {}", page.installed.len()),
-            cx,
-        )];
+        let installed = format!("Installed ({})", page.installed.len());
+        let mut pills = vec![pill(None, installed, cx)];
         for list in &page.lists {
             pills.push(pill(Some(&list.name), list.name.clone(), cx));
         }
-        let add = div()
-            .flex()
-            .items_center()
-            .gap(px(12.0))
+        let add = Button::new("add-addon")
+            .variant(ButtonVariant::Outline)
+            .child(Icon::path("link.svg").size(px(16.0)))
+            .child("Add by link")
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.addon_page.adding = true;
+                this.addon_page.wrong = None;
+                cx.notify();
+            }));
+        let search = InputGroup::new("addon-search-box")
+            .child(InputGroupAddon::new().child(Icon::new(IconName::Search).size(px(16.0))))
             .child(
-                div().flex_1().min_w_0().child(
-                    Input::new("addon-link")
-                        .placeholder("Paste an addon's link to add it")
-                        .aria_label("An addon's link")
-                        .invalid(page.wrong.is_some())
-                        .on_change(cx.listener(|this, text: &SharedString, _, cx| {
-                            this.addon_page.link = text.to_string();
-                            this.addon_page.wrong = None;
-                            cx.notify();
-                        }))
-                        .on_submit(cx.listener(|this, _: &SharedString, window, cx| {
-                            this.look_at_link(window, cx);
-                        })),
-                ),
-            )
-            .child(
-                Button::new("look-at")
-                    .loading(page.asking)
-                    .disabled(page.link.trim().is_empty())
-                    .child("Look at it")
-                    .on_click(cx.listener(|this, _, window, cx| this.look_at_link(window, cx))),
+                InputGroupInput::new("addon-search")
+                    .placeholder("Find an addon")
+                    .aria_label("Find an addon")
+                    .on_change(cx.listener(|this, text: &SharedString, _, cx| {
+                        this.addon_page.looked_for = text.to_string();
+                        this.addon_page.scroll.set_offset(gpui::Point::default());
+                        cx.notify();
+                    })),
             );
         let choose = div()
             .flex()
@@ -276,52 +291,84 @@ impl Root {
             .gap(px(12.0))
             .child(Pills::new("addon-lists", pills))
             .child(
-                div().w(px(240.0)).child(
-                    Input::new("addon-search")
-                        .placeholder("Find an addon")
-                        .aria_label("Find an addon")
-                        .on_change(cx.listener(|this, text: &SharedString, _, cx| {
-                            this.addon_page.looked_for = text.to_string();
-                            this.addon_page.scroll.set_offset(gpui::Point::default());
-                            cx.notify();
-                        })),
-                ),
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(12.0))
+                    .child(div().w(px(260.0)).child(search))
+                    .child(add),
             );
         let note = self.email.is_none().then(|| {
-            div()
-                .text(TextSize::Sm)
-                .text_color(muted)
-                .child("You aren't signed in, so changes here stay on this PC.")
+            Alert::new()
+                .title("You aren't signed in")
+                .child("What you add or remove here stays on this PC.")
         });
-        let whole = ScrollArea::new("addons")
-            .track_scroll(&page.scroll)
-            .size_full()
-            .child(
-                div()
-                    .pt(px(TOP + 24.0))
-                    .pb(self.foot(window, cx))
-                    .px(px(MARGIN))
-                    .max_w(px(READ))
-                    .flex()
-                    .flex_col()
-                    .gap(px(16.0))
-                    .child(add)
-                    .children(page.wrong.clone().map(|why| {
-                        Alert::new()
-                            .tone(Tone::Negative)
-                            .title("That link didn't work")
-                            .child(why)
-                    }))
-                    .children(note)
-                    .child(choose)
-                    .child(body),
-            );
+        let body = div()
+            .flex()
+            .flex_col()
+            .gap(px(20.0))
+            .children(note)
+            .child(choose)
+            .child(body);
+        let scroll = page.scroll.clone();
+        let sheet = Sheet::new(body);
+        let whole = self.place(Spot::Addons, &scroll, sheet, window, cx);
         div()
             .size_full()
             .child(whole)
+            .child(self.by_link(cx))
             .child(self.offer(cx))
             .child(self.farewell(cx))
             .into_any_element()
+    }
+
+    /// Takes the link of one to add.
+    fn by_link(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let page = &self.addon_page;
+        let this = cx.weak_entity();
+        let input = Input::new("addon-link")
+            .placeholder("https://")
+            .aria_label("The addon's link")
+            .value(page.link.clone())
+            .invalid(page.wrong.is_some())
+            .on_change(cx.listener(|this, text: &SharedString, _, cx| {
+                this.addon_page.link = text.to_string();
+                this.addon_page.wrong = None;
+                cx.notify();
+            }))
+            .on_submit(cx.listener(|this, _: &SharedString, window, cx| {
+                this.look_at_link(window, cx);
+            }));
+        let wrong = page.wrong.clone().map(|why| {
+            Alert::new()
+                .tone(Tone::Negative)
+                .title("That link didn't work")
+                .child(why)
+        });
+        let next = Button::new("look-at")
+            .loading(page.asking)
+            .disabled(page.link.trim().is_empty())
+            .child("Continue")
+            .on_click(cx.listener(|this, _, window, cx| this.look_at_link(window, cx)));
+        let says = "Paste its link, or the link of its setup page. You see what it is before it's \
+                    installed.";
+        Dialog::new("by-link", page.adding, "Add an addon")
+            .description(says)
+            .on_open_change(move |open, _, cx| {
+                let _ = this.update(cx, |this, cx| {
+                    this.addon_page.adding = open;
+                    cx.notify();
+                });
+            })
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(14.0))
+                    .child(input)
+                    .children(wrong),
+            )
+            .child(DialogFooter::new().child(next))
     }
 
     fn addon(
@@ -332,155 +379,150 @@ impl Root {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let t = cx.theme().tokens;
-        let muted = t.muted_foreground.color(1.0);
-        let timing = self
-            .addon_page
-            .times
-            .iter()
-            .find(|timing| installed && timing.host == plugin.host() && timing.requests > 0);
-        let says = [
-            Some(plugin.brings().join(", ")),
-            Some(plugin.host().to_owned()),
-            timing.map(|timing| format!("answers in {} ms", timing.median.as_millis())),
-        ];
-        let says: Vec<_> = says
-            .into_iter()
-            .flatten()
-            .filter(|says| !says.is_empty())
-            .collect();
+        let muted = cx.theme().tokens.muted_foreground.color(1.0);
         // Its own line breaks would push the rest out.
         let about: Vec<_> = plugin.about().split_whitespace().collect();
         let act = |id: &'static str, variant: ButtonVariant| {
             Button::new((id, at)).size(ButtonSize::Sm).variant(variant)
         };
         let setup = plugin.setup().filter(|_| installed).map(|page| {
-            act("set-up", ButtonVariant::Ghost)
-                .child("Set up")
+            act("set-up", ButtonVariant::Secondary)
+                .child("Configure")
                 .on_click(move |_, _, cx| cx.open_url(page.as_str()))
         });
         let one = plugin.clone();
-        let does = if installed && plugin.stays() {
-            div()
-                .text(TextSize::Xs)
-                .text_color(muted)
-                .child("Always there")
-                .into_any_element()
-        } else if installed {
-            act("remove", ButtonVariant::Outline)
-                .child("Remove")
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.addon_page.leaving = Some(one.clone());
-                    this.addon_page.leaves = true;
-                    cx.notify();
-                }))
-                .into_any_element()
-        } else if matches!(
+        let stays = installed && plugin.stays();
+        let there = matches!(
             stands(plugin, &self.addon_page.installed),
             Stands::Installed | Stands::Renewed
-        ) {
-            div()
-                .flex()
-                .items_center()
-                .gap(px(6.0))
-                .text(TextSize::Sm)
-                .text_color(muted)
-                .child(Icon::new(IconName::CheckMicro).size(px(16.0)))
-                .child("Installed")
-                .into_any_element()
+        );
+        let does = if stays {
+            None
+        } else if installed {
+            let remove = act("remove", ButtonVariant::Ghost).child("Remove");
+            Some(remove.on_click(cx.listener(move |this, _, _, cx| {
+                this.addon_page.leaving = Some(one.clone());
+                this.addon_page.leaves = true;
+                cx.notify();
+            })))
+        } else if there {
+            let tick = Icon::new(IconName::CheckMicro).size(px(16.0));
+            let there = act("there", ButtonVariant::Ghost).disabled(true);
+            Some(there.child(tick).child("Installed"))
         } else {
-            act("install", ButtonVariant::Secondary)
-                .child("Install")
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.addon_page.offered = Some(one.clone());
-                    this.addon_page.offering = true;
-                    cx.notify();
-                }))
-                .into_any_element()
+            let install = act("install", ButtonVariant::Secondary).child("Install");
+            Some(install.on_click(cx.listener(move |this, _, _, cx| {
+                this.addon_page.offered = Some(one.clone());
+                this.addon_page.offering = true;
+                cx.notify();
+            })))
         };
-        let row = div()
-            .h(px(ADDON - 8.0))
-            .px(px(16.0))
+        let badge = match (stays, plugin.is_official()) {
+            (true, _) => Some("Built in"),
+            (_, true) => Some("Official"),
+            _ => None,
+        };
+        let badge = badge.map(|says| Badge::new().variant(BadgeVariant::Outline).child(says));
+        let name = div()
             .flex()
             .items_center()
-            .gap(px(16.0))
-            .rounded(round(cx))
-            .bg(t.tint.color(0.04))
-            .border_1()
-            .border_color(t.tint.color(0.06))
-            .child(self.logo(plugin, window, cx))
+            .gap(px(10.0))
             .child(
                 div()
-                    .flex_1()
                     .min_w_0()
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap(px(8.0))
-                            .child(
-                                div()
-                                    .min_w_0()
-                                    .truncate()
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .child(plugin.name().to_owned()),
-                            )
-                            .child(
-                                div()
-                                    .flex_none()
-                                    .text(TextSize::Xs)
-                                    .text_color(muted)
-                                    .child(plugin.version()),
-                            )
-                            .children(plugin.is_official().then(|| {
-                                Badge::new()
-                                    .flex_none()
-                                    .variant(BadgeVariant::Outline)
-                                    .child("Official")
-                            })),
-                    )
-                    .children(
-                        (!about.is_empty())
-                            .then(|| div().truncate().text(TextSize::Sm).child(about.join(" "))),
-                    )
-                    .child(
-                        div()
-                            .truncate()
-                            .text(TextSize::Xs)
-                            .text_color(muted)
-                            .child(says.join("  ·  ")),
-                    ),
+                    .truncate()
+                    .text(TextSize::Base)
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(plugin.name().to_owned()),
+            )
+            .children(badge);
+        let brings = div()
+            .truncate()
+            .text(TextSize::Sm)
+            .child(plugin.brings().join(" · "));
+        Card::new()
+            .size_full()
+            .overflow_hidden()
+            .flex()
+            .flex_col()
+            .gap(px(14.0))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(14.0))
+                    .child(self.logo(plugin, window, cx))
+                    .child(div().flex_1().min_w_0().child(name).child(brings)),
+            )
+            .child(
+                div().flex_1().min_h_0().child(
+                    div()
+                        .line_clamp(2)
+                        .text(TextSize::Sm)
+                        .text_color(muted)
+                        .child(about.join(" ")),
+                ),
             )
             .child(
                 div()
-                    .flex_none()
+                    .h(px(32.0))
                     .flex()
+                    .flex_none()
                     .items_center()
                     .gap(px(8.0))
-                    .children(setup)
-                    .child(does),
-            );
-        div().h(px(ADDON)).child(row).into_any_element()
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .text(TextSize::Xs)
+                            .text_color(muted)
+                            .child(format!("{} · {}", plugin.version(), plugin.host())),
+                    )
+                    .children(does)
+                    .children(setup),
+            )
+            .into_any_element()
     }
 
+    /// Its own, or an icon for what it brings.
     fn logo(
         &self,
         plugin: &Plugin,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
+        let t = cx.theme().tokens;
         let area = size(px(LOGO), px(LOGO));
         let own = plugin
             .logo()
             .map(|link| look(&self.art, link, area, window, cx))
-            .and_then(|look| picture(look, area, round_inside(cx)));
+            .and_then(|look| picture(look, area, round(cx)));
+        let brings = plugin.brings();
+        let icon = if brings.contains(&"Streams") {
+            Icon::new(IconName::Play)
+        } else if brings == ["Subtitles"] {
+            Icon::path("subtitles.svg")
+        } else if brings.contains(&"Catalogs") {
+            Icon::new(IconName::Squares)
+        } else {
+            Icon::path("addons.svg")
+        };
         let none = own.is_none();
         div()
             .relative()
             .flex_none()
             .size(px(LOGO))
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded(round(cx))
+            .when(none, |tile| {
+                tile.bg(t.primary.color(0.1))
+                    .text_color(t.primary.color(1.0))
+                    .child(icon.size(px(24.0)))
+            })
             .children(own)
-            .children(none.then(|| Avatar::new(plugin.name().to_owned()).size(px(LOGO))))
     }
 
     /// What an addon is, before it's installed.
@@ -509,7 +551,7 @@ impl Root {
         let facts = facts.into_iter().filter(|(_, says)| !says.is_empty());
         let note = match &stands {
             _ if plugin.wants_setup() => Some(
-                "It has to be set up first. Its page gives a link of your own: paste that here.",
+                "It has to be set up first. Its page then gives you a link of your own to add here.",
             ),
             Stands::Installed => Some("You have this one already."),
             Stands::Renewed => Some("You have this one, and it has changed since."),
@@ -526,7 +568,7 @@ impl Root {
                 } else {
                     ButtonVariant::Ghost
                 })
-                .child("Open its setup page")
+                .child("Configure in browser")
                 .on_click(move |_, _, cx| cx.open_url(page.as_str()))
         });
         foot = foot.children(setup);
@@ -626,7 +668,7 @@ impl Root {
         let page = &self.addon_page;
         let name = page.leaving.as_ref().map_or("", Plugin::name);
         let mut says = if self.email.is_some() {
-            "It goes from your Stremio account, so from your other devices too.".to_owned()
+            "It's removed from your Stremio account, so from your other devices too.".to_owned()
         } else {
             "Its catalogs and streams go with it.".to_owned()
         };
@@ -634,7 +676,7 @@ impl Root {
         if let (Some(leaving), Some(account)) = (&page.leaving, theirs)
             && leaving.is_at(account.server())
         {
-            says += " Releases come from it.";
+            says += " Your releases come from it.";
         }
         let (this, that) = (cx.weak_entity(), cx.weak_entity());
         ConfirmDialog::new("farewell", page.leaves, format!("Remove {name}?"), "Remove")

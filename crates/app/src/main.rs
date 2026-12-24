@@ -20,6 +20,7 @@ mod look;
 mod measure;
 mod menus;
 mod mini;
+mod place;
 mod releases;
 mod remembered;
 mod root;
@@ -64,6 +65,8 @@ assets!(
     "fullscreen.svg",
     "gauge.svg",
     "home.svg",
+    "info.svg",
+    "keyboard.svg",
     "link.svg",
     "list.svg",
     "maximize.svg",

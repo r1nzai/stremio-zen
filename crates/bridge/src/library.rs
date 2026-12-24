@@ -22,6 +22,12 @@ pub struct Standing {
 }
 
 impl AppModel {
+    /// How many titles are in it.
+    pub fn library_size(&self) -> usize {
+        let items = self.ctx.library.items.values();
+        items.filter(|item| !item.removed && !item.temp).count()
+    }
+
     pub fn standing(&self, title: &Title) -> Standing {
         let Some(item) = self.kept(title) else {
             return Standing::default();

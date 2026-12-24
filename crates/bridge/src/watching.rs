@@ -316,6 +316,12 @@ impl Drop for Watching {
         if let Some((last, _)) = self.last {
             self.time(last);
         }
+        // What core says of it comes a moment later, and the app may be closing.
+        let sending = self.bridge.sending();
+        DesktopEnv::shared().tokio.spawn(async move {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            drop(sending);
+        });
         self.bridge.dispatch(Some(Field::Player), Action::Unload);
         // The library has it now.
         write(None);

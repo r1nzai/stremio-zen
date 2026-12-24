@@ -3,48 +3,68 @@
 use gpui::{AnyElement, IntoElement, div, prelude::*, px};
 use zen::Kbd;
 
-type Keys = [(&'static str, &'static [&'static str])];
+type Line = (&'static str, &'static [&'static str]);
+/// Lists, each with its name.
+type Keys = [(&'static str, &'static [Line])];
 
-pub const APP: &Keys = &[
-    ("Search", &["Ctrl", "K"]),
-    ("Board, Discover, Library, Calendar", &["Ctrl", "1 2 3 4"]),
-    ("From poster to poster", &["Arrows"]),
-    ("Open", &["Enter"]),
-    ("Menu of a poster or a release", &["Shift", "F10"]),
-    ("Back", &["Esc"]),
-    ("Pause the small player", &["Ctrl", "Space"]),
-    ("Make it large again", &["Ctrl", "Enter"]),
-    ("Settings", &["Ctrl", ","]),
-    ("This list", &["Ctrl", "/"]),
-    ("Fullscreen", &["F11"]),
-];
+pub const APP: &Keys = &[(
+    "Everywhere",
+    &[
+        ("Search", &["Ctrl", "K"]),
+        ("Board, Discover, Library, Calendar", &["Ctrl", "1 2 3 4"]),
+        ("Move between posters", &["Arrows"]),
+        ("Open", &["Enter"]),
+        ("Menu of a poster or a release", &["Shift", "F10"]),
+        ("Back", &["Esc"]),
+        ("Pause the small player", &["Ctrl", "Space"]),
+        ("Make the small player large again", &["Ctrl", "Enter"]),
+        ("Settings", &["Ctrl", ","]),
+        ("This list", &["Ctrl", "/"]),
+        ("Fullscreen", &["F11"]),
+    ],
+)];
 
 pub const PLAYER: &Keys = &[
-    ("Pause and go on", &["Space"]),
-    ("Twice as fast, while it's held", &["Space"]),
-    ("Back and on", &["←", "→"]),
-    ("Back and on, a little", &["Shift", "← →"]),
-    ("Louder and quieter", &["↑", "↓"]),
-    ("Mute", &["M"]),
-    ("Fullscreen", &["F"]),
-    ("Picture in picture, and back", &["W"]),
-    ("Next and previous episode", &["N", "P"]),
-    ("Skip what's offered", &["Enter"]),
-    ("Episodes", &["E"]),
-    ("Subtitles on and off", &["C"]),
-    ("Choose subtitles", &["S"]),
-    ("Subtitles earlier and later", &["G", "H"]),
-    ("Fit subtitles by ear", &["T"]),
-    ("Subtitles smaller and larger", &["-", "="]),
-    ("Choose the sound", &["A"]),
-    ("Playback", &["D"]),
-    ("Slower, faster, normal", &["[", "]", "R"]),
-    ("Fit, fill or stretch the picture", &["V"]),
-    ("Close", &["Esc"]),
+    (
+        "In the player",
+        &[
+            ("Pause and play", &["Space"]),
+            ("Twice the speed, while held", &["Space"]),
+            ("Back and forward", &["←", "→"]),
+            ("Back and forward, a little", &["Shift", "← →"]),
+            ("Next and previous episode", &["N", "P"]),
+            ("Episode list", &["E"]),
+            ("Skip the intro, or what's offered", &["Enter"]),
+            ("Slower, faster, normal speed", &["[", "]", "R"]),
+            ("Playback menu", &["D"]),
+            ("Close", &["Esc"]),
+        ],
+    ),
+    (
+        "Sound and picture",
+        &[
+            ("Volume", &["↑", "↓"]),
+            ("Mute", &["M"]),
+            ("Choose the audio track", &["A"]),
+            ("Fullscreen", &["F"]),
+            ("Picture in picture, and back", &["W"]),
+            ("Fit, fill or stretch the picture", &["V"]),
+        ],
+    ),
+    (
+        "Subtitles in the player",
+        &[
+            ("On and off", &["C"]),
+            ("Choose subtitles", &["S"]),
+            ("Earlier and later", &["G", "H"]),
+            ("Match them to the sound", &["T"]),
+            ("Smaller and larger", &["-", "="]),
+        ],
+    ),
 ];
 
 /// One line of a list: what it does, and the keys for it.
-pub fn line((does, keys): &(&'static str, &'static [&'static str])) -> AnyElement {
+pub fn line((does, keys): &Line) -> AnyElement {
     div()
         .min_h(px(32.0))
         .flex()

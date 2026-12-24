@@ -338,7 +338,7 @@ impl Root {
             }
         }
         (self.addons, self.email) = (addons, email);
-        self.bridge.tell_trakt_addons(!self.trakt.is_on());
+        self.tell_trakt();
     }
 
     pub fn busy(&self) -> bool {
@@ -362,6 +362,9 @@ impl Root {
         }
         self.page = page;
         self.read_page();
+        if page == Page::Account {
+            self.check_aiostreams(cx);
+        }
         cx.notify();
     }
 
@@ -616,6 +619,8 @@ impl Render for Root {
         };
         let which = match (&self.page, &self.title) {
             (Page::Title, Some(title)) => format!("title {}", title.title.id),
+            // One place: what's round its pages stays as one follows another.
+            (page, _) if page.is_in_the_menu() => "place".to_owned(),
             (page, _) => format!("{page:?}"),
         };
         let pages = div()

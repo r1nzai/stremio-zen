@@ -17,19 +17,19 @@ use std::{
 };
 
 use gpui::{
-    AnyElement, Context, IntoElement, PathPromptOptions, Task, Window, div, prelude::*, px,
+    AnyElement, Context, PathPromptOptions, ScrollHandle, Task, Window, div, prelude::*, px,
 };
 use serde::{Deserialize, Serialize};
 use zen::{
-    ActiveTheme, Alert, Button, ButtonVariant, Card, ScrollArea, TextSize, Toast, Toggle, Tone,
+    ActiveTheme, Alert, Badge, BadgeVariant, Button, ButtonVariant, TextSize, Toast, Toggle, Tone,
     ZenTextExt,
 };
 
 use crate::{
-    board::head,
     desktop::{installed_version, let_go},
-    frame::{MARGIN, TOP},
+    place::{Block, Sheet, Spot, columns, part, titled},
     root::{Page, Root},
+    tastes::Setting,
 };
 
 /// The commit this was built from (`build.rs`); empty outside a git checkout.
@@ -148,6 +148,7 @@ pub struct Updates {
     told: usize,
     look: Option<Task<()>>,
     round: Option<Task<()>>,
+    scroll: ScrollHandle,
 }
 
 impl Updates {
@@ -166,6 +167,7 @@ impl Updates {
             told: 0,
             look: None,
             round: None,
+            scroll: ScrollHandle::new(),
         }
     }
 
@@ -518,13 +520,13 @@ impl Root {
                     .into(),
             ),
             (_, News::None) => ("Stremio Zen is up to date".into(), ago(updates.looked)),
-            (_, News::Looking) => ("Looking for a new version".into(), String::new()),
-            (_, News::Failed(why)) => ("Couldn't look for a new version".into(), why.clone()),
+            (_, News::Looking) => ("Checking for a new version".into(), String::new()),
+            (_, News::Failed(why)) => ("Couldn't check for a new version".into(), why.clone()),
             (_, News::NotLooked) if COMMIT.is_empty() => (
                 "This build doesn't know its commit".into(),
                 "Build it in a git checkout to see what's new.".into(),
             ),
-            (_, News::NotLooked) => ("Not looked yet".into(), String::new()),
+            (_, News::NotLooked) => ("Not checked yet".into(), String::new()),
         };
         let busy = matches!(updates.work, Work::Checking | Work::Building);
         let button = if updates.work == Work::Done {
@@ -540,70 +542,41 @@ impl Root {
             Button::new("look")
                 .variant(ButtonVariant::Outline)
                 .loading(updates.news == News::Looking)
-                .child("Look now")
+                .child("Check now")
                 .on_click(cx.listener(|this, _, window, cx| this.look_for_updates(window, cx)))
         };
-        let state = Card::new()
-            .flex()
-            .flex_col()
-            .gap(px(16.0))
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .gap(px(16.0))
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .child(says)
-                            .children((!about.is_empty()).then(|| quiet(about))),
-                    )
-                    .child(div().flex_none().child(button)),
-            )
-            .children(match &updates.work {
-                Work::Failed(why) => Some(
-                    Alert::new()
-                        .tone(Tone::Negative)
-                        .title("That didn't update")
-                        .child(why.clone()),
-                ),
-                _ => None,
-            });
+        let state = titled(says).child(
+            div()
+                .flex()
+                .flex_col()
+                .items_start()
+                .gap(px(16.0))
+                .children((!about.is_empty()).then(|| quiet(about)))
+                .children(match &updates.work {
+                    Work::Failed(why) => Some(
+                        Alert::new()
+                            .w_full()
+                            .tone(Tone::Negative)
+                            .title("That didn't update")
+                            .child(why.clone()),
+                    ),
+                    _ => None,
+                })
+                .child(button),
+        );
         let new = match &updates.news {
             News::Some(count, names) if updates.work != Work::Done => {
                 let more = count.saturating_sub(names.len());
-                Some(
-                    div().child(head("What's new", "", cx)).child(
-                        div().px(px(MARGIN)).pb(px(28.0)).child(
-                            Card::new()
-                                .px(px(20.0))
-                                .py(px(12.0))
-                                .children(
-                                    names
-                                        .iter()
-                                        .map(|name| div().py(px(6.0)).child(name.clone())),
-                                )
-                                .children(
-                                    (more > 0)
-                                        .then(|| quiet(format!("and {more} more")).py(px(6.0))),
-                                ),
-                        ),
-                    ),
-                )
+                let list = titled("What's new")
+                    .children(
+                        names
+                            .iter()
+                            .map(|name| div().py(px(6.0)).child(name.clone())),
+                    )
+                    .children((more > 0).then(|| quiet(format!("and {more} more")).py(px(6.0))));
+                Some(Block::new(70.0 + 32.0 * names.len() as f32, list))
             }
             _ => None,
-        };
-        let row = |name: &'static str, about: String, control: AnyElement| {
-            div()
-                .py(px(12.0))
-                .flex()
-                .items_center()
-                .justify_between()
-                .gap(px(16.0))
-                .child(div().flex_1().min_w_0().child(name).child(quiet(about)))
-                .child(div().flex_none().child(control))
         };
         let exe = EXE.get().cloned().unwrap_or_default();
         let home = dirs::home_dir();
@@ -612,52 +585,41 @@ impl Root {
             |folder| folder.display().to_string(),
         );
         let root = cx.entity();
-        let settings = Card::new()
-            .px(px(20.0))
-            .py(px(8.0))
-            .child(row(
-                "Look by itself",
-                "Once an hour, by asking GitHub for the newest commits.".into(),
-                Toggle::new("look-by-itself")
-                    .label("Look by itself")
-                    .checked(updates.kept.look)
-                    .on_change(move |on, _, cx| {
-                        root.update(cx, |this, cx| {
-                            this.updates.kept.look = on;
-                            this.updates.keep();
-                            cx.notify();
-                        });
-                    })
-                    .into_any_element(),
-            ))
-            .child(row(
-                "Source folder",
-                folder,
-                Button::new("source")
-                    .variant(ButtonVariant::Outline)
-                    .child("Change")
-                    .on_click(cx.listener(|this, _, window, cx| this.change_source(window, cx)))
-                    .into_any_element(),
-            ));
-        let short = COMMIT.get(..8).unwrap_or("");
-        ScrollArea::new("updates")
-            .size_full()
-            .child(
-                div()
-                    .pt(px(TOP + 24.0))
-                    .pb(self.foot(window, cx))
-                    .max_w(px(720.0))
-                    .child(head(
-                        concat!("Stremio Zen ", env!("CARGO_PKG_VERSION")),
-                        short.to_owned(),
-                        cx,
-                    ))
-                    .child(div().px(px(MARGIN)).pb(px(28.0)).child(state))
-                    .children(new)
-                    .child(head("How it updates", "", cx))
-                    .child(div().px(px(MARGIN)).child(settings)),
-            )
-            .into_any_element()
+        let looks = Toggle::new("look-by-itself")
+            .label("Check automatically")
+            .checked(updates.kept.look)
+            .on_change(move |on, _, cx| {
+                root.update(cx, |this, cx| {
+                    this.updates.kept.look = on;
+                    this.updates.keep();
+                    cx.notify();
+                });
+            });
+        let change = Button::new("source")
+            .variant(ButtonVariant::Outline)
+            .child("Change")
+            .on_click(cx.listener(|this, _, window, cx| this.change_source(window, cx)));
+        let settings = vec![
+            Setting::new("Check automatically", looks).says("Once an hour, at GitHub."),
+            Setting::new("Source folder", change).says(folder),
+        ];
+        let mut blocks = vec![Block::new(150.0, state)];
+        blocks.extend(new);
+        blocks.push(part("How it updates", settings, cx));
+        let short = COMMIT.get(..8).unwrap_or(COMMIT);
+        let badge = |says: &str| {
+            Badge::new()
+                .variant(BadgeVariant::Outline)
+                .child(says.to_owned())
+        };
+        let mut own = vec![Setting::new("Version", badge(env!("CARGO_PKG_VERSION")))];
+        if !short.is_empty() {
+            own.push(Setting::new("Commit", badge(short)));
+        }
+        blocks.push(part("What you have", own, cx));
+        let scroll = self.updates.scroll.clone();
+        let sheet = Sheet::new(columns(blocks, window));
+        self.place(Spot::Updates, &scroll, sheet, window, cx)
     }
 }
 
@@ -671,9 +633,9 @@ fn on_github(count: usize) -> String {
 fn ago(looked: Option<Instant>) -> String {
     match looked.map(|at| at.elapsed().as_secs() / 60) {
         None => String::new(),
-        Some(0) => "Looked just now.".into(),
-        Some(1) => "Looked a minute ago.".into(),
-        Some(minutes) => format!("Looked {minutes} minutes ago."),
+        Some(0) => "Checked just now.".into(),
+        Some(1) => "Checked a minute ago.".into(),
+        Some(minutes) => format!("Checked {minutes} minutes ago."),
     }
 }
 

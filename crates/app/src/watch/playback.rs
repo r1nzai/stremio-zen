@@ -213,7 +213,12 @@ impl Watch {
         parts.push(
             section("Keys", cx)
                 .gap(px(2.0))
-                .children(keys::PLAYER.iter().map(keys::line))
+                .children(
+                    keys::PLAYER
+                        .iter()
+                        .flat_map(|(_, keys)| keys.iter())
+                        .map(keys::line),
+                )
                 .into_any_element(),
         );
         self.scrolls(parts)

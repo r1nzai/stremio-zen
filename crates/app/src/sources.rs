@@ -4,9 +4,7 @@
 use std::path::{Path, PathBuf};
 
 use aiostreams::{Client, Config, Error, Posters, RESOLUTIONS, Source, Switches};
-use gpui::{
-    AnyElement, Context, FontWeight, IntoElement, SharedString, Task, Window, div, prelude::*, px,
-};
+use gpui::{AnyElement, Context, IntoElement, SharedString, Task, Window, div, prelude::*, px};
 use serde::{Deserialize, Serialize};
 use zen::{
     ActiveTheme, Alert, Button, ButtonVariant, Card, Input, Spinner, TextSize, Toast, Toggle,
@@ -14,9 +12,10 @@ use zen::{
 };
 
 use crate::{
+    place::{Block, part, titled},
     root::{Page, Root},
     secrets,
-    settings::{part, toggle},
+    settings::toggle,
     tastes::Setting,
 };
 
@@ -223,53 +222,57 @@ impl Root {
         self.art.update(cx, |art, _| art.rate(posters));
     }
 
-    pub fn source_settings(&mut self, cx: &mut Context<Self>) -> Vec<AnyElement> {
+    pub fn source_settings(&mut self, cx: &mut Context<Self>) -> Vec<Block> {
         let Some(client) = &self.aiostreams else {
             let addons = Button::new("to-addons")
                 .variant(ButtonVariant::Outline)
-                .child("Addons")
+                .child("Open Addons")
                 .on_click(cx.listener(|this, _, window, cx| this.go(Page::Addons, window, cx)));
             let none = Setting::new("AIOStreams isn't installed", addons)
-                .says("Install it with its own link, and what it asks can be set here.");
+                .says("Add it by your own link. Then you choose here what it searches.");
             return vec![part("AIOStreams", vec![none], cx)];
         };
         let page = client.account().page();
         let host = client.account().server().host_str().unwrap_or_default();
         let host = host.to_owned();
         if !self.sources.is_for(client) {
-            return vec![self.sources_locked(cx)];
+            let opens = Button::new("sources-page")
+                .variant(ButtonVariant::Outline)
+                .child("Open in browser")
+                .on_click(move |_, _, cx| cx.open_url(page.as_str()));
+            let there = Setting::new(host, opens).says("Everything it can do is set there.");
+            return vec![
+                self.sources_locked(cx),
+                part("Your configuration", vec![there], cx),
+            ];
         }
         let mut parts = vec![];
         if !self.sources.unsaved() {
-            parts.extend(self.sources.trouble("Your configuration didn't come"));
+            let trouble = self.sources.trouble("Your configuration didn't load");
+            parts.extend(trouble.map(|trouble| Block::new(90.0, trouble)));
         }
-        let buttons = div()
-            .flex()
-            .gap(px(8.0))
-            .child(
-                Button::new("forget-sources")
-                    .variant(ButtonVariant::Ghost)
-                    .child("Forget the password")
-                    .on_click(cx.listener(|this, _, _, cx| this.forget_sources(cx))),
-            )
-            .child(
-                Button::new("sources-page")
-                    .variant(ButtonVariant::Outline)
-                    .child("Everything else")
-                    .on_click(move |_, _, cx| cx.open_url(page.as_str())),
-            );
+        let forget = Button::new("forget-sources")
+            .variant(ButtonVariant::Ghost)
+            .child("Forget")
+            .on_click(cx.listener(|this, _, _, cx| this.forget_sources(cx)));
+        let opens = Button::new("sources-page")
+            .variant(ButtonVariant::Outline)
+            .child("Open in browser")
+            .on_click(move |_, _, cx| cx.open_url(page.as_str()));
         let says = if self.sources.parent {
-            "Some of it comes from another configuration, which isn't shown here."
+            "Part of it comes from another configuration, which isn't shown here."
         } else {
-            "What you change here counts on all your devices."
+            "What you change counts on all your devices."
         };
-        let account =
-            vec![Setting::new(format!("Your configuration at {host}"), buttons).says(says)];
-        parts.push(part("AIOStreams", account, cx));
+        let account = vec![
+            Setting::new(host, opens).says(says),
+            Setting::new("Password", forget).says("Kept on this PC, encrypted."),
+        ];
+        parts.push(part("Your configuration", account, cx));
         if self.sources.had.is_none() {
             if self.sources.is(Doing::Reading) {
                 let waits = div().flex().justify_center().py(px(24.0));
-                parts.push(waits.child(Spinner::new()).into_any_element());
+                parts.push(Block::new(80.0, waits.child(Spinner::new())));
             }
             return parts;
         }
@@ -277,18 +280,18 @@ impl Root {
         let busy = self.sources.is(Doing::Saving);
         let mut more = vec![
             Setting::new(
-                "Only what's cached",
+                "Cached releases only",
                 toggle(
                     "cached-only",
-                    "Only what's cached",
+                    "Cached releases only",
                     now.cached_only,
                     cx,
                     |this, on, _| this.sources.now.cached_only = on,
                 ),
             )
-            .says("Leaves out what your debrid would have to download first."),
+            .says("Hides what your debrid would have to download first."),
             Setting::new("Resolutions", self.resolutions(busy, cx))
-                .says("What's off isn't shown at all."),
+                .says("Those that are off aren't shown."),
         ];
         let mine = self.sources.mine.as_ref();
         if let Some(posters) = mine.and_then(|mine| mine.posters.as_ref()) {
@@ -296,27 +299,21 @@ impl Root {
             let rated = mine.is_some_and(|mine| mine.rated);
             more.push(
                 Setting::new(
-                    "Ratings on every poster",
-                    toggle(
-                        "rated",
-                        "Ratings on every poster",
-                        rated,
-                        cx,
-                        |this, on, cx| {
-                            if let Some(mine) = &mut this.sources.mine {
-                                mine.rated = on;
-                            }
-                            this.sources.keep();
-                            this.rate_posters(cx);
-                        },
-                    ),
+                    "Ratings on posters",
+                    toggle("rated", "Ratings on posters", rated, cx, |this, on, cx| {
+                        if let Some(mine) = &mut this.sources.mine {
+                            mine.rated = on;
+                        }
+                        this.sources.keep();
+                        this.rate_posters(cx);
+                    }),
                 )
                 .says(format!(
-                    "By {by}, as set up at AIOStreams. This one is for this PC."
+                    "From {by}, on every page. This is for this PC alone."
                 )),
             );
         }
-        parts.push(part("What it shows", more, cx));
+        parts.push(part("Releases", more, cx));
         for (name, what) in [("Debrids", What::Debrids), ("Sources", What::Sources)] {
             let all = what.of(&self.sources.now);
             if !all.is_empty() {
@@ -373,7 +370,7 @@ impl Root {
         })
     }
 
-    fn sources_locked(&self, cx: &mut Context<Self>) -> AnyElement {
+    fn sources_locked(&self, cx: &mut Context<Self>) -> Block {
         let muted = cx.theme().tokens.muted_foreground.color(1.0);
         let reading = self.sources.is(Doing::Reading);
         let input = Input::new("sources-password")
@@ -394,34 +391,25 @@ impl Root {
             .loading(reading)
             .child("Open")
             .on_click(cx.listener(|this, _, window, cx| this.unlock_sources(window, cx)));
-        Card::new()
-            .p(px(20.0))
+        let says = "Choose which sources and debrids it searches, and what it leaves out. It needs \
+                    the password you chose when you set AIOStreams up. That's kept on this PC, \
+                    encrypted for your Windows account.";
+        let form = div()
             .flex()
-            .flex_col()
-            .gap(px(16.0))
-            .child(
-                div()
-                    .child(
-                        div()
-                            .font_weight(FontWeight::MEDIUM)
-                            .child("Change AIOStreams from here"),
-                    )
-                    .child(div().text(TextSize::Sm).text_color(muted).child(
-                        "Which sources and debrids it asks, and what it leaves out. For that it \
-                         wants the password you chose when you set it up. It's kept on this PC, \
-                         encrypted for your Windows account.",
-                    )),
-            )
-            .children(self.sources.trouble("It didn't open"))
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(12.0))
-                    .child(div().flex_1().min_w_0().child(input))
-                    .child(open),
-            )
-            .into_any_element()
+            .items_center()
+            .gap(px(12.0))
+            .child(div().flex_1().min_w_0().child(input))
+            .child(open);
+        let card = titled("Change AIOStreams from here").child(
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(16.0))
+                .child(div().text(TextSize::Sm).text_color(muted).child(says))
+                .children(self.sources.trouble("It didn't open"))
+                .child(form),
+        );
+        Block::new(220.0, card)
     }
 
     fn unlock_sources(&mut self, window: &Window, cx: &mut Context<Self>) {

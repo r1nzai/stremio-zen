@@ -81,6 +81,9 @@ pub struct Options {
 pub const LOUDEST: f64 = 200.0;
 /// What the answer to making it louder comes back with.
 const LOUDER: u64 = 1;
+/// What a still comes back with, and one that's asked for again in another way. 2 is `DETAIL`.
+const STILL: u64 = 3;
+const BARE_STILL: u64 = 4;
 
 /// mpv, running. Its commands return at once: what comes of them shows in [`Player::state`].
 pub struct Player {
@@ -88,6 +91,8 @@ pub struct Player {
     shared: Arc<Mutex<Shared>>,
     events: Option<JoinHandle<()>>,
 }
+
+type Told = Box<dyn FnOnce(bool) + Send>;
 
 #[derive(Default)]
 struct Shared {
@@ -103,6 +108,8 @@ struct Shared {
     going: Option<f64>,
     /// There's a picture or sound.
     restarted: bool,
+    /// Where a still goes, and who waits for it.
+    still: Option<(String, Told)>,
 }
 
 impl Shared {
@@ -460,6 +467,15 @@ impl Player {
     }
 }
 
+impl Player {
+    /// Writes what the picture's window shows to the file at `path`, whose name says as what, and
+    /// says on another thread whether it could. One at a time.
+    pub fn still(&self, path: &str, done: impl FnOnce(bool) + Send + 'static) {
+        self.shared.lock().expect("player").still = Some((path.to_owned(), Box::new(done)));
+        self.mpv.ask(STILL, &["screenshot-to-file", path, "window"]);
+    }
+}
+
 impl Drop for Player {
     fn drop(&mut self) {
         // The events thread ends when mpv has shut down, and frees it.
@@ -631,6 +647,24 @@ impl Mpv {
                 // Without its limiter, then.
                 if let Some(volume) = shared.louder.take() {
                     self.set("volume", &volume.to_string());
+                }
+            }
+            event::COMMAND_REPLY if event.reply == STILL => {
+                let Some((path, done)) = shared.still.take() else {
+                    return;
+                };
+                if event.error < 0 {
+                    // Not from every kind of output. Then the film's own picture, which is less:
+                    // without subtitles, or black where it ends.
+                    shared.still = Some((path.clone(), done));
+                    self.ask(BARE_STILL, &["screenshot-to-file", &path, "video"]);
+                } else {
+                    done(true);
+                }
+            }
+            event::COMMAND_REPLY if event.reply == BARE_STILL => {
+                if let Some((_, done)) = shared.still.take() {
+                    done(event.error >= 0);
                 }
             }
             event::COMMAND_REPLY if event.error < 0 => {

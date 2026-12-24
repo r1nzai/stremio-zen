@@ -1,13 +1,41 @@
 # Trakt
 
-"trakt should work as well." The Trakt part is our own small module, since 0.14.0: `crates/trakt` talks to Trakt, `crates/app/src/trakt` does the rest. Core's Trakt support covers too little.
+"trakt should work as well." There are two ways to it, and what's watched goes to Trakt by one of them, once:
+
+1. **Through the Stremio account**, since 0.16.0. Trakt linked to the account is all it takes, and nothing is set up here. Rinzai, 2026-12-24: "but trakt is already integrated into my stremio account".
+2. **With an own Trakt app**, since 0.14.0, optional: our own small module, `crates/trakt` and `crates/app/src/trakt`. It does what the link can't.
+
+## Through the Stremio account
+
+**How the official app does it** (*confirmed* in stremio-core and stremio-web): the user's record says `trakt` with a date and how long it's good for. The player model emits `PlayerPlaying` at the start, `TraktPlaying` when it goes on and `TraktPaused` when it stops, and the app sends them to Stremio with everything else it reports there. Stremio's servers tell Trakt (*inferred*: their code isn't public). No app holds a Trakt token.
+
+**Here** (`bridge/src/trakt_link.rs`):
+- Those three events alone are sent, and only while Trakt is linked and nothing else tells it. None of the others the official app reports. *Seen with a made-up Stremio:* start, pause, going on, a seek and closing the app, in that order, and nothing more; nothing at all with an expired link or without one.
+- As in the official app, they say which app it is: ours is `stremio-zen`.
+- If Stremio can't be reached they're kept for as long as the app runs and sent in order, tried every 30 seconds. Closing the app waits a moment for the last one.
+- The link runs out, as Trakt's permission does. Settings, Trakt says so then, with a button to Stremio's own page for it. Coming back from there the account is read again.
+- *Rows on Board* are those of Stremio's own Trakt addon, which one button installs.
+
+| | Link in the Stremio account | Own Trakt app |
+| --- | --- | --- |
+| What's watched goes to Trakt | Yes | Yes |
+| History, watchlist, recommendations on Board | As the Trakt addon has them | Yes, and next episodes inside Continue watching |
+| Goes on where another app left off | Between Stremio's own apps, by its library | Any app that tells Trakt |
+| Rate, watchlist, mark watched from here | No | Yes |
+| Watched without a connection | Until the app is closed | Sent later, also after a restart |
+
+**Never twice**: with an own Trakt connected, Stremio isn't told. The Trakt addon only has lists; one that asks to be told what plays is told only while nothing else does it.
+
+*For the PC, with the real account:* that a film watched here is in Trakt's history once, through the link alone.
+
+# With an own Trakt app
 
 ## What core gives
 
 | Feature | In core | Mark |
 | --- | --- | --- |
 | Sign-in | A page on Stremio's site links Trakt to the Stremio account; `LogoutTrakt` undoes it | Confirmed |
-| Scrobbling | The player model emits `TraktPlaying` and `TraktPaused`; the official app forwards them as analytics and Stremio's servers scrobble | Events confirmed; the server's part inferred |
+| Scrobbling | As [above](#through-the-stremio-account) | Events confirmed; the server's part inferred |
 | Stremio's Trakt addon | `InstallTraktAddon` | Confirmed; which catalogs it serves is inferred |
 | Watchlist, ratings, history, Up Next, recommendations | Not there | Confirmed |
 
@@ -45,8 +73,8 @@ Trakt changed this in the autumn of 2026 (*confirmed* in its documentation): new
 
 - **Never twice.** What counts as watched is written to disk first, then sent, then crossed out. If no answer came, the history is asked whether it's there before it's added again, within 15 minutes of that time.
 - **Never lost.** What was watched while Trakt couldn't be reached goes there later, with the time it was watched. A position isn't sent later: a newer one may be there.
-- **Addons for Trakt aren't told** what's watched while ours is connected, or it would be there twice: those whose id, name or link has "trakt" in it (`tell_trakt_addons`). Others that ask for the `player` resource still are. Core's `TraktPlaying` and `TraktPaused` are dropped as before.
-- **No analytics to Stremio.**
+- **Addons for Trakt aren't told** what's watched while ours is connected, or it would be there twice: those whose id, name or link has "trakt" in it (`tell_trakt_addons`). Others that ask for the `player` resource still are. Core's events for the link in the Stremio account aren't sent then either.
+- **No analytics to Stremio**, but for the three events above, without an own Trakt.
 - **One change a second, 500 questions in 5 minutes** are Trakt's limits. Changes go one by one; when it says to wait, that's done, up to 30 seconds. Its lists are asked for at the start, after watching something, and when the window is looked at again after 5 minutes, and only if `last_activities` says something changed. Recommendations every 6 hours.
 - **Nothing on Board waits for it.** The lists are on disk and there from the first frame.
 - **IMDb ids** are what it's told by, as core and AIOStreams use. For anime from Kitsu, MAL, AniList and AniDB AIOStreams is asked what IMDb calls it (`GET /api/v1/anime`; seasons and offsets as its own source counts them, *confirmed* there). If nobody knows, Trakt isn't told.

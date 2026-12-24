@@ -8,12 +8,12 @@ use zen::{Segmented, SegmentedItem, Select, SelectItem, Slider, TextSize, Toggle
 
 pub const TEXTS: [(&str, &str); 4] = [
     ("White", "#FFFFFFFF"),
-    ("Soft", "#D9D9D9FF"),
+    ("Grey", "#D9D9D9FF"),
     ("Yellow", "#FFE066FF"),
     ("Green", "#9BE88FFF"),
 ];
 pub const BEHIND: [(&str, &str); 3] = [
-    ("Nothing", "#00000000"),
+    ("None", "#00000000"),
     ("Shade", "#00000099"),
     ("Black", "#000000FF"),
 ];
@@ -85,7 +85,7 @@ pub fn look<T: HasTastes>(this: &T, cx: &mut Context<T>) -> Vec<Setting> {
         ),
         one_of(
             "behind",
-            "Behind",
+            "Background",
             &BEHIND,
             &tastes.behind,
             |t, to| t.behind = to,

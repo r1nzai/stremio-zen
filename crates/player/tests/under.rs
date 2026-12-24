@@ -1,12 +1,12 @@
 //! The picture's window keeps under another one, through what windows go through.
 #![cfg(windows)]
 
-use player::window::{Part, VideoWindow};
+use player::window::{Part, Still, VideoWindow};
 use windows::{
     Win32::{
         Foundation::{HWND, LPARAM, POINT, RECT, WPARAM},
         Graphics::Gdi::ClientToScreen,
-        UI::WindowsAndMessaging::*,
+        UI::{Accessibility::NotifyWinEvent, WindowsAndMessaging::*},
     },
     core::w,
 };
@@ -75,6 +75,39 @@ fn stays_exactly_under() {
         SetWindowLongPtrW(app, GWL_STYLE, style & !(WS_OVERLAPPEDWINDOW.0 as isize));
         SetWindowPos(app, None, 0, 0, 1024, 768, SWP_NOZORDER | SWP_FRAMECHANGED).unwrap();
         together("fullscreen");
+        // Docks and switchers leave out a window that has an owner.
+        assert!(GetWindow(app, GW_OWNER).is_err(), "the app is owned");
+        // Another window over both, and the app raised again.
+        let other = CreateWindowExW(
+            WS_EX_APPWINDOW,
+            w!("STATIC"),
+            w!("other"),
+            WS_OVERLAPPEDWINDOW | WS_VISIBLE,
+            100,
+            100,
+            300,
+            200,
+            None,
+            None,
+            None,
+            None,
+        )
+        .unwrap();
+        assert!(below(other, app) && below(app, picture), "not under both");
+        let stay = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE;
+        SetWindowPos(app, Some(HWND_TOP), 0, 0, 0, 0, stay).unwrap();
+        assert!(below(picture, other), "left behind when raised");
+        // The other is put between them, which the app's window isn't told.
+        SetWindowPos(other, Some(app), 0, 0, 0, 0, stay).unwrap();
+        assert!(below(other, picture));
+        // Windows says so; Wine doesn't.
+        NotifyWinEvent(EVENT_OBJECT_REORDER, GetDesktopWindow(), 0, 0);
+        let mut message = MSG::default();
+        while PeekMessageW(&mut message, None, 0, 0, PM_REMOVE).as_bool() {
+            DispatchMessageW(&message);
+        }
+        assert!(below(picture, other), "another window is between");
+        DestroyWindow(other).unwrap();
         let _ = ShowWindow(app, SW_HIDE);
         assert!(!IsWindowVisible(picture).as_bool(), "shown while hidden");
         let _ = ShowWindow(app, SW_SHOW);
@@ -159,6 +192,33 @@ fn stays_exactly_under() {
             0,
             "it stayed over all others"
         );
+
+        // Windows asks for stills only while they're to be had.
+        let ask = |small: isize| {
+            SendMessageW(app, WM_DWMSENDICONICTHUMBNAIL, None, Some(LPARAM(small)));
+            SendMessageW(app, WM_DWMSENDICONICLIVEPREVIEWBITMAP, None, None);
+        };
+        ask(200 << 16 | 120);
+        assert_eq!(video.wanted(), (None, None));
+        let asked = std::rc::Rc::new(std::cell::Cell::new(0));
+        let asks = asked.clone();
+        video.stands_in(Some(Box::new(move || asks.set(asks.get() + 1))));
+        ask(200 << 16 | 120);
+        let inside = on_screen(app);
+        let whole = (inside.right - inside.left, inside.bottom - inside.top);
+        assert_eq!(asked.get(), 2);
+        assert_eq!(video.wanted(), (Some((200, 120)), Some(whole)));
+        assert_eq!(video.wanted(), (None, None), "they were told of");
+        let still = Still {
+            width: 2,
+            height: 2,
+            pixels: vec![255; 16],
+        };
+        video.give(Some(&still), None);
+        video.went_on();
+        video.stands_in(None);
+        ask(200 << 16 | 120);
+        assert_eq!(asked.get(), 2);
 
         drop(video);
         assert!(

@@ -24,16 +24,16 @@ Built from Zen v0.57.0 for GPUI, in Zen's own look: dark glass, hairline borders
 
 - **Left: the places**, in the order of Ctrl+1 to 4. Board, Discover, Library, Calendar. Only the one that shows is named where the window is narrower than 1270 px.
 - **Middle: the search box**, on every page, and Ctrl+K. No Search among the places: a second way in was one too many ("search is redundant here").
-- **Right: the account**, its first letter in a circle, or a figure when signed out. Its menu says who is signed in and holds Account, Addons, Settings, Updates and Speed. A dot on the circle says there's a new version, and so does a badge on Updates in the menu.
+- **Right: the account**, its first letter in a circle, or a figure when signed out. Its menu says who is signed in and leads to Account, Addons, Settings, Updates and Speed, all on [one layout](#settings-and-the-like). A dot on the circle says there's a new version, and so does a badge on Updates in the menu.
 - **Then the window's buttons**, as wide as Windows', with its snap layouts. What's empty between all these drags the window.
-- **A page with a name of its own** (a title, Account, Updates, Speed) has Back and the name after the places, which shrink to their icons and stay where they were. Back, Esc, Alt+Left and the mouse's back button leave it for the page it was opened from: from a title to Account and back is the same title, where it was.
+- **A title's page** has Back and the name after the places, and Settings and the like have Back alone, as they say their name themselves. The places shrink to their icons and stay where they were. Back, Esc, Alt+Left and the mouse's back button leave it for the page it was opened from: from a title to Account and back is the same title, where it was.
 - **Narrow**, under 972 px, the search box steps aside for a name, as an icon; pressing that or Ctrl+K brings it back. The smallest window, 720 px, has room for four places as icons, Back, a name, the icon and the account.
 - The account's menu opens over the small player, wherever that is.
 - What it replaces isn't lost: nothing that was in the side bar is more than one press further away, and all of it has a place in the keyboard's order.
 
 Checked on Linux at 720, 960 and 1320 px, on every page, signed in and out. *PC:* dragging, double click, snap layouts ([WINDOWS.md](WINDOWS.md)).
 
-- `Backdrop` behind everything. On Details, the title's backdrop replaces it.
+- `Backdrop` behind everything, without its contour lines unless they're asked for in Settings: they ran behind words. On Details, the title's backdrop replaces it.
 - `Toaster` at the bottom for results of actions, never for errors that need a decision.
 - Spacing in Zen's 4 px steps; 32 px page margin; Geist at 14 px, titles larger.
 
@@ -51,6 +51,19 @@ Where it still differs, and why:
 | The window's buttons | Windows' size, square, a red cross | They're Windows' own, with its snap layouts |
 | Tooltips | Padding set by us | Zen's has none (*Zen gaps*) |
 | Progress bars, dots | Fully round | As Zen's own Slider and SeekBar are |
+| An addon's logo | On a small tile of Zen's muted ground and radius | Logos come in any shape and colour, and some have none |
+
+## Settings and the like
+
+Rinzai, 2026-12-24, on Addons at 2560 x 1440: "what even is this ui and layout"; and "most of your settings pages are like that". They were strips of one column in the middle of a wide window, with the same tabs twice, lines through the words and nothing to look at first. Since 0.16.0 eleven pages have one layout, in `app/src/place.rs`:
+
+- **At the left** Zen's `SideNav`, in three named groups. Under 1000 px the same groups are `Pills` over the page.
+- **Then the page**: `PageHeader` with its name and one line on what it's for, then cards over all the width there is: one to three across, each 460 to 780 px wide, the next one always into the shortest column.
+- **A card** is one matter, with its name, its state as a `Badge` where it has one, and its controls. What it does is said in one line under it, only where the name doesn't.
+- **One thing stands out** on a page, or none: the button that's most likely wanted, in the accent. What can be undone only with work (*Remove*, *Sign out*) is quiet, and asks.
+- **Words** are those of whoever uses it: *Configure*, *Add by link*, *Through your Stremio account*. No protocol's words and no addresses.
+
+Seen on Linux at 2560 x 1440, 1320 x 840, 900 x 700 and 720 x 700.
 
 ## Poster card (ours, in `app`)
 
