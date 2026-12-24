@@ -1,0 +1,21 @@
+# Specs
+
+Written so that someone with none of the earlier conversations can pick the work up.
+
+| File | Covers |
+| --- | --- |
+| [00-bar.md](00-bar.md) | The requirement everything is judged against, and how to measure it |
+| [PROGRESS.md](PROGRESS.md) | Done, next, unverified. Changes with every commit |
+| [architecture.md](architecture.md) | Crates, threads, state, windows, storage, credentials |
+| [design.md](design.md) | How the main screens look and behave, on Zen |
+| [aiostreams.md](aiostreams.md) | The AIOStreams integration: endpoints, fields, features |
+| [trakt.md](trakt.md) | The direct Trakt module |
+| [addons.md](addons.md) | Stremio addon compatibility |
+| [browse.md](browse.md) | Board, Discover, Details, Search, Library, Calendar, Settings |
+| [player.md](player.md) | mpv, the two windows, controls, tracks, next episode |
+| [phases.md](phases.md) | Build order, with acceptance checks |
+| [decisions.md](decisions.md) | What was decided and why |
+
+**Marks.** *Confirmed* means seen in source at the commit named, or in a test that ran. *Inferred* means read from docs or reasoned, and still to be tested. *PC* means only the Windows PC can settle it.
+
+Sources read on 2026-12-24: stremio-core `e0b1862f` (0.72.0), stremio-core-web's env in that repo, stremio-web `6396c4ca9` (6.3.2), stremio-shell-ng `c03b69b` (5.0.31), stremio-video `46c0812` (0.5.0), AIOStreams `a5dd3b73` (2.39.2), Zen `v0.57.0`, GPUI fork `a5c5dc39`.

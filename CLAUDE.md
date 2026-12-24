@@ -1,0 +1,16 @@
+# Working on Stremio Zen
+
+Read [specs/PROGRESS.md](specs/PROGRESS.md) first: it says what is done, what is next and what nobody has verified yet. Then read the spec for the part you're changing (listed in [specs/README.md](specs/README.md)).
+
+Rules:
+
+- **The bar.** It must look and work better than the current official Stremio app. Every phase is judged against [specs/00-bar.md](specs/00-bar.md).
+- **Keep PROGRESS.md current** in the same commit as the change it describes. Mark a thing done only when it was seen working, and say where (Linux, Windows cross-check, or the PC).
+- **Bump the version** in the root `Cargo.toml` for every feature or bug fix.
+- **Zen is a general-use library.** App-specific parts live here, never in Zen. If Zen lacks something general, list it under "Zen gaps" in PROGRESS.md and tell Rinzai; don't change Zen from here.
+- **Pin GPUI to the rev Zen pins.** Another rev is another library. Move the two together.
+- **Stremio's official repos only** as references (github.com/Stremio). Use upstream stremio-core, no fork. stremio-native is not a reference.
+- **This repo is public.** No credentials, tokens, private server addresses or personal details, in code, tests, specs or commit messages. The app asks for them at run time.
+- **Don't copy GPL code** (stremio-web, stremio-shell, stremio-shell-ng, stremio-service). Read them for behaviour, write our own. MIT code (stremio-core, stremio-core-web, stremio-video) may be adapted with its notice.
+- **No CI.** Builds are made by hand on the PC.
+- Mark claims in the specs *confirmed* (seen in source or in a test, with where) or *inferred*.

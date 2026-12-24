@@ -1,0 +1,19 @@
+# Decisions
+
+Newest last. Change one by adding a new entry that names the old.
+
+| # | Date | Decision | Why |
+| --- | --- | --- | --- |
+| 1 | 2026-12-22 | Full Rust, GPUI and Zen | Rinzai: "I want a full rust rewrite." |
+| 2 | 2026-12-22 | Official Stremio repos only; upstream stremio-core, no fork | Rinzai doesn't trust the third-party rebuild. Core is MIT Rust and is what the official apps run |
+| 3 | 2026-12-22 | mpv through libmpv2 for video | Nothing in pure Rust decodes H.264 and HEVC in production, renders ASS subtitles, or handles HDR. ffmpeg would mean rebuilding mpv; Media Foundation is weak on MKV and has no ASS |
+| 4 | 2026-12-22 | mpv in its own window under a transparent GPUI window | GPUI on Windows can't show an outside texture or view. Drawing mpv into a texture is the path Stremio left for being 2 to 5 times less efficient |
+| 5 | 2026-12-22 | Links only, no torrent engine, no server.js | Every stream comes from AIOStreams, already resolved. Torrent-only results are greyed out |
+| 6 | 2026-12-22 | Personal install on one Windows PC | Rinzai: "i intend this to be my personal installation". No installer, updater, signing, other platforms or translations |
+| 7 | 2026-12-24 | AIOStreams streams come from its Search API, not through core | Core drops AIOStreams' parsed details |
+| 8 | 2026-12-24 | Our own Trakt module; core's Trakt events are ignored | Core has no watchlist, Up Next or recommendations, and its scrobbling sends player analytics to Stremio |
+| 9 | 2026-12-24 | GPL code is not copied | The study said licences don't matter for a personal install. This repo is public, and publishing is distributing, so copied GPL code would put the app under the GPL. Replaces that point of the study |
+| 10 | 2026-12-24 | The bar: look and work better than the official app | Rinzai's basic requirement. See 00-bar.md |
+| 11 | 2026-12-24 | No CI; built by hand on the PC | How Rinzai runs the other desktop projects. *Inferred for this one* |
+| 12 | 2026-12-24 | Core's storage is one JSON file per key, not SQLite | Core reads and writes whole buckets by key; files are simple to look at and need no C library |
+| 13 | 2026-12-24 | No licence file yet | Rinzai's call. Without one, others may look but not reuse |
