@@ -7,12 +7,18 @@ A ticked line was seen on the PC; the rest is for these steps to find out.
 You need Rust through rustup, and Visual Studio's *Desktop development with C++* with a Windows SDK, as for any GPUI app here. The SDK's `fxc.exe` compiles GPUI's shaders. Rustup fetches Rust 1.100 by itself.
 
 ```powershell
-git clone https://github.com/r1nzai/stremio-zen
+git clone -b main https://github.com/r1nzai/stremio-zen
 cd stremio-zen
 cargo run --release
 ```
 
-From 0.2.0 on it updates itself from this checkout: *Updates*, bottom left. To get to 0.2.0, run `git pull` and `cargo run --release` once more.
+From 0.2.0 on it updates itself from this checkout: *Updates*, bottom left. A checkout from before there was a `main` needs this once:
+
+```powershell
+git fetch
+git switch main
+cargo run --release
+```
 
 The first build takes a while. If Cargo can't fetch Zen or GPUI, let it use your own git: `$env:CARGO_NET_GIT_FETCH_WITH_CLI = "true"`.
 
@@ -39,6 +45,7 @@ Each line is something only the PC can tell. Write what you see beside it, or ju
 - [ ] Speed, bottom left, shows how long each addon takes.
 
 **Updating from source** ([updates.md](updates.md), 0.2.0)
+- [ ] `git status` in the folder says `main` (0.5.1).
 - [ ] *Updates* shows the version and says it's up to date.
 - [ ] With something new on GitHub: a dot on *Updates*, a toast, and what's new on the page.
 - [ ] *Update from source* opens a build window. The app can be used meanwhile, and restarts itself into the new version. Your account and posters are still there.

@@ -1,5 +1,5 @@
-//! Updating from source: the app looks at whether its repository has commits it wasn't built
-//! from, and on a press builds them on this machine (`tools/update-from-source.ps1`).
+//! Updating from source: the app looks at whether its repository's main has commits it
+//! wasn't built from, and on a press builds them on this machine (`tools/update-from-source.ps1`).
 //!
 //! Nothing is downloaded to run and nothing builds by itself: looking asks GitHub one public
 //! question, and the rest waits for the button.
@@ -202,7 +202,7 @@ fn news(told: Comparison) -> News {
     News::Some(told.ahead_by, names)
 }
 
-/// Compares `commit` with the newest one on GitHub's default branch.
+/// Compares `commit` with the newest one on GitHub's main.
 async fn compare(commit: String) -> Result<News, String> {
     let http = reqwest::Client::builder()
         .user_agent(concat!("stremio-zen/", env!("CARGO_PKG_VERSION")))
@@ -210,7 +210,7 @@ async fn compare(commit: String) -> Result<News, String> {
         .build()
         .map_err(|_| "This PC's network couldn't be used.")?;
     let answer = http
-        .get(format!("{REPOSITORY}/compare/{commit}...HEAD"))
+        .get(format!("{REPOSITORY}/compare/{commit}...main"))
         .header("accept", "application/vnd.github+json")
         .send()
         .await
@@ -664,8 +664,8 @@ impl Root {
 
 fn on_github(count: usize) -> String {
     match count {
-        1 => "1 new commit on GitHub".into(),
-        _ => format!("{count} new commits on GitHub"),
+        1 => "1 new commit on main".into(),
+        _ => format!("{count} new commits on main"),
     }
 }
 

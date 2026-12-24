@@ -1,6 +1,6 @@
 # Progress
 
-**Phase 1, the spike.** Version 0.5.0. Last updated 2026-12-24.
+**Phase 1, the spike.** Version 0.5.1. Last updated 2026-12-24.
 
 The spike runs on Rinzai's PC. Seen there in screenshots on 2026-12-24: the window with its own title bar, Board with real addons and posters, Continue Watching, a series with its episodes, and 26 releases from their own AIOStreams. **Not seen yet: playback**, and everything else in [WINDOWS.md](WINDOWS.md).
 
@@ -38,13 +38,14 @@ Seen working on Linux, with the made-up addons of `tools/demo.py`, unless it say
 | "i dont have a way to remove or hide something from my continue watching list": a cross on the card, with Undo ([browse.md](browse.md)) | 0.4.0 |
 | "lets see if we can do a right click menu": posters, Continue Watching, episodes and releases have one | 0.4.0 |
 | "a floating mini player if i hit back to home screen": [player.md](player.md) | 0.5.0 |
+| "Yes, create main": finished versions go there, and Updates follows it ([updates.md](updates.md)) | 0.5.1 |
 | "lets also see if we can do a PIP mode", "no last phase is fine": phase 8, with what's known of it in [player.md](player.md) | phase 8 |
 
 ## Next
 
 1. Rinzai tries playing and what's new since 0.1.0 on the PC, and measures both apps ([WINDOWS.md](WINDOWS.md)).
 2. From that: keep the two windows, or the one-line change in the GPUI fork ([player.md](player.md)); and tighten the targets in [00-bar.md](00-bar.md).
-3. Phase 2.
+3. "Save position first": where a film was left, saved in the Stremio library. Then the rest of phase 2 on, in [phases.md](phases.md)' order.
 
 ## First measurements
 

@@ -1,4 +1,4 @@
-# Updates Stremio Zen from this checkout: fetches the repository's default branch, and when it has
+# Updates Stremio Zen from this checkout: fetches main, and when it has
 # commits the running copy wasn't built from, fast-forwards to them, builds with the `update`
 # profile and puts the new exe in the old one's place. "Update from source" in the app runs this;
 # it also works by hand, from anywhere:
@@ -11,6 +11,9 @@
 # -Check  only looks: exit 0 when there's nothing new, 10 when there is, 1 with the reason on the
 #         last line when it can't update.
 #
+# Main holds finished versions only. A checkout on the branch from before there was a main goes
+# over to it with the first update; that branch stays in it, unchanged.
+#
 # It never touches uncommitted work: a checkout with changes to tracked files, on another branch,
 # or with commits GitHub doesn't have is left as it is. Nothing is replaced until the build has
 # finished, so a failed one leaves the copy you have. Where the app keeps its data isn't touched.
@@ -20,6 +23,8 @@ param(
     [switch] $Check
 )
 $ErrorActionPreference = 'Stop'
+$branch = 'main'
+$former = 'claude/project-thread-i0iqq9'
 $repo = Split-Path $PSScriptRoot -Parent
 $log = Join-Path $repo 'target/update-from-source.log'
 $suffix = [System.IO.Path]::GetExtension($Exe)
@@ -56,13 +61,10 @@ function Take-Lock {
     }
 }
 
-# What GitHub has on top of the copy, or an error when this checkout can't move there.
+# What main has on top of the copy, or an error when this checkout can't move there.
 function Find-News {
-    try { $about = Git-Says ls-remote --symref origin HEAD } catch { throw "Couldn't ask GitHub. $($_.Exception.Message)" }
-    if ($about -notmatch 'ref: refs/heads/(\S+)\s+HEAD') { throw "GitHub didn't say which branch is the default one." }
-    $branch = $Matches[1]
     $on = if (Git-Agrees symbolic-ref -q HEAD) { Git-Says symbolic-ref --short HEAD } else { 'no branch' }
-    if ($on -ne $branch) {
+    if ($on -notin $branch, $former) {
         throw "$repo is on $on, not $branch. Run `"git switch $branch`" in it, then update again."
     }
     if (Git-Says status --porcelain --untracked-files=no) {
@@ -71,7 +73,17 @@ function Find-News {
     try { Git-Says fetch --quiet origin $branch | Out-Null } catch { throw "Couldn't fetch $branch from GitHub. $($_.Exception.Message)" }
     $target = Git-Says rev-parse FETCH_HEAD
     $head = Git-Says rev-parse HEAD
-    if (-not (Git-Agrees merge-base --is-ancestor $head $target)) {
+    # All of it has to be on GitHub: in main, or for the branch from before main, in that one.
+    $safe = Git-Agrees merge-base --is-ancestor $head $target
+    if (-not $safe -and $on -eq $former -and (Git-Agrees fetch --quiet origin $former)) {
+        $safe = Git-Agrees merge-base --is-ancestor $head FETCH_HEAD
+    }
+    if (-not $safe) {
+        throw "$on in $repo has commits that GitHub doesn't. Push them, then update again."
+    }
+    # Going over from the old branch, the main that's here may have commits of its own too.
+    if ($on -ne $branch -and (Git-Agrees rev-parse --verify --quiet "refs/heads/$branch") -and
+        -not (Git-Agrees merge-base --is-ancestor "refs/heads/$branch" $target)) {
         throw "$branch in $repo has commits that GitHub's doesn't. Push them, then update again."
     }
     $from = if ($Built) { $Built } else { $head }
@@ -79,7 +91,23 @@ function Find-News {
         # The copy's commit may not be in this checkout: then there's something new, however much.
         try { [int](Git-Says rev-list --count "$from..$target") } catch { 1 }
     }
-    [pscustomobject]@{ Branch = $branch; Target = $target; Count = $count }
+    [pscustomobject]@{ On = $on; Target = $target; Count = $count }
+}
+
+# Puts the checkout on main at $target. Git keeps what isn't committed, or refuses and says why;
+# the old branch stays as it is.
+function Move-To([string] $target, [string] $on) {
+    if ($on -ne $branch) {
+        if (Git-Agrees rev-parse --verify --quiet "refs/heads/$branch") {
+            Git-Says switch --quiet $branch | Out-Null
+        } else {
+            Git-Says switch --quiet --no-track -c $branch $target | Out-Null
+        }
+        # What a plain `git pull` follows from now on.
+        Git-Says config "branch.$branch.remote" origin | Out-Null
+        Git-Says config "branch.$branch.merge" "refs/heads/$branch" | Out-Null
+    }
+    Git-Says merge --ff-only --quiet $target | Out-Null
 }
 
 # Puts $made where $exe is. The old one stays beside it as .old, and comes back if this fails.
@@ -112,7 +140,7 @@ if ($Check) {
         Write-Output 'Stremio Zen is up to date.'
         exit 0
     }
-    Write-Output "$($news.Count) new commit$(if ($news.Count -ne 1) { 's' }) on $($news.Branch)."
+    Write-Output "$($news.Count) new commit$(if ($news.Count -ne 1) { 's' }) on $branch."
     exit 10
 }
 
@@ -132,8 +160,8 @@ try {
         exit 0
     }
     $short = $news.Target.Substring(0, 8)
-    Write-Host "Moving to $($news.Branch) at $short..."
-    Git-Says merge --ff-only --quiet $news.Target | Out-Null
+    Write-Host "Moving to $branch at $short..."
+    Move-To $news.Target $news.On
 
     Write-Host 'Building Stremio Zen. The first time takes a while, later ones a few minutes. You can keep using it.'
     if (-not $env:RUSTC_WRAPPER -and (Get-Command sccache -ErrorAction SilentlyContinue)) {
