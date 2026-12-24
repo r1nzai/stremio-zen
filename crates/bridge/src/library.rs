@@ -74,8 +74,15 @@ impl AppModel {
                 .find(same)
                 .cloned()
         };
+        let explored = || {
+            let pages = self.discover.catalog.iter();
+            pages
+                .filter_map(|page| page.content.as_ref()?.ready())
+                .find_map(|titles| titles.iter().find(same).cloned())
+        };
         in_rows(&self.board)
             .or_else(|| in_rows(&self.search))
+            .or_else(explored)
             .or_else(opened)
             .or_else(|| described(title))
     }

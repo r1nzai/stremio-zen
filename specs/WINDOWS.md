@@ -2,6 +2,19 @@
 
 A ticked line was seen on the PC; the rest is for these steps to find out.
 
+## The installer
+
+The quickest way in, since 0.12.0 ([installer.md](installer.md)). It was made on Linux and tried under Wine, so each line is new.
+
+- [ ] Run `StremioZen-0.12.0-setup.exe`. Windows warns, as it isn't signed: *More info*, *Run anyway*. It asks for no administrator.
+- [ ] The app opens, signed in, with your Board as it was.
+- [ ] The icon is sharp in the title of Alt+Tab, on the taskbar, in Start and in Installed apps, where the version is 0.12.0.
+- [ ] Play something: the picture shows with the controls over it.
+- [ ] Start it a second time from Start: the first window comes to the front.
+- [ ] Run the setup again while a film plays: it closes the app, and *Resume* goes on from there.
+- [ ] *Updates* finds your checkout. After an update, Installed apps has the new version.
+- [ ] Uninstall, say no to deleting the data, install again: still signed in.
+
 ## Build
 
 You need Rust through rustup, and Visual Studio's *Desktop development with C++* with a Windows SDK, as for any GPUI app here. The SDK's `fxc.exe` compiles GPUI's shaders. Rustup fetches Rust 1.100 by itself.
@@ -12,7 +25,7 @@ cd stremio-zen
 cargo run --release
 ```
 
-From 0.2.0 on it updates itself from this checkout: *Updates*, bottom left. A checkout from before there was a `main` needs this once:
+From 0.2.0 on it updates itself from this checkout: *Updates*, in the account's menu. A checkout from before there was a `main` needs this once:
 
 ```powershell
 git fetch
@@ -22,13 +35,13 @@ cargo run --release
 
 The first build takes a while. If Cargo can't fetch Zen or GPUI, let it use your own git: `$env:CARGO_NET_GIT_FETCH_WITH_CLI = "true"`.
 
-**mpv.** Playing needs `libmpv-2.dll`. The app looks for it in this order: the file that `STREMIO_ZEN_MPV` names, beside `stremio-zen.exe`, then in the official Stremio's folder (`%LOCALAPPDATA%\Programs\Stremio`, `%ProgramFiles%\Stremio`). With Stremio installed there's nothing to do. *Its place there is confirmed in shell-ng's installer, not on a PC.*
+**mpv.** Playing needs `libmpv-2.dll`. The app looks for it in this order: the file that `STREMIO_ZEN_MPV` names, beside `stremio-zen.exe`, where the setup puts it, then in the official Stremio's folder (`%LOCALAPPDATA%\Programs\Stremio`, `%ProgramFiles%\Stremio`). With Stremio installed there's nothing to do. *Its place there is confirmed in shell-ng's installer, not on a PC.*
 
 **Where things are.** `%LOCALAPPDATA%\stremio-zen`: core's state, addon answers, posters, and `log.txt`. The log has no addresses and no passwords in it. Delete the folder to start afresh.
 
 ## Try it
 
-Sign in under Account, bottom left. Your addons and library come with the account, and AIOStreams is set up from the addon itself; there's nothing to type in.
+Sign in under Account, at the top right. Your addons and library come with the account, and AIOStreams is set up from the addon itself; there's nothing to type in.
 
 Each line is something only the PC can tell. Write what you see beside it, or just what's wrong.
 
@@ -38,11 +51,15 @@ Each line is something only the PC can tell. Write what you see beside it, or ju
 - [ ] Rest the pointer on the maximize button: Windows 11's layouts show.
 - [ ] Maximized, no edge is cut off.
 
+**Library** (0.12.0)
+- [ ] Ctrl+2: everything your account keeps, the last watched first, with as many titles as the official app.
+- [ ] Type in *Find in your library*, press Down: the arrows go through the posters, Enter opens one.
+
 **Board and addons (B1)**
 - [x] Your addons' rows show with posters.
 - [ ] Quit and start again: they're there at once.
 - [ ] Trakt's history shows each series once, the latest first (0.1.1).
-- [ ] Speed, bottom left, shows how long each addon takes.
+- [ ] Speed, in the account's menu, shows how long each addon takes.
 
 **Updating from source** ([updates.md](updates.md), 0.2.0)
 - [ ] `git status` in the folder says `main` (0.5.1).

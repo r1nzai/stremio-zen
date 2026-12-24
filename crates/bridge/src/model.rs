@@ -4,13 +4,9 @@
 use stremio_core::{
     Model,
     models::{
-        catalog_with_filters::CatalogWithFilters,
-        catalogs_with_extra::CatalogsWithExtra,
-        continue_watching_preview::ContinueWatchingPreview,
-        ctx::Ctx,
-        installed_addons_with_filters::InstalledAddonsWithFilters,
-        library_with_filters::{LibraryWithFilters, NotRemovedFilter},
-        meta_details::MetaDetails,
+        catalog_with_filters::CatalogWithFilters, catalogs_with_extra::CatalogsWithExtra,
+        continue_watching_preview::ContinueWatchingPreview, ctx::Ctx,
+        installed_addons_with_filters::InstalledAddonsWithFilters, meta_details::MetaDetails,
         player::Player,
     },
     runtime::Effects,
@@ -27,7 +23,6 @@ pub struct AppModel {
     pub board: CatalogsWithExtra,
     pub search: CatalogsWithExtra,
     pub discover: CatalogWithFilters<MetaItemPreview>,
-    pub library: LibraryWithFilters<NotRemovedFilter>,
     pub meta_details: MetaDetails,
     pub player: Player,
     pub installed_addons: InstalledAddonsWithFilters,
@@ -38,19 +33,17 @@ impl AppModel {
         let (continue_watching, one) =
             ContinueWatchingPreview::new(&ctx.library, &ctx.notifications);
         let (discover, two) = CatalogWithFilters::new(&ctx.profile);
-        let (library, three) = LibraryWithFilters::new(&ctx.library, &ctx.notifications);
-        let (installed_addons, four) = InstalledAddonsWithFilters::new(&ctx.profile);
+        let (installed_addons, three) = InstalledAddonsWithFilters::new(&ctx.profile);
         let model = Self {
             ctx,
             continue_watching,
             board: Default::default(),
             search: Default::default(),
             discover,
-            library,
             meta_details: Default::default(),
             player: Default::default(),
             installed_addons,
         };
-        (model, one.join(two).join(three).join(four))
+        (model, one.join(two).join(three))
     }
 }

@@ -16,7 +16,9 @@ Rinzai: "lets keep our pattern of updating from source". The pattern is Kaze's a
 
 **A checkout from before there was a `main`** is on `claude/project-thread-i0iqq9`. Its first update takes it to `main`: git keeps files it doesn't know, and refuses rather than overwrite one. The old branch stays in the checkout as it was. If it has commits that GitHub doesn't, or edits that aren't committed, nothing moves and the reason is shown. If it's ahead of `main`, it stays until `main` has something new.
 
-The checkout is the folder chosen on the page, else the one the app was built in, else `%USERPROFILE%\stremio-zen`; with none of them it asks. It's never forced: uncommitted changes, another branch, or commits GitHub doesn't have stop the update with the reason.
+**An installed copy** ([installer.md](installer.md)) updates the same way: the build comes from the checkout, and its exe takes the place of the installed one. libmpv and the licences stay as the setup left them, and Windows' Installed apps gets the new version at the next start. **Without a checkout** the page says there's none and what to clone, rather than asking for a folder nobody has. Without Git or Rust the script says which one is missing.
+
+The checkout is the folder chosen on the page, else the one the app was built in, else `%USERPROFILE%\stremio-zen`; with none of them it says so. It's never forced: uncommitted changes, another branch, or commits GitHub doesn't have stop the update with the reason.
 
 ## Where it differs from Kaze and Michi
 
@@ -24,8 +26,8 @@ The checkout is the folder chosen on the page, else the one the app was built in
 | --- | --- | --- |
 | The script closes the app | The app closes itself when the build is done | A film mustn't stop because a build finished |
 | `.git\kaze-installed` remembers what was installed | The app passes the commit it was built from | Right also after a `git pull` by hand |
-| Needs an installed copy (Kaze refuses one in its build folder) | Works for `target\release`, where `cargo run --release` puts it | That's how it's run now |
+| Needs an installed copy (Kaze refuses one in its build folder) | Works for `target\release` too, where `cargo run --release` puts it | It was run that way first |
 
 ## Checked
 
-On Linux with PowerShell 7.4, a made-up repository and a stand-in for Cargo: nothing new, new commits, a build that fails, one that works, uncommitted changes, another branch, unpushed commits, a second update at once; from the old branch to `main`, with other files beside, one in the way, edits, own commits, and ahead of it; and in the app from the toast to the restarted new version. *PC:* Windows PowerShell 5.1, the console window, renaming the running exe, the folder picker.
+On Linux with PowerShell 7.4, a made-up repository and a stand-in for Cargo: nothing new, new commits, a build that fails, one that works, uncommitted changes, another branch, unpushed commits, a second update at once; from the old branch to `main`, with other files beside, one in the way, edits, own commits, and ahead of it; and in the app from the toast to the restarted new version. In 0.12.0 also without Git, without Rust, and with Rust in its folder but not on PATH. *PC:* Windows PowerShell 5.1, the console window, renaming the running exe, the folder picker.

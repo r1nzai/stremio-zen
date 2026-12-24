@@ -5,11 +5,15 @@ use gpui::{
     SharedString, Window, WindowControlArea, div, prelude::*, px, rgb, white,
 };
 use zen::{
-    ActiveTheme, Align, Badge, Icon, IconName, Input, Menu, MenuEntry, MenuItem, PressableExt,
+    ActiveTheme, Align, Avatar, Badge, Button, ButtonSize, ButtonVariant, Icon, IconName,
+    InputGroup, InputGroupAddon, InputGroupInput, Kbd, Menu, MenuEntry, MenuItem, PressableExt,
     Spinner, TextSize, Tooltip, ZenTextExt,
 };
 
-use crate::root::{Page, Root};
+use crate::{
+    look::round,
+    root::{Page, Root},
+};
 
 pub const TOP: f32 = 56.0;
 /// From a page's edges to what's in it.
@@ -17,7 +21,10 @@ pub const MARGIN: f32 = 32.0;
 /// Narrower than this, a page's name and the search box take turns.
 const TIGHT: f32 = 972.0;
 /// The pages the title bar leads to, each with its key: Ctrl and its place in the row.
-const PLACES: [(Page, &str, &str); 1] = [(Page::Board, "Board", "home.svg")];
+const PLACES: [(Page, &str, &str); 2] = [
+    (Page::Board, "Board", "home.svg"),
+    (Page::Library, "Library", "bookmark.svg"),
+];
 
 /// The page Ctrl and a digit go to.
 pub fn place(key: &str) -> Option<Page> {
@@ -29,28 +36,22 @@ impl Root {
     /// Where to go, at the left. With their names on the pages they lead to; on one that has a
     /// name of its own to say, the icons alone, in the same place.
     fn places(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let t = cx.theme().tokens;
         let named = !self.page.has_a_way_back();
         let mut row = div().flex_none().flex().items_center().gap(px(4.0));
         for (at, (page, name, icon)) in PLACES.into_iter().enumerate() {
             let here = self.page == page;
-            let button = div()
-                .id(name)
-                .pressable(name, cx)
-                .h(px(36.0))
-                .px(px(if named { 12.0 } else { 8.0 }))
-                .flex()
-                .items_center()
-                .gap(px(8.0))
-                .rounded_full()
-                .font_weight(FontWeight::MEDIUM)
-                .text_color(if here {
-                    t.foreground.color(1.0)
+            let button = Button::new(name)
+                .variant(if here {
+                    ButtonVariant::Secondary
                 } else {
-                    t.muted_foreground.color(1.0)
+                    ButtonVariant::Ghost
                 })
-                .when(here, |b| b.bg(t.primary.color(0.18)))
-                .hover(|s| s.bg(t.tint.color(0.1)).text_color(t.foreground.color(1.0)))
+                .size(if named {
+                    ButtonSize::Default
+                } else {
+                    ButtonSize::Icon
+                })
+                .label(name)
                 .child(Icon::path(icon).size(px(20.0)))
                 .children(named.then_some(name))
                 .on_click(cx.listener(move |this, _, window, cx| this.go(page, window, cx)));
@@ -64,7 +65,6 @@ impl Root {
     fn account_menu(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let t = cx.theme().tokens;
         let new = self.updates.waiting();
-        let first = self.email.as_ref().and_then(|email| email.chars().next());
         let button = div()
             .id("account-button")
             .pressable(
@@ -77,31 +77,21 @@ impl Root {
             )
             .relative()
             .flex_none()
-            .size(px(36.0))
+            .size(px(40.0))
             .flex()
             .items_center()
             .justify_center()
-            .rounded_full()
-            .hover(|s| s.bg(t.tint.color(0.1)))
-            .child(match first {
-                Some(first) => div()
-                    .size(px(28.0))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .rounded_full()
-                    .bg(t.primary.color(0.24))
-                    .text(TextSize::Sm)
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child(first.to_uppercase().to_string())
-                    .into_any_element(),
+            .rounded(round(cx))
+            .hover(|s| s.bg(t.tint.color(0.07)))
+            .child(match &self.email {
+                Some(email) => Avatar::new(email.clone()).size(px(28.0)).into_any_element(),
                 None => Icon::path("person.svg").size(px(20.0)).into_any_element(),
             })
             .children(new.then(|| {
                 div()
                     .absolute()
-                    .top(px(2.0))
-                    .right(px(2.0))
+                    .top(px(4.0))
+                    .right(px(4.0))
                     .size(px(10.0))
                     .rounded_full()
                     .border_2()
@@ -162,7 +152,7 @@ impl Root {
         let t = cx.theme().tokens;
         let name = match self.page {
             // Lit in the row of places, and said by the box.
-            Page::Board | Page::Search | Page::Title => "",
+            Page::Board | Page::Library | Page::Search | Page::Title => "",
             Page::Speed => "Speed",
             Page::Updates => "Updates",
             Page::Account => "Account",
@@ -202,18 +192,26 @@ impl Root {
         let room = window.viewport_size().width;
         let small = room < px(TIGHT) && shown > 0.0 && !self.search.focus.is_focused(window);
         let back = self.page.has_a_way_back().then(|| {
-            icon_button("back", "Back", Icon::new(IconName::ArrowLeft), cx)
+            icon_button("back", "Back", Icon::new(IconName::ArrowLeft))
                 .on_click(cx.listener(|this, _, window, cx| this.back(window, cx)))
         });
-        let search = Input::new("search")
-            .placeholder("Search films and series   Ctrl K")
-            .aria_label("Search")
-            .track_focus(&self.search.focus)
-            .on_change(cx.listener(|this, text: &SharedString, window, cx| {
-                this.typed(text.to_string(), window, cx);
-            }))
-            .rounded_full()
-            .w_full();
+        let search = InputGroup::new("search-box")
+            .child(InputGroupAddon::new().child(Icon::new(IconName::Search).size(px(16.0))))
+            .child(
+                InputGroupInput::new("search")
+                    .placeholder("Search films and series")
+                    .aria_label("Search")
+                    .track_focus(&self.search.focus)
+                    .on_change(cx.listener(|this, text: &SharedString, window, cx| {
+                        this.typed(text.to_string(), window, cx);
+                    })),
+            )
+            // They'd leave too little of a small one.
+            .children((room >= px(TIGHT)).then(|| {
+                InputGroupAddon::new()
+                    .child(Kbd::new("Ctrl"))
+                    .child(Kbd::new("K"))
+            }));
         // Over the page, which scrolls under it. At the top of a title's page there's only its
         // picture there.
         let bare =
@@ -254,7 +252,7 @@ impl Root {
                     ),
             )
             .child(if small {
-                icon_button("find", "Search", Icon::new(IconName::Search), cx)
+                icon_button("find", "Search", Icon::new(IconName::Search))
                     .on_click(cx.listener(|this, _, window, cx| {
                         this.search.focus.focus(window, cx);
                         cx.notify();
@@ -293,24 +291,12 @@ pub fn hint(id: &'static str, says: impl Into<SharedString>, button: impl IntoEl
         .child(says.into())
 }
 
-/// A round button with an icon, for the bars.
-pub fn icon_button(
-    id: &'static str,
-    label: &'static str,
-    icon: Icon,
-    cx: &App,
-) -> gpui::Stateful<gpui::Div> {
-    let t = cx.theme().tokens;
-    div()
-        .id(id)
-        .pressable(label, cx)
-        .flex_none()
-        .size(px(36.0))
-        .flex()
-        .items_center()
-        .justify_center()
-        .rounded_full()
-        .hover(|s| s.bg(t.tint.color(0.1)))
+/// A button with an icon alone, for the bars.
+pub fn icon_button(id: &'static str, label: &'static str, icon: Icon) -> Button {
+    Button::new(id)
+        .variant(ButtonVariant::Ghost)
+        .size(ButtonSize::Icon)
+        .label(label)
         .child(icon.size(px(20.0)))
 }
 

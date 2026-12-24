@@ -7,6 +7,7 @@ use player::{Chapter, Phase};
 use zen::{Button, ButtonVariant, Icon, IconName};
 
 use super::{BAR, Watch, side::PANEL};
+use crate::look::round;
 
 /// The button shows by itself this long, and after that with the bar.
 const OFFERED: f64 = 15.0;
@@ -216,8 +217,8 @@ impl Watch {
                 .absolute()
                 .right(px(24.0 + aside))
                 .bottom(px(BAR + 24.0))
-                .rounded(px(14.0))
-                .bg(black().opacity(0.72))
+                .rounded(round(cx))
+                .bg(black().opacity(0.8))
                 .child(
                     Button::new("skip-part")
                         .variant(ButtonVariant::Outline)

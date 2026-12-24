@@ -22,7 +22,7 @@ Built from Zen v0.57.0 for GPUI, in Zen's own look: dark glass, hairline borders
 
 **Everything is in the title bar.** There was a side bar of 72 px too, with four icons in it. Rinzai, 2026-12-24: "isnt the sidebar really a waste of space here since we already have things to show up top?" It was: 5% of a 1320 px window for one page to go to and three that are opened now and then. Since 0.10.0 the posters have it. In code: `app/src/frame.rs`.
 
-- **Left: the places**, in the order of Ctrl+1, 2, 3. Board now; Discover and Library stand beside it once they exist, and never before.
+- **Left: the places**, in the order of Ctrl+1, 2, 3. Board and Library now; Discover stands between them once it exists, and never before.
 - **Middle: the search box**, on every page, and Ctrl+K. No Search among the places: a second way in was one too many ("search is redundant here").
 - **Right: the account**, its first letter in a circle, or a figure when signed out. Its menu says who is signed in and holds Account and addons, Updates and Speed, and Settings once built. A dot on the circle says there's a new version, and so does a badge on Updates in the menu.
 - **Then the window's buttons**, as wide as Windows', with its snap layouts. What's empty between all these drags the window.
@@ -37,11 +37,26 @@ Checked on Linux at 720, 960 and 1320 px, on every page, signed in and out. *PC:
 - `Toaster` at the bottom for results of actions, never for errors that need a decision.
 - Spacing in Zen's 4 px steps; 32 px page margin; Geist at 14 px, titles larger.
 
+## Zen's look
+
+Rinzai, 2026-12-24: "why are we ignoring zen rules and making this rounded", about the search box. It was a pill of our own over Zen's Input. Since 0.12.0 what Zen has is used as it comes: Button, InputGroup, Kbd, Avatar, Badge, Pills, Select, Segmented, Card, Menu, Tooltip, EmptyState. What's ours takes its corners, colours and borders from Zen's tokens, through `app/src/look.rs`.
+
+Where it still differs, and why:
+
+| What | Differs by | Because |
+| --- | --- | --- |
+| What lies over a film | Zen's glass, on 80% black with a light edge | Glass blurs what's behind it, and mpv's picture is in another window: there's nothing here to blur |
+| Marks on posters | Badge, white on nearly black | They stand on any artwork, white included |
+| The end of a picture | Fades to black or into the page | So that the words on it can be read |
+| The window's buttons | Windows' size, square, a red cross | They're Windows' own, with its snap layouts |
+| Tooltips | Padding set by us | Zen's has none (*Zen gaps*) |
+| Progress bars, dots | Fully round | As Zen's own Slider and SeekBar are |
+
 ## Poster card (ours, in `app`)
 
 The part seen most, so it gets the most care.
 
-- 2:3, 168 px wide by default, setting from 132 to 220. 10 px radius, hairline border.
+- 2:3, 168 px wide by default, setting from 132 to 220. Zen's card radius, hairline border.
 - At rest: artwork, and what the account knows of it ([below](#marks-on-a-poster)).
 - Hover or focus: lifts 2%, border lights, title and year appear on glass at the bottom with a round **Play** and a **⋯** menu (watchlist, library, mark watched, details). Neighbours don't move.
 - No poster: the title set in the card on a muted ground.
@@ -53,11 +68,11 @@ Rinzai, 2026-12-24: "also are we not showing watched and in library markers in t
 
 | Mark | Where | Says |
 | --- | --- | --- |
-| A tick in a circle | Top left | Watched. For a series, nothing is left to watch |
+| A tick | Top left | Watched. For a series, nothing is left to watch |
 | "S2 E5" | Top left | A series begun, and the episode it's at. "Begun" where that isn't known |
 | "2 new" | Top left | A series watched to its end, and so many episodes have come since. Core looks for those only for what's in the library |
 | A bar | Bottom | How far into the film, or into that episode |
-| A ribbon in a circle | Top right | In the library |
+| A ribbon | Top right | In the library |
 
 - **White on nearly black glass with a light edge**, so they stand on a white poster and on a black one. Each has a shape or words of its own: nothing is said by colour alone.
 - Pointing at the poster says the same in words after the year, and so does a screen reader.
@@ -115,6 +130,17 @@ Under 700 px the sound and the languages go in the second line, before the sourc
 ## Search
 
 `Input` in the header; results fill the page while typing. *Best matches* on top as posters, films and series together, repeats merged by id. Then a row per addon. Recent searches before anything is typed. `CommandPalette` on Ctrl+K for jumping to titles, pages and actions.
+
+## Library
+
+Rinzai, 2026-12-24: "and where do i see my library". Built in 0.12.0, on Ctrl+2. In code: `app/src/library.rs`, `app/src/grid.rs`, `bridge/src/kept.rs`.
+
+- All that the account keeps, in a grid that fills the width: 3 posters in a line at 760 px, 6 at 1320. Only the lines in view are drawn.
+- **Over it**: kinds (films, series and whatever else there is), how far it's watched (*Unwatched*, *In progress*, *Watched*), a box that finds by name, and the order: last watched, recently added, name both ways, most watched. The order is remembered.
+- A series with new episodes is in *Watched* and in *In progress*: it was seen to its end, and there's something to go on with.
+- **Keys**: Down goes from the boxes to the first poster, the arrows, Home and End go through them, Enter opens. Search has the same grid and keys.
+- The right-click menu is the one all posters have. Removing one takes it out at once, with Undo.
+- The marks are Board's, without the ribbon: here all of them have it.
 
 ## Player
 

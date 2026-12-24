@@ -5,14 +5,14 @@
 
 use std::time::Duration;
 
-use bridge::{Episode, Marks, Seen, Standing, Title};
+use bridge::{Episode, Marks, Seen, Shape, Standing, Title};
 use gpui::{
-    AnyElement, App, ClipboardItem, Context, ElementId, IntoElement, SharedString, WeakEntity,
-    Window, div, prelude::*, px,
+    AnyElement, App, ClipboardItem, Context, ElementId, FocusHandle, IntoElement, Pixels,
+    SharedString, WeakEntity, Window, div, prelude::*, px,
 };
 use zen::{ActiveTheme, ContextMenu, Icon, IconName, MenuEntry, MenuItem, Toast};
 
-use crate::root::Root;
+use crate::{card::Card, look::round, root::Root};
 
 /// The toast stays 10 seconds, and longer while it's pointed at.
 const WAITS: Duration = Duration::from_secs(30);
@@ -51,7 +51,7 @@ impl Later {
             .retain(|(_, own, waits)| *own != what || !same(waits, title));
     }
 
-    fn has(&self, what: What, title: &Title) -> bool {
+    pub fn has(&self, what: What, title: &Title) -> bool {
         self.waiting
             .iter()
             .any(|(_, own, waits)| *own == what && same(waits, title))
@@ -91,7 +91,7 @@ fn ours(path: &'static str) -> Icon {
 /// opens. A ring says what the menu is for: round a card, or a row as `wide` as its list.
 pub fn with_menu(
     id: impl Into<ElementId>,
-    radius: f32,
+    radius: Pixels,
     wide: bool,
     child: AnyElement,
     items: impl Fn(&mut Window, &mut App) -> Vec<MenuEntry> + 'static,
@@ -103,7 +103,7 @@ pub fn with_menu(
             div()
                 .absolute()
                 .inset_0()
-                .rounded(px(radius))
+                .rounded(radius)
                 .border_2()
                 .border_color(ring)
         }));
@@ -307,6 +307,46 @@ impl Root {
         let key = title.key().to_owned();
         self.marks.borrow_mut().insert(key, marks.clone());
         marks
+    }
+
+    /// A title's card for a grid, in its size, taking its focus.
+    pub fn grid_card<'a>(
+        &self,
+        place: &str,
+        title: &'a Title,
+        size: (f32, f32),
+        focus: FocusHandle,
+    ) -> Card<'a> {
+        let id = format!("{place}-{}-{}", title.kind, title.id);
+        let mut card = Card::poster(id, title, Shape::Poster);
+        card.size = size;
+        card.named = true;
+        card.marks = self.marks(title);
+        card.focus = Some(focus);
+        card
+    }
+
+    /// `card` drawn, opening its title's page and with its menu.
+    pub fn with_title_menu(
+        &self,
+        card: Card,
+        title: &Title,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> AnyElement {
+        let this = self.itself.clone();
+        let id = SharedString::from(format!("menu {}", card.id));
+        let menu = title_menu(&this, title, None);
+        let opens = title.clone();
+        let card = card.draw(
+            &self.art,
+            move |window, cx| {
+                let _ = this.update(cx, |this, cx| this.open(opens.clone(), None, window, cx));
+            },
+            window,
+            cx,
+        );
+        with_menu(id, round(cx), false, card, menu, cx)
     }
 
     /// Shows a change at once and makes it once it can't be undone any more.

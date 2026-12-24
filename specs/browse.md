@@ -8,7 +8,7 @@ What each screen does. How it looks is in [design.md](design.md); what it's judg
 | Discover | `discover` (`CatalogWithFilters`) | Type, catalog and genre; endless poster grid |
 | Details | `meta_details` | Film or series, seasons and episodes, one main button, streams from the AIOStreams API with other addons' after them |
 | Search | `search` (`CatalogsWithExtra` with a search extra) | As you type, merged best matches, then by addon |
-| Library | `library` (`LibraryWithFilters`) | Type and sort, grid |
+| Library | Core's library as it is, not its `LibraryWithFilters` ([design.md](design.md#library)) | By kind, by how far it's watched, by name, five orders. Built in 0.12.0 |
 | Calendar | `calendar` | Episodes by day. Phase 8 |
 | Addons | `installed_addons`, `remote_addons`, `addon_details` | See [addons.md](addons.md) |
 | Settings | `ctx.profile.settings` and ours | Accounts, playback, subtitles, appearance |

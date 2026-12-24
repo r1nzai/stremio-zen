@@ -37,7 +37,8 @@ use crate::{
     art::Art,
     card::{look, picture},
     frame::{TOP, icon_button, window_buttons},
-    mini::{self, Mini, Place},
+    look::{OnPicture, round, round_card},
+    mini::{Mini, Place},
 };
 
 /// The controls go this long after the pointer stops.
@@ -981,7 +982,7 @@ impl Render for Watch {
             .then_some(self.asked.backdrop.as_ref())
             .flatten()
             .map(|link| look(&self.art, link, view, window, cx))
-            .and_then(|look| picture(look, view, 0.0));
+            .and_then(|look| picture(look, view, px(0.0)));
         let waits = self.waiting_since.is_some_and(|since| {
             let long = since.elapsed() > PATIENCE;
             if !long {
@@ -1029,7 +1030,7 @@ impl Render for Watch {
                     .gap(px(12.0))
                     .window_control_area(WindowControlArea::Drag)
                     .child(
-                        icon_button("leave", "Back", Icon::new(IconName::ArrowLeft), cx)
+                        icon_button("leave", "Back", Icon::new(IconName::ArrowLeft))
                             .on_click(cx.listener(|this, _, window, cx| this.leave(window, cx))),
                     )
                     .child(
@@ -1135,8 +1136,8 @@ impl Render for Watch {
                             .flex()
                             .items_center()
                             .gap(px(10.0))
-                            .rounded_full()
-                            .bg(black().opacity(0.72))
+                            .rounded(round(cx))
+                            .on_picture(cx)
                             .tabular_nums()
                             .font_weight(FontWeight::MEDIUM)
                             .child(did.icon.clone().size(px(18.0)))
@@ -1227,7 +1228,7 @@ impl Watch {
             .top(at.top())
             .w(at.size.width)
             .h(at.size.height)
-            .rounded(px(mini::RADIUS))
+            .rounded(round_card(cx))
             .text_color(white())
             // The page behind still scrolls.
             .block_mouse_except_scroll()
@@ -1251,7 +1252,7 @@ impl Watch {
                     .id("mini-controls")
                     .absolute()
                     .inset_0()
-                    .rounded(px(mini::RADIUS))
+                    .rounded(round_card(cx))
                     .bg(linear_gradient(
                         180.0,
                         linear_color_stop(black().opacity(0.72), 0.0),
@@ -1322,7 +1323,6 @@ impl Watch {
                                         Button::new("small-pause")
                                             .variant(ButtonVariant::Secondary)
                                             .size(ButtonSize::IconLg)
-                                            .rounded_full()
                                             .label(if playing { "Pause" } else { "Play" })
                                             .child(
                                                 Icon::new(if playing {
@@ -1372,7 +1372,7 @@ impl Watch {
                 div()
                     .absolute()
                     .inset_0()
-                    .rounded(px(mini::RADIUS))
+                    .rounded(round_card(cx))
                     .border_1()
                     .border_color(t.tint.color(0.16)),
             )

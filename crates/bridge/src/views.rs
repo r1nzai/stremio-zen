@@ -1,5 +1,7 @@
 //! Core's state as the screens draw it: plain, owned, and small.
 
+use std::collections::HashMap;
+
 use stremio_core::{
     models::{
         catalogs_with_extra::CatalogsWithExtra,
@@ -7,6 +9,7 @@ use stremio_core::{
         ctx::Ctx,
     },
     types::{
+        addon::ResourceRequest,
         library::LibraryItem,
         resource::{MetaItem, MetaItemPreview, PosterShape},
     },
@@ -183,7 +186,7 @@ impl AppModel {
             .find_map(|answer| answer.content.as_ref()?.err())
             .map_or_else(
                 || "None of your addons describes this title.".to_owned(),
-                ToString::to_string,
+                wrong,
             )))
     }
 
@@ -252,14 +255,14 @@ fn rows(catalogs: &CatalogsWithExtra, ctx: &Ctx) -> Vec<Row> {
                 .unwrap_or_else(|| path.id.clone());
             let mut short = false;
             Some(Row {
-                key: format!("{}|{}|{}", first.request.base, path.r#type, path.id),
+                key: row_key(&first.request),
                 name: format!("{name} · {}", kind_name(&path.r#type)),
                 addon: addon.map_or_else(String::new, |addon| addon.manifest.name.clone()),
                 state: match &first.content {
                     None => RowState::Waiting,
                     Some(Loadable::Loading) => RowState::Loading,
                     Some(Loadable::Err(ResourceError::EmptyContent)) => RowState::Ready(vec![]),
-                    Some(Loadable::Err(error)) => RowState::Failed(error.to_string()),
+                    Some(Loadable::Err(error)) => RowState::Failed(wrong(error)),
                     Some(Loadable::Ready(_)) => {
                         let all: Vec<_> = pages
                             .iter()
@@ -290,14 +293,49 @@ const PAGES: usize = 5;
 
 /// Each title once, where it came first. A history has an entry for every episode watched, all of
 /// them the same series; the first is the latest.
-fn once(titles: Vec<Title>) -> Vec<Title> {
-    let mut kept: Vec<Title> = Vec::with_capacity(titles.len());
-    for title in titles {
-        if !kept.iter().any(|before| same(before, &title)) {
-            kept.push(title);
+#[derive(Default)]
+pub(crate) struct Once {
+    pub kept: Vec<Title>,
+    /// Two that are the same share one of these, so only those need a closer look.
+    under: HashMap<String, Vec<usize>>,
+}
+
+impl Extend<Title> for Once {
+    fn extend<T: IntoIterator<Item = Title>>(&mut self, titles: T) {
+        for title in titles {
+            let known_by = [Some(&title.id), title.imdb.as_ref(), Some(&title.name)];
+            let known_by: Vec<_> = known_by.into_iter().flatten().cloned().collect();
+            let mut known = known_by.iter().filter_map(|word| self.under.get(word));
+            if known.any(|places| places.iter().any(|&at| same(&self.kept[at], &title))) {
+                continue;
+            }
+            for word in known_by {
+                self.under.entry(word).or_default().push(self.kept.len());
+            }
+            self.kept.push(title);
         }
     }
-    kept
+}
+
+fn once(titles: Vec<Title>) -> Vec<Title> {
+    let mut once = Once::default();
+    once.extend(titles);
+    once.kept
+}
+
+/// What went wrong with an addon's answer, in words.
+pub(crate) fn wrong(error: &ResourceError) -> String {
+    match error {
+        ResourceError::EmptyContent => "It has nothing for this.".into(),
+        ResourceError::UnexpectedResponse(_) => "Its answer couldn't be read.".into(),
+        ResourceError::Env(error) => error.message(),
+    }
+}
+
+/// The same for the same catalog of the same addon.
+pub(crate) fn row_key(request: &ResourceRequest) -> String {
+    let path = &request.path;
+    format!("{}|{}|{}", request.base, path.r#type, path.id)
 }
 
 /// Whether one addon's two entries are one title. Stricter than Search's rule, which has to match
@@ -315,10 +353,13 @@ fn same(a: &Title, b: &Title) -> bool {
             && (a.year.is_some() || a.poster.is_some() && a.poster == b.poster)
 }
 
-fn kind_name(kind: &str) -> String {
+/// What an addon's type is called: `movie` is "Films".
+pub fn kind_name(kind: &str) -> String {
     match kind {
         "movie" => "Films".into(),
         "series" => "Series".into(),
+        "tv" => "TV".into(),
+        "channel" => "Channels".into(),
         other => {
             let mut letters = other.chars();
             letters
@@ -329,7 +370,7 @@ fn kind_name(kind: &str) -> String {
     }
 }
 
-fn title(item: &MetaItemPreview) -> Title {
+pub(crate) fn title(item: &MetaItemPreview) -> Title {
     let link = item.links.iter().find(|link| link.category == "imdb");
     let hinted = item.behavior_hints.default_video_id.as_deref();
     Title {
@@ -402,15 +443,20 @@ fn resume(item: &LibraryItem, new_episodes: usize) -> Resume {
         minutes_left: (state.duration > 0)
             .then(|| (state.duration.saturating_sub(state.time_offset) / 60_000) as u32),
         new_episodes,
-        title: Title {
-            id: item.id.clone(),
-            kind: item.r#type.clone(),
-            name: item.name.clone(),
-            poster: item.poster.clone(),
-            shape: shape(&item.poster_shape),
-            imdb: imdb_id(&item.id),
-            ..Title::default()
-        },
+        title: of_item(item),
+    }
+}
+
+/// What the library has of a title, which is less than a catalog.
+pub(crate) fn of_item(item: &LibraryItem) -> Title {
+    Title {
+        id: item.id.clone(),
+        kind: item.r#type.clone(),
+        name: item.name.clone(),
+        poster: item.poster.clone(),
+        shape: shape(&item.poster_shape),
+        imdb: imdb_id(&item.id),
+        ..Title::default()
     }
 }
 

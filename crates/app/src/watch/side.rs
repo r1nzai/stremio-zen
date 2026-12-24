@@ -4,14 +4,14 @@
 use bridge::{Tastes, Timing};
 use gpui::{
     AnyElement, Context, FontWeight, IntoElement, PathPromptOptions, ScrollHandle, SharedString,
-    Window, black, div, prelude::*, px, white,
+    Window, div, prelude::*, px, white,
 };
 use player::Look;
 use subtitles::language;
 use zen::{
-    ActiveTheme, Button, ButtonSize, ButtonVariant, Icon, IconName, PressableExt, ScrollArea,
-    Segmented, SegmentedItem, Select, SelectItem, Slider, Spinner, TextSize, Toggle, ZenTextExt,
-    format_duration,
+    ActiveTheme, Badge, BadgeVariant, Button, ButtonSize, ButtonVariant, Icon, IconName,
+    PressableExt, ScrollArea, Segmented, SegmentedItem, Select, SelectItem, Slider, Spinner,
+    TextSize, Toggle, ZenTextExt, format_duration,
 };
 
 use super::{
@@ -20,6 +20,7 @@ use super::{
     tracks::{Fitting, Key, Variant, in_words},
 };
 use crate::frame::TOP;
+use crate::look::{OnPicture, round, round_card};
 
 /// With the space beside it.
 pub const PANEL: f32 = 420.0;
@@ -105,10 +106,8 @@ impl Watch {
                 .right(px(12.0))
                 .bottom(px(BAR + 12.0))
                 .w(px(PANEL - 12.0))
-                .bg(black().opacity(0.86))
-                .rounded(px(16.0))
-                .border_1()
-                .border_color(white().opacity(0.12))
+                .rounded(round_card(cx))
+                .on_picture(cx)
                 .flex()
                 .flex_col()
                 .child(
@@ -317,7 +316,7 @@ impl Watch {
         }
         if self.tracks.waiting {
             rows.push(
-                note("Asking your addons for more")
+                note("Asking your addons for more", cx)
                     .flex()
                     .items_center()
                     .gap(px(8.0))
@@ -329,13 +328,14 @@ impl Watch {
                 note(
                     "This file has none, and your addons found none for it. Open one of your own, \
                      or drop it on the picture.",
+                    cx,
                 )
                 .into_any_element(),
             );
         }
         if let Some(trouble) = &self.tracks.trouble {
             rows.push(
-                note(trouble.clone())
+                note(trouble.clone(), cx)
                     .text_color(warm(cx))
                     .into_any_element(),
             );
@@ -351,6 +351,7 @@ impl Watch {
         chosen: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let t = cx.theme().tokens;
         let name = language::name(lang);
         let to = lang.to_owned();
         div()
@@ -361,8 +362,8 @@ impl Watch {
             .flex()
             .items_center()
             .gap(px(8.0))
-            .rounded(px(10.0))
-            .hover(|s| s.bg(white().opacity(0.08)))
+            .rounded(round(cx))
+            .hover(|s| s.bg(t.tint.color(0.07)))
             .child(
                 Icon::new(if open {
                     IconName::ChevronDownMicro
@@ -383,7 +384,7 @@ impl Watch {
                 div()
                     .text(TextSize::Xs)
                     .tabular_nums()
-                    .text_color(white().opacity(0.6))
+                    .text_color(t.muted_foreground.color(1.0))
                     .child(count.to_string()),
             )
             .on_click(cx.listener(move |this, _, _, cx| {
@@ -397,6 +398,7 @@ impl Watch {
 
     /// When they show. Stays in view below the list.
     fn timing_part(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let t = cx.theme().tokens;
         self.tracks.shown.as_ref()?;
         let timing = self.tracks.timing;
         let moved = timing != Timing::default();
@@ -426,7 +428,7 @@ impl Watch {
                 .pt(px(10.0))
                 .pb(px(12.0))
                 .border_t_1()
-                .border_color(white().opacity(0.12))
+                .border_color(t.tint.color(0.07))
                 .flex()
                 .flex_col()
                 .gap(px(10.0))
@@ -507,7 +509,7 @@ impl Watch {
                         .gap(px(8.0))
                         .text(TextSize::Sm)
                         .tabular_nums()
-                        .text_color(white().opacity(0.8))
+                        .text_color(t.muted_foreground.color(1.0))
                         .child(Spinner::new().size(px(14.0)).color(white()))
                         .child(status)
                 }))
@@ -517,7 +519,7 @@ impl Watch {
                         .items_start()
                         .gap(px(8.0))
                         .text(TextSize::Sm)
-                        .text_color(white().opacity(0.8))
+                        .text_color(t.muted_foreground.color(1.0))
                         .child(div().flex_1().min_w_0().child(said.text.clone()))
                         .children(said.undo.map(|_| {
                             Button::new("undo-timing")
@@ -559,6 +561,7 @@ impl Watch {
 
     /// The lines around that time: press the one that's heard.
     fn lines_panel(&self, around: f64, cx: &mut Context<Self>) -> AnyElement {
+        let t = cx.theme().tokens;
         let cues = self.tracks.cues().unwrap_or_default();
         let timing = self.tracks.timing;
         let now = self.state.time;
@@ -581,16 +584,16 @@ impl Watch {
                     .flex()
                     .items_center()
                     .gap(px(10.0))
-                    .rounded(px(10.0))
-                    .when(showing, |row| row.bg(white().opacity(0.1)))
-                    .hover(|s| s.bg(white().opacity(0.08)))
+                    .rounded(round(cx))
+                    .when(showing, |row| row.bg(t.tint.color(0.1)))
+                    .hover(|s| s.bg(t.tint.color(0.07)))
                     .child(
                         div()
                             .flex_none()
                             .w(px(52.0))
                             .text(TextSize::Xs)
                             .tabular_nums()
-                            .text_color(white().opacity(0.6))
+                            .text_color(t.muted_foreground.color(1.0))
                             .child(format_duration(at(cue.start).max(0.0))),
                     )
                     .child(
@@ -707,7 +710,7 @@ impl Watch {
                 }),
             )
         };
-        let part = section("Look")
+        let part = section("Look", cx)
             .child(slide(
                 "size",
                 "Size",
@@ -821,7 +824,7 @@ impl Watch {
                 .w(px(190.0));
             self.list(list, cx)
         };
-        let part = section("Default languages");
+        let part = section("Default languages", cx);
         let part = if subtitles {
             part.child(self.switch(
                 "show-subtitles",
@@ -835,7 +838,7 @@ impl Watch {
         };
         part.child(field("First choice", choose(0, cx)))
             .child(field("Second choice", choose(1, cx)))
-            .child(note("A choice made above is kept for the whole series.").px_0())
+            .child(note("A choice made above is kept for the whole series.", cx).px_0())
             .into_any_element()
     }
 
@@ -887,16 +890,16 @@ fn warm(cx: &gpui::App) -> gpui::Hsla {
     cx.theme().tokens.destructive.color(1.0)
 }
 
-pub(super) fn note(text: impl Into<SharedString>) -> gpui::Div {
+pub(super) fn note(text: impl Into<SharedString>, cx: &gpui::App) -> gpui::Div {
     div()
         .px(px(8.0))
         .py(px(6.0))
         .text(TextSize::Sm)
-        .text_color(white().opacity(0.66))
+        .text_color(cx.theme().tokens.muted_foreground.color(1.0))
         .child(text.into())
 }
 
-pub(super) fn section(name: &'static str) -> gpui::Div {
+pub(super) fn section(name: &'static str, cx: &gpui::App) -> gpui::Div {
     div()
         .mt(px(14.0))
         .px(px(8.0))
@@ -907,7 +910,7 @@ pub(super) fn section(name: &'static str) -> gpui::Div {
             div()
                 .text(TextSize::Sm)
                 .font_weight(FontWeight::SEMIBOLD)
-                .text_color(white().opacity(0.66))
+                .text_color(cx.theme().tokens.muted_foreground.color(1.0))
                 .child(name),
         )
 }
@@ -943,9 +946,9 @@ pub(super) fn pick_row(
         .flex()
         .items_center()
         .gap(px(8.0))
-        .rounded(px(10.0))
-        .when(chosen, |row| row.bg(t.primary.color(0.24)))
-        .hover(|s| s.bg(white().opacity(0.08)))
+        .rounded(round(cx))
+        .when(chosen, |row| row.bg(t.primary.color(0.15)))
+        .hover(|s| s.bg(t.tint.color(0.07)))
         .child(
             div()
                 .flex_none()
@@ -966,7 +969,7 @@ pub(super) fn pick_row(
                     div()
                         .truncate()
                         .text(TextSize::Xs)
-                        .text_color(white().opacity(0.64))
+                        .text_color(t.muted_foreground.color(1.0))
                         .child(details)
                 })),
         )
@@ -1014,13 +1017,8 @@ fn variant_row(
         )
     } else {
         variant.fits.map(|_| {
-            div()
-                .flex_none()
-                .px(px(6.0))
-                .py(px(1.0))
-                .rounded(px(6.0))
-                .text(TextSize::Xs)
-                .bg(white().opacity(0.14))
+            Badge::new()
+                .variant(BadgeVariant::Secondary)
                 .child("Fits this file")
                 .into_any_element()
         })

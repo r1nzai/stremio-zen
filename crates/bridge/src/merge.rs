@@ -147,7 +147,7 @@ fn closeness(name: &str, query: &str) -> u8 {
 }
 
 /// A name without what addons write differently: case, accents, punctuation, "The" in front.
-fn plain(name: &str) -> String {
+pub(crate) fn plain(name: &str) -> String {
     let letters: String = name
         .replace('&', " and ")
         .nfd()

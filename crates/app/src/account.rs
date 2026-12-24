@@ -140,7 +140,6 @@ impl Root {
                 .into_any_element(),
         };
         let aiostreams = Card::new()
-            .p(px(20.0))
             .flex()
             .items_center()
             .justify_between()

@@ -192,9 +192,7 @@ impl Watch {
             .label(format!("{says}: {name}"))
             .child(icon.size(px(22.0)))
             .when(wide, |button| {
-                button
-                    .px(px(10.0))
-                    .child(div().max_w(px(140.0)).truncate().child(name))
+                button.child(div().max_w(px(140.0)).truncate().child(name))
             })
             .on_click(cx.listener(move |this, _, _, cx| this.toggle_side(opens(), cx)));
         hint(id, says, button)

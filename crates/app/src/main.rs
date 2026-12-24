@@ -7,7 +7,11 @@ mod account;
 mod art;
 mod board;
 mod card;
+mod desktop;
 mod frame;
+mod grid;
+mod library;
+mod look;
 mod measure;
 mod menus;
 mod mini;
@@ -91,16 +95,20 @@ fn main() {
     // Asked now: an update renames the file this runs from.
     let exe = std::env::current_exe().ok();
     let folder = data_folder();
-    if let Err(error) = fs::create_dir_all(&folder) {
-        eprintln!("{} can't be made: {error}", folder.display());
+    let made = fs::create_dir_all(&folder);
+    if !desktop::is_alone(&folder) {
+        return;
     }
     log_to(&folder);
+    if let Err(error) = made {
+        desktop::tell(&format!("{} can't be made: {error}", folder.display()));
+        std::process::exit(1);
+    }
     update::started_from(exe);
     let (bridge, changes) = match bridge::Bridge::start(&folder) {
         Ok(started) => started,
         Err(error) => {
-            tracing::error!("core didn't start: {}", error.0);
-            eprintln!("Stremio Zen can't start: {}", error.0);
+            desktop::tell(&format!("Stremio Zen can't start: {}", error.0));
             std::process::exit(1);
         }
     };
@@ -121,7 +129,7 @@ fn main() {
                 ))),
                 window_min_size: Some(size(px(720.0), px(480.0))),
                 titlebar: Some(TitlebarOptions {
-                    title: Some("Stremio Zen".into()),
+                    title: Some(desktop::NAME.into()),
                     // The app draws its own.
                     appears_transparent: true,
                     traffic_light_position: None,
@@ -131,11 +139,12 @@ fn main() {
                 ..Default::default()
             };
             let opened = cx.open_window(options, move |window, cx| {
+                desktop::wear_icon(window);
                 cx.new(|cx| root::Root::new(bridge, changes, folder, started, window, cx))
             });
             cx.spawn(async move |cx| {
                 if let Err(error) = opened.await {
-                    tracing::error!("no window: {error:#}");
+                    desktop::tell(&format!("Stremio Zen's window didn't open: {error:#}"));
                     cx.update(|cx| cx.quit());
                 }
             })

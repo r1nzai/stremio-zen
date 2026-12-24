@@ -31,7 +31,15 @@ $suffix = [System.IO.Path]::GetExtension($Exe)
 $made = Join-Path $repo "target/update/stremio-zen$suffix"
 
 if (-not (Get-Command git -ErrorAction SilentlyContinue)) {
-    Write-Output 'Git is not installed or not on PATH.'
+    Write-Output 'Git is not installed or not on PATH. It comes from https://git-scm.com.'
+    exit 1
+}
+# Rust's own installer puts cargo there. An app that was open meanwhile has the PATH from before.
+if (-not (Get-Command cargo -ErrorAction SilentlyContinue)) {
+    $env:PATH += [System.IO.Path]::PathSeparator + (Join-Path $HOME '.cargo/bin')
+}
+if (-not (Get-Command cargo -ErrorAction SilentlyContinue)) {
+    Write-Output 'Rust is not installed or not on PATH. It comes from https://rustup.rs, with the C++ build tools it asks for.'
     exit 1
 }
 

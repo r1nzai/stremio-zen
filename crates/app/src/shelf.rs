@@ -100,7 +100,6 @@ impl Shelf {
                     .size(ButtonSize::Icon)
                     .label(if ahead { "Further" } else { "Back" })
                     .focusable(false)
-                    .rounded_full()
                     .child(
                         Icon::new(if ahead {
                             IconName::ChevronRight

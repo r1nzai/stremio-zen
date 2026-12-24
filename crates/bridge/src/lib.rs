@@ -5,6 +5,7 @@
 mod cache;
 mod choices;
 mod env;
+mod kept;
 mod library;
 mod marks;
 mod merge;
@@ -20,6 +21,7 @@ mod watching;
 
 pub use choices::{ForRelease, ForTitle, Ours, Picked, Subtitles, Timing};
 pub use env::DesktopEnv;
+pub use kept::{Kept, Order, plain_name};
 pub use library::Standing;
 pub use marks::{Marks, Seen};
 pub use merge::{Merged, merge};
@@ -30,5 +32,7 @@ pub use settings::{Autoplay, Tastes};
 pub use skip::SkipTimes;
 pub use stremio_core::runtime::msg::Event;
 pub use timing::HostTiming;
-pub use views::{Addon, Details, Episode, Resume, Row, RowState, Shape, Title, keep_ready};
+pub use views::{
+    Addon, Details, Episode, Resume, Row, RowState, Shape, Title, keep_ready, kind_name,
+};
 pub use watching::{Left, Moment, ToWatch, Watching};

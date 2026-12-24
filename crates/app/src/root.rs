@@ -11,7 +11,7 @@ use bridge::{Addon, Bridge, Change, Event, Field, Marks, Title};
 use futures::{StreamExt, channel::mpsc::UnboundedReceiver};
 use gpui::{
     AppContext, Context, Entity, FocusHandle, IntoElement, KeyDownEvent, MouseButton,
-    NavigationDirection, ParentElement, Render, SharedString, Styled, Task, Window,
+    NavigationDirection, ParentElement, Render, SharedString, Styled, Task, WeakEntity, Window,
     WindowBackgroundAppearance, div, prelude::*, px,
 };
 use zen::{ActiveTheme, Backdrop, PageTransition, Toast, Toaster, Tone};
@@ -21,6 +21,7 @@ use crate::{
     art::Art,
     board::Board,
     frame::{MARGIN, place},
+    library::Library,
     menus::Later,
     mini::with_hole,
     search::Search,
@@ -40,6 +41,7 @@ const SETTLE: Duration = Duration::from_millis(500);
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Page {
     Board,
+    Library,
     Search,
     Title,
     Speed,
@@ -63,6 +65,8 @@ impl Page {
 }
 
 pub struct Root {
+    /// For what's made while it's being drawn.
+    pub itself: WeakEntity<Self>,
     pub bridge: Bridge,
     pub art: Entity<Art>,
     pub page: Page,
@@ -70,6 +74,9 @@ pub struct Root {
     pub focus: FocusHandle,
     pub board: Board,
     pub search: Search,
+    pub library: Library,
+    /// Goes up as its search box is to be emptied.
+    pub library_typed: usize,
     pub title: Option<TitlePage>,
     /// Streams found lately, by film or episode.
     pub found: HashMap<String, Found>,
@@ -113,12 +120,15 @@ impl Root {
         let focus = cx.focus_handle();
         focus.focus(window, cx);
         let mut this = Self {
+            itself: cx.weak_entity(),
             art,
             page: Page::Board,
             before: vec![],
             focus,
             board: Board::default(),
             search: Search::new(cx),
+            library: Library::new(bridge.ours().library),
+            library_typed: 0,
             title: None,
             found: HashMap::new(),
             asking: HashMap::new(),
@@ -192,6 +202,9 @@ impl Root {
         }
         if fields.contains(&Field::Board) || fields.contains(&Field::ContinueWatching) {
             self.read_board(cx);
+        }
+        if fields.contains(&Field::Ctx) && self.page == Page::Library {
+            self.read_library();
         }
         if fields.contains(&Field::Search) {
             self.read_search();
@@ -275,6 +288,9 @@ impl Root {
             self.search.focus.focus(window, cx);
         }
         self.page = page;
+        if page == Page::Library {
+            self.read_library();
+        }
         cx.notify();
     }
 
@@ -287,6 +303,9 @@ impl Root {
             self.title = None;
         }
         self.page = page;
+        if page == Page::Library {
+            self.read_library();
+        }
         self.focus.focus(window, cx);
         cx.notify();
     }
@@ -408,6 +427,16 @@ impl Root {
                 self.go(place(digit).unwrap_or(self.page), window, cx);
             }
             "f11" => window.toggle_fullscreen(),
+            "down" if !key.modifiers.modified() => {
+                let grid = match self.page {
+                    Page::Library => &self.library.grid,
+                    Page::Search => &self.search.grid,
+                    _ => return,
+                };
+                if !grid.enter(window, cx) {
+                    return;
+                }
+            }
             _ => return,
         }
         cx.stop_propagation();
@@ -444,6 +473,7 @@ impl Render for Root {
             .and_then(|watch| watch.read(cx).hole(window));
         let page = match self.page {
             Page::Board => self.board_page(window, cx),
+            Page::Library => self.library_page(window, cx),
             Page::Search => self.search_page(window, cx),
             Page::Title => self.title_page(window, cx),
             Page::Speed => self.speed_page(window, cx),

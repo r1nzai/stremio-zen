@@ -1,6 +1,6 @@
 # Progress
 
-**Phase 1, the spike.** Version 0.11.1. Last updated 2026-12-24.
+**Phase 1, the spike.** Version 0.12.0. Last updated 2026-12-24.
 
 The spike runs on Rinzai's PC. Seen there in screenshots on 2026-12-24: the window with its own title bar, Board with real addons and posters, Continue Watching, a series with its episodes, and 26 releases from their own AIOStreams. They have since played something there: the controls, the audio and subtitle menus and the volume work well enough to complain about. **Not told yet: how the picture itself behaves**, and everything else in [WINDOWS.md](WINDOWS.md).
 
@@ -8,9 +8,10 @@ The spike runs on Rinzai's PC. Seen there in screenshots on 2026-12-24: the wind
 
 Seen working on Linux, with the made-up addons of `tools/demo.py`, unless it says otherwise.
 
-- **The window.** Zen draws all of it, title bar included, and every way round it is in there. Pages: Board, Search, a title's own, Speed, Updates, Account.
+- **The window.** Zen draws all of it, title bar included, and every way round it is in there. Pages: Board, Library, Search, a title's own, Speed, Updates, Account.
 - **Core.** Upstream stremio-core runs on our DesktopEnv. Addon answers are kept on disk, shown at once and refreshed behind. Tested against a local addon.
 - **Board.** Continue Watching and a row per catalog, five rows ahead of what's in view. A slow or broken addon holds nothing up.
+- **Library.** Everything the account keeps, by kind, by how far it's watched, by name and in five orders ([design.md](design.md#library)).
 - **Search.** Each title once, whatever id an addon gives it. Late answers add titles and move none.
 - **Title page.** Episodes on the left and the picked one's releases on the right, each scrolling by itself; one at a time in a narrow window. One Play button that takes AIOStreams' first cached result, and the full list in its order, with All, Cached and 4K. Looked at from 800 to 2489 px wide.
 - **Marks on posters**: watched, begun, new episodes, in the library.
@@ -22,10 +23,11 @@ Seen working on Linux, with the made-up addons of `tools/demo.py`, unless it say
 - **Subtitles, sound, playback.** From the file, AIOStreams, addons and one's own files; timing by hand, by ear and by itself; look; sound tracks; speed; what plays. Tried on a made-up film with synthetic speech.
 - **Skip intro, recap and credits**, for premium accounts only. Tried with a made-up Stremio.
 - **The small player.** Back while something plays puts it in a corner. Drag it, size it, browse behind it.
-- **The two windows.** mpv's lies under the app's, all of it or just the small player's part, and stays exactly there. Tested under Wine, without GPUI in it.
+- **The two windows.** mpv's lies under the app's, all of it or just the small player's part, and stays exactly there. Tested under Wine.
 - **Pictures.** Decoded at the size shown; 64 MB in memory at most, 300 MB on disk.
 - **Speed page.** Memory, start, addon times, AIOStreams' time and the time to a picture.
 - `tools/measure.ps1` for both apps. *Never run.*
+- **The installer.** Setup, uninstaller, icon, one running copy, and its own libmpv ([installer.md](installer.md)). Tried under Wine, from the setup to a film playing.
 - **Updating from source.** The Updates page, the hourly look and the script, tried here against a made-up repository.
 
 ## From Rinzai's first look
@@ -53,14 +55,19 @@ Seen working on Linux, with the made-up addons of `tools/demo.py`, unless it say
 | "where is the skip intro feature", "i only want it to work if the account has premium": Stremio's times, then the file's chapters ([player.md](player.md)) | 0.9.0 |
 | "isnt the sidebar really a waste of space here": gone, and all of it is in the title bar ([design.md](design.md)) | 0.10.0 |
 | "are we not showing watched and in library markers in the home screen posters?": both, and what's begun, with the episode it's at ([design.md](design.md)) | 0.11.0 |
+| "why are we ignoring zen rules and making this rounded": every style of ours over Zen's is gone, and what still differs is listed ([design.md](design.md#zens-look)) | 0.12.0 |
+| "and where do i see my library": beside Board, Ctrl+2 ([design.md](design.md#library)) | 0.12.0 |
+| "get me an installer ready so i can try this out properly": [installer.md](installer.md) | 0.12.0 |
+| Found while trying it under Wine: with the official app's libmpv on Windows, a film could end where it stood after a seek, when the server closes its connections ([player.md](player.md)) | 0.12.0 |
 | "lets also see if we can do a PIP mode", "no last phase is fine": phase 8, with what's known of it in [player.md](player.md) | phase 8 |
 
 ## Next
 
 1. Rinzai tries playing and what's new since 0.1.0 on the PC, and measures both apps ([WINDOWS.md](WINDOWS.md)).
 2. From that: keep the two windows, or the one-line change in the GPUI fork ([player.md](player.md)); and tighten the targets in [00-bar.md](00-bar.md).
-3. Pulled forward by Rinzai's feedback, to reach the PC all at once: "dont give me a version until everything is built". So `main` went from 0.5.1 to 0.11.1 at once, with every row above without "phase 8". All of it is built and was tried together on 2026-12-24: on Linux, hundreds of random keys and clicks while playing, and the player opened and closed ten times over without memory growing; and under Wine every test but those that need libmpv, and the one that reads the process's memory, which Wine doesn't tell. The whole app builds for Windows here but GPUI doesn't start under Wine, so its look and feel there are still the PC's to show.
-4. Then the rest of phase 2 on, in [phases.md](phases.md)' order.
+3. Pulled forward by Rinzai's feedback, to reach the PC all at once: "dont give me a version until everything is built". So `main` went from 0.5.1 to 0.11.1 at once, with every row above without "phase 8". All of it is built and was tried together on 2026-12-24: on Linux, hundreds of random keys and clicks while playing, and the player opened and closed ten times over without memory growing; and under Wine every test but those that need libmpv, and the one that reads the process's memory, which Wine doesn't tell. 
+4. **The installer went first**, then on with this, to reach the installed copy through Updates: Discover, Settings, installing and removing addons, streams from other addons. Discover is begun and not in 0.12.0.
+5. Then the rest, in [phases.md](phases.md)' order.
 
 ## First measurements
 
@@ -79,11 +86,12 @@ After playing, Linux's allocator keeps what mpv gave back, so the figure stays u
 ## Not there yet
 
 - Streams come from AIOStreams only. Other stream addons: phase 3.
-- Discover, Library, Settings, installing addons, Trakt: phases 3 and 6.
+- Discover, Settings, installing addons, Trakt: phases 3 and 6.
 
 ## Unverified
 
 - On Windows: what the unticked lines of [WINDOWS.md](WINDOWS.md) ask, and the test above under Wine isn't Windows. Updating, the menus and the small player haven't run there.
+- The Windows build made on Linux has run under Wine only, and there with a GPUI changed for it: Wine lacks parts of Windows that GPUI needs.
 - mpv's picture through the GPU, HDR and hardware decoding.
 - Everything marked *inferred* or *PC* in the specs.
 

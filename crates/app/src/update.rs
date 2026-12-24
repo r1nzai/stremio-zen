@@ -27,6 +27,7 @@ use zen::{
 
 use crate::{
     board::head,
+    desktop::{installed_version, let_go},
     frame::{MARGIN, TOP},
     root::{Page, Root},
 };
@@ -35,6 +36,10 @@ use crate::{
 const COMMIT: &str = env!("STREMIO_ZEN_COMMIT");
 const REPOSITORY: &str = "https://api.github.com/repos/r1nzai/stremio-zen";
 const SCRIPT: &str = "tools/update-from-source.ps1";
+/// An installed copy may be on a PC that never built one.
+const NO_SOURCE: &str = "Updating builds the new version on this PC. That takes Git, Rust and a \
+    copy of Stremio Zen's source. If you have the source, choose its folder below. If not, this \
+    gets it: git clone https://github.com/r1nzai/stremio-zen \"%USERPROFILE%\\stremio-zen\"";
 /// The script's exit code for "there's something new".
 const NEWS: i32 = 10;
 /// The first look waits until the app has settled, and then there's one an hour.
@@ -49,6 +54,7 @@ static AGAIN: AtomicBool = AtomicBool::new(false);
 /// Remembers the file this runs from, and deletes what an update left beside it.
 pub fn started_from(exe: Option<PathBuf>) {
     let Some(exe) = exe else { return };
+    installed_version(&exe);
     if let (Some(folder), Some(name)) = (exe.parent(), exe.file_name()) {
         let (folder, name) = (folder.to_owned(), name.to_string_lossy().into_owned());
         // The one that started this may still be on its way out, and its file in use till then.
@@ -84,6 +90,7 @@ fn remove_old(folder: &Path, name: &str) -> bool {
 pub fn start_again() {
     if AGAIN.load(Ordering::SeqCst)
         && let Some(exe) = EXE.get()
+        && let () = let_go()
         && let Err(error) = std::process::Command::new(exe).spawn()
     {
         tracing::error!("the new version didn't start: {error}");
@@ -393,27 +400,20 @@ impl Root {
         };
         let home = dirs::home_dir();
         let found = source(self.updates.kept.source.as_deref(), &exe, home.as_deref());
+        let Some(folder) = found else {
+            self.updates.work = Work::Failed(NO_SOURCE.into());
+            return cx.notify();
+        };
         self.updates.work = Work::Checking;
         cx.notify();
         let tokio = self.bridge.tokio();
-        let ask = found.is_none().then(|| self.ask_for_source(cx));
         cx.spawn_in(window, async move |this, cx| {
-            let folder = match ask {
-                None => found,
-                Some(ask) => ask.await,
-            };
             let set = |work: Work, cx: &mut gpui::AsyncWindowContext| {
                 let _ = this.update(cx, |this, cx| {
                     this.updates.work = work;
                     cx.notify();
                 });
             };
-            let Some(folder) = folder else {
-                return set(Work::None, cx);
-            };
-            if let Some(why) = why_not(&folder) {
-                return set(Work::Failed(why), cx);
-            }
             let _ = this.update(cx, |this, _| {
                 if this.updates.kept.source.as_ref() != Some(&folder) {
                     this.updates.kept.source = Some(folder.clone());
@@ -544,7 +544,6 @@ impl Root {
                 .on_click(cx.listener(|this, _, window, cx| this.look_for_updates(window, cx)))
         };
         let state = Card::new()
-            .p(px(20.0))
             .flex()
             .flex_col()
             .gap(px(16.0))
@@ -609,7 +608,7 @@ impl Root {
         let exe = EXE.get().cloned().unwrap_or_default();
         let home = dirs::home_dir();
         let folder = source(updates.kept.source.as_deref(), &exe, home.as_deref()).map_or_else(
-            || "Not found. You're asked for it when you update.".into(),
+            || "Not found. Choose where it is, to update from it.".into(),
             |folder| folder.display().to_string(),
         );
         let root = cx.entity();

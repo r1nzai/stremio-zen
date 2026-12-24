@@ -15,6 +15,7 @@ use zen::{
 use crate::{
     card::{self, Card},
     frame::{MARGIN, TOP},
+    look::round,
     menus::{What, title_menu, with_menu},
     root::{Page, Root},
     shelf::{GAP, Shelf},
@@ -195,7 +196,7 @@ impl Root {
                     window,
                     cx,
                 );
-                with_menu(("resume-menu", at), card::RADIUS, false, card, menu, cx)
+                with_menu(("resume-menu", at), round(cx), false, card, menu, cx)
             },
             window,
             cx,
@@ -244,7 +245,7 @@ impl Root {
                                 cx,
                             );
                             let id = SharedString::from(format!("menu {at}-{n}"));
-                            with_menu(id, card::RADIUS, false, card, menu, cx)
+                            with_menu(id, round(cx), false, card, menu, cx)
                         },
                         window,
                         cx,
@@ -257,7 +258,7 @@ impl Root {
                 .text_color(cx.theme().tokens.muted_foreground.color(1.0))
                 .child(format!("{} didn't answer: {why}", row.addon))
                 .into_any_element(),
-            RowState::Waiting | RowState::Loading => waiting(&format!("wait-{at}")),
+            RowState::Waiting | RowState::Loading => waiting(&format!("wait-{at}"), cx),
         };
         div()
             .h(px(ROW))
@@ -287,7 +288,7 @@ fn left(resume: &Resume) -> String {
 }
 
 /// A row of nothing yet, in the shape of what's coming.
-pub fn waiting(id: &str) -> AnyElement {
+pub fn waiting(id: &str, cx: &gpui::App) -> AnyElement {
     div()
         .px(px(MARGIN))
         .flex()
@@ -298,7 +299,7 @@ pub fn waiting(id: &str) -> AnyElement {
                 .flex_none()
                 .w(px(168.0))
                 .h(px(card::HEIGHT))
-                .rounded(px(10.0))
+                .rounded(round(cx))
         }))
         .into_any_element()
 }

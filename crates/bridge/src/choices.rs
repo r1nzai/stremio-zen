@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex};
 use serde::{Deserialize, Serialize};
 use stremio_core::runtime::{Env, EnvFutureExt};
 
-use crate::{Bridge, DesktopEnv};
+use crate::{Bridge, DesktopEnv, Order};
 
 /// Our own file beside core's.
 pub(crate) const CHOICES: &str = "stremio_zen_choices";
@@ -79,6 +79,7 @@ pub struct ForRelease {
 pub struct Ours {
     /// Opening titles and recaps are skipped without asking.
     pub skips: bool,
+    pub library: Order,
 }
 
 /// Whether a series had anything left to watch when its episodes were last seen here.
@@ -93,7 +94,7 @@ pub(crate) struct Finished {
 #[serde(default)]
 pub(crate) struct Choices {
     ours: Ours,
-    finished: Vec<(String, Finished)>,
+    pub(crate) finished: Vec<(String, Finished)>,
     /// The last one changed is last.
     titles: Vec<(String, ForTitle)>,
     releases: Vec<(String, ForRelease)>,
@@ -147,8 +148,8 @@ impl Bridge {
         self.choices.lock().expect("choices").ours
     }
 
-    pub fn set_ours(&self, ours: Ours) {
-        self.change_choices(|all| all.ours = ours);
+    pub fn change_ours(&self, change: impl FnOnce(&mut Ours)) {
+        self.change_choices(|all| change(&mut all.ours));
     }
 
     fn change_choices(&self, change: impl FnOnce(&mut Choices)) {

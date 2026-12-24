@@ -8,6 +8,7 @@ use zen::{
 };
 
 use crate::{
+    look::round,
     menus::{release_menu, with_menu},
     root::Root,
     streams::Streams,
@@ -67,7 +68,7 @@ impl Root {
                     Skeleton::new(("release-wait", n as usize))
                         .w_full()
                         .h(px(RELEASE - 6.0))
-                        .rounded(px(12.0))
+                        .rounded(round(cx))
                 }))
                 .into_any_element(),
             Streams::Failed(why) => Alert::new()
@@ -239,7 +240,7 @@ fn release(
             .items_center()
             .justify_end()
             .gap(px(6.0))
-            .child(div().size(px(7.0)).rounded_full().bg(gpui::rgb(0x4ade80)))
+            .child(div().size(px(7.0)).rounded_full().bg(t.primary.color(1.0)))
             .child("Cached"),
         (_, Some(false)) => div().child("Not cached"),
         (_, None) => div(),
@@ -253,7 +254,7 @@ fn release(
         .flex()
         .items_center()
         .gap(px(12.0))
-        .rounded(px(12.0))
+        .rounded(round(cx))
         .bg(t.tint.color(0.04))
         .border_1()
         .border_color(t.tint.color(0.06))
@@ -315,7 +316,7 @@ fn release(
         );
     div().h(px(RELEASE)).child(with_menu(
         ("release-menu", at),
-        12.0,
+        round(cx),
         true,
         row.into_any_element(),
         release_menu(&cx.weak_entity(), at, link),

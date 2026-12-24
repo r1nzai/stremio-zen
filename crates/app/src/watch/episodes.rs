@@ -4,12 +4,12 @@
 use bridge::{Details, Episode, Title};
 use gpui::{
     AnyElement, Context, FontWeight, IntoElement, Pixels, Point, ScrollHandle, SharedString, Size,
-    Window, black, div, prelude::*, px, size, white,
+    Window, div, prelude::*, px, size, white,
 };
 use player::Phase;
 use zen::{
-    ActiveTheme, Button, ButtonSize, ButtonVariant, Icon, IconName, PressableExt, ScrollArea,
-    Select, SelectItem, Spinner, TextSize, Toggle, ZenTextExt, format_duration,
+    ActiveTheme, Button, ButtonSize, ButtonVariant, Icon, PressableExt, ScrollArea, Select,
+    SelectItem, Spinner, TextSize, Toggle, ZenTextExt, format_duration,
 };
 
 use super::{
@@ -17,8 +17,9 @@ use super::{
     side::{PANEL, Side},
 };
 use crate::{
-    card::{look, picture, progress},
+    card::{look, picture, progress, tick},
     frame::TOP,
+    look::{OnPicture, round, round_card, round_inside},
     streams::{Asks, named},
 };
 
@@ -304,8 +305,8 @@ impl Watch {
                 .flex()
                 .items_center()
                 .gap(px(10.0))
-                .rounded(px(20.0))
-                .bg(black().opacity(0.78))
+                .rounded(round(cx))
+                .on_picture(cx)
                 .font_weight(FontWeight::MEDIUM)
         };
         if let Some(video) = &self.wants {
@@ -351,6 +352,7 @@ impl Watch {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
+        let t = cx.theme().tokens;
         let next = self.up_next()?;
         let ended = self.state.phase == Phase::Ended;
         let when = if ended {
@@ -364,7 +366,7 @@ impl Watch {
             .still
             .as_ref()
             .map(|link| look(&self.art, link, shown, window, cx))
-            .and_then(|look| picture(look, shown, 8.0));
+            .and_then(|look| picture(look, shown, round_inside(cx)));
         let aside = if self.side.is_some() { PANEL } else { 0.0 };
         Some(
             div()
@@ -377,17 +379,15 @@ impl Watch {
                 .p(px(12.0))
                 .flex()
                 .gap(px(14.0))
-                .rounded(px(16.0))
-                .bg(black().opacity(0.82))
-                .border_1()
-                .border_color(white().opacity(0.14))
+                .rounded(round_card(cx))
+                .on_picture(cx)
                 .child(
                     div()
                         .flex_none()
                         .w(shown.width)
                         .h(shown.height)
-                        .rounded(px(8.0))
-                        .bg(white().opacity(0.08))
+                        .rounded(round_inside(cx))
+                        .bg(t.tint.color(0.07))
                         .children(still),
                 )
                 .child(
@@ -400,7 +400,7 @@ impl Watch {
                             div()
                                 .text(TextSize::Xs)
                                 .tabular_nums()
-                                .text_color(white().opacity(0.7))
+                                .text_color(t.muted_foreground.color(1.0))
                                 .child(when),
                         )
                         .child(
@@ -485,7 +485,7 @@ impl Watch {
                     .still
                     .as_ref()
                     .map(|link| look(&self.art, link, STILL, window, cx))
-                    .and_then(|look| picture(look, STILL, 8.0));
+                    .and_then(|look| picture(look, STILL, round_inside(cx)));
                 let done = left
                     .as_ref()
                     .filter(|left| left.video == at.id && left.at > 0.0)
@@ -508,34 +508,22 @@ impl Watch {
                     .flex()
                     .items_center()
                     .gap(px(12.0))
-                    .rounded(px(12.0))
-                    .when(playing, |row| row.bg(t.primary.color(0.24)))
+                    .rounded(round(cx))
+                    .when(playing, |row| row.bg(t.primary.color(0.15)))
                     .when(!out, |row| row.opacity(0.5))
-                    .hover(|s| s.bg(white().opacity(0.08)))
+                    .hover(|s| s.bg(t.tint.color(0.07)))
                     .child(
                         div()
                             .relative()
                             .flex_none()
                             .w(STILL.width)
                             .h(STILL.height)
-                            .rounded(px(8.0))
-                            .bg(white().opacity(0.08))
+                            .rounded(round_inside(cx))
+                            .bg(t.tint.color(0.07))
                             .children(still)
                             .children(done.map(|done| progress(done, 8.0, cx)))
                             .when(at.watched, |still| {
-                                still.child(
-                                    div()
-                                        .absolute()
-                                        .top(px(4.0))
-                                        .right(px(4.0))
-                                        .size(px(18.0))
-                                        .flex()
-                                        .items_center()
-                                        .justify_center()
-                                        .rounded_full()
-                                        .bg(black().opacity(0.72))
-                                        .child(Icon::new(IconName::CheckMicro).size(px(12.0))),
-                                )
+                                still.child(tick().top(px(4.0)).right(px(4.0)))
                             }),
                     )
                     .child(
@@ -552,7 +540,7 @@ impl Watch {
                                 div()
                                     .pt(px(2.0))
                                     .text(TextSize::Xs)
-                                    .text_color(white().opacity(0.64))
+                                    .text_color(t.muted_foreground.color(1.0))
                                     .child(note)
                             })),
                     )

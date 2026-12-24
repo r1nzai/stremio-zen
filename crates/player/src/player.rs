@@ -158,6 +158,14 @@ const DEFAULTS: &[(&str, &str)] = &[
     ("demuxer-max-bytes", "225MiB"),
     ("demuxer-max-back-bytes", "125MiB"),
     ("network-timeout", "20"),
+    // Since 2026 FFmpeg asks for what a seek needs over the connection it has, though it told the
+    // server to close that. Without these, on Windows, the film then ends where it was.
+    // `%7%` says how long the list with a comma in it is.
+    (
+        "stream-lavf-o",
+        "reconnect=1,reconnect_on_network_error=1,reconnect_on_http_error=%7%429,503,\
+         reconnect_delay_max=10",
+    ),
     // Which subtitles show is ours to say, once it's known what there is.
     ("sid", "no"),
     ("sub-auto", "no"),

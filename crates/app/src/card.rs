@@ -2,20 +2,20 @@
 
 use bridge::{Marks, Seen, Shape, Title};
 use gpui::{
-    AnyElement, App, Entity, FontWeight, IntoElement, SharedString, Size, Window, black, div, img,
-    linear_color_stop, linear_gradient, prelude::*, px, size, white,
+    AnyElement, App, Entity, FocusHandle, FontWeight, IntoElement, Pixels, SharedString, Size,
+    Window, black, div, img, linear_color_stop, linear_gradient, prelude::*, px, size, white,
 };
 use std::time::Duration;
 use url::Url;
-use zen::{ActiveTheme, Icon, IconName, PressableExt, TextSize, ZenTextExt, ease};
+use zen::{ActiveTheme, Badge, Icon, IconName, PressableExt, TextSize, ZenTextExt, ease};
 
 use crate::{
     art::{Art, Look},
     board::episode,
+    look::{round, round_inside},
 };
 
 pub const HEIGHT: f32 = 252.0;
-pub const RADIUS: f32 = 10.0;
 
 pub fn width(shape: Shape) -> f32 {
     match shape {
@@ -40,6 +40,8 @@ pub struct Card<'a> {
     pub note: Option<String>,
     /// Takes it away from here: a button on it, for the pointer over it and for Tab.
     pub remove: Option<OnRemove>,
+    /// To be given the keyboard with. Without one it has its own.
+    pub focus: Option<FocusHandle>,
 }
 
 type OnRemove = Box<dyn Fn(&mut Window, &mut App)>;
@@ -56,6 +58,7 @@ impl<'a> Card<'a> {
             named: false,
             note: None,
             remove: None,
+            focus: None,
         }
     }
 
@@ -101,8 +104,8 @@ impl<'a> Card<'a> {
                 .flex()
                 .items_center()
                 .justify_center()
-                .rounded_full()
-                .bg(black().opacity(0.7))
+                .rounded(round_inside(cx))
+                .bg(black().opacity(0.76))
                 .text_color(white())
                 .opacity(0.0)
                 .group_hover(group.clone(), |s| s.opacity(1.0))
@@ -119,16 +122,17 @@ impl<'a> Card<'a> {
         div()
             .id(self.id)
             .pressable(spoken, cx)
+            .when_some(self.focus, |card, focus| card.track_focus(&focus))
             .group(group.clone())
             .relative()
             .w(px(w))
             .h(px(h))
-            .rounded(px(RADIUS))
+            .rounded(round(cx))
             .bg(t.muted.color(0.5))
             .transition(Duration::from_millis(160), ease::out())
             .hover(|s| s.layer_scale(1.03))
             .active(|s| s.layer_scale(0.99))
-            .children(picture(look, area, RADIUS))
+            .children(picture(look, area, round(cx)))
             // Without a picture its name stands in for one.
             .when(bare, |card| {
                 card.child(
@@ -162,7 +166,7 @@ impl<'a> Card<'a> {
                         } else {
                             12.0
                         }))
-                        .rounded_b(px(RADIUS))
+                        .rounded_b(round(cx))
                         .bg(linear_gradient(
                             180.0,
                             linear_color_stop(black().opacity(0.0), 0.0),
@@ -196,7 +200,7 @@ impl<'a> Card<'a> {
                 div()
                     .absolute()
                     .inset_0()
-                    .rounded(px(RADIUS))
+                    .rounded(round(cx))
                     .border_1()
                     .border_color(t.tint.color(0.08))
                     .group_hover(group, |s| s.border_color(t.tint.color(0.32))),
@@ -235,40 +239,28 @@ fn in_words(marks: &Marks) -> Vec<String> {
     seen.into_iter().chain(kept).collect()
 }
 
+/// Zen's badge, for something said on a picture: white on nearly black, whatever is under it.
+fn mark() -> Badge {
+    Badge::new()
+        .absolute()
+        .bg(black().opacity(0.76))
+        .border_color(white().opacity(0.2))
+        .text_color(white())
+}
+
+/// Watched.
+pub fn tick() -> Badge {
+    mark().child(Icon::new(IconName::CheckMicro).size(px(16.0)))
+}
+
 /// The marks on a poster at rest. White on nearly black glass with a light edge, so they stand on
 /// any picture, and each has a shape or words of its own: a tick for watched, an episode's number
 /// and a bar for begun, a ribbon for the library.
 fn marks(marks: &Marks, cx: &App) -> Vec<AnyElement> {
-    let glass = || {
-        div()
-            .absolute()
-            .top(px(8.0))
-            .h(px(24.0))
-            .min_w(px(24.0))
-            .flex()
-            .items_center()
-            .justify_center()
-            .rounded_full()
-            .bg(black().opacity(0.76))
-            .border_1()
-            .border_color(white().opacity(0.2))
-            .text_color(white())
-    };
-    let words = |text: String| {
-        glass()
-            .left(px(8.0))
-            .px(px(8.0))
-            .text(TextSize::Xs)
-            .font_weight(FontWeight::SEMIBOLD)
-            .child(text)
-    };
+    let words = |text: String| mark().top(px(8.0)).left(px(8.0)).child(text);
     let seen = match &marks.seen {
         Seen::Not => None,
-        Seen::All => Some(
-            glass()
-                .left(px(8.0))
-                .child(Icon::new(IconName::CheckMicro).size(px(16.0))),
-        ),
+        Seen::All => Some(tick().top(px(8.0)).left(px(8.0))),
         Seen::New(n) => Some(words(format!("{n} new"))),
         Seen::Begun { episode, .. } => match numbered(episode.as_ref()) {
             Some(number) => Some(words(number)),
@@ -296,15 +288,14 @@ fn marks(marks: &Marks, cx: &App) -> Vec<AnyElement> {
             )
     });
     let kept = marks.in_library.then(|| {
-        glass()
+        mark()
+            .top(px(8.0))
             .right(px(8.0))
-            .child(Icon::path("bookmark.svg").size(px(13.0)))
+            .child(Icon::path("bookmark.svg").size(px(16.0)))
     });
-    seen.into_iter()
-        .chain(bar)
-        .chain(kept)
-        .map(IntoElement::into_any_element)
-        .collect()
+    let bar = bar.map(IntoElement::into_any_element);
+    let said = seen.into_iter().chain(kept);
+    said.map(IntoElement::into_any_element).chain(bar).collect()
 }
 
 /// How far it's watched, along the bottom of its picture.
@@ -337,7 +328,7 @@ pub fn look(
 }
 
 /// The picture over its whole box, fading in when it has just come.
-pub fn picture(look: Look, area: Size<gpui::Pixels>, radius: f32) -> Option<AnyElement> {
+pub fn picture(look: Look, area: Size<gpui::Pixels>, radius: Pixels) -> Option<AnyElement> {
     let Look::Ready(image, faded) = look else {
         return None;
     };
@@ -348,7 +339,7 @@ pub fn picture(look: Look, area: Size<gpui::Pixels>, radius: f32) -> Option<AnyE
             .left_0()
             .w(area.width)
             .h(area.height)
-            .rounded(px(radius))
+            .rounded(radius)
             .object_fit(gpui::ObjectFit::Cover)
             .opacity(faded)
             .into_any_element(),

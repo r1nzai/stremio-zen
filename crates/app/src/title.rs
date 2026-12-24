@@ -13,8 +13,9 @@ use zen::{
 
 use crate::{
     board::{episode, still},
-    card::{look, picture, progress},
+    card::{look, picture, progress, tick},
     frame::{MARGIN, TOP},
+    look::{round, round_card, round_inside},
     menus::{What, episode_menu, with_menu},
     root::Root,
     streams::{Asks, Streams, named},
@@ -339,7 +340,7 @@ impl Root {
         let backdrop = page
             .backdrop()
             .map(|link| look(&self.art, &link, area, window, cx))
-            .and_then(|look| picture(look, area, 0.0));
+            .and_then(|look| picture(look, area, px(0.0)));
         let gone = (-page.scroll.offset().y / view.height * 2.5).clamp(0.0, 1.0);
         let gone = if page.only_releases() { 1.0 } else { gone };
         let base = |amount| t.background.color(amount);
@@ -430,7 +431,7 @@ impl Root {
                                     .px(px(16.0))
                                     .flex()
                                     .flex_col()
-                                    .rounded(px(20.0))
+                                    .rounded(round_card(cx))
                                     .overflow_hidden()
                                     .glass(&theme)
                                     .glass_blur()
@@ -587,7 +588,7 @@ impl Root {
                             Skeleton::new(("episode-wait", n as usize))
                                 .w_full()
                                 .h(height - px(8.0))
-                                .rounded(px(12.0))
+                                .rounded(round(cx))
                         }))
                         .into_any_element(),
                 ));
@@ -636,7 +637,7 @@ impl Root {
                     .still
                     .as_ref()
                     .map(|link| look(&self.art, link, still_size, window, cx))
-                    .and_then(|look| picture(look, still_size, 8.0));
+                    .and_then(|look| picture(look, still_size, round_inside(cx)));
                 let when = at
                     .released
                     .map(|released| released.format("%b %-d, %Y").to_string());
@@ -650,34 +651,21 @@ impl Root {
                     .flex()
                     .items_center()
                     .gap(px(16.0))
-                    .rounded(px(12.0))
-                    .when(chosen, |row| row.bg(t.primary.color(0.14)))
+                    .rounded(round(cx))
+                    .when(chosen, |row| row.bg(t.primary.color(0.15)))
                     .when(!out, |row| row.opacity(0.5))
-                    .hover(|s| s.bg(t.tint.color(0.06)))
+                    .hover(|s| s.bg(t.tint.color(0.07)))
                     .child(
                         div()
                             .relative()
                             .flex_none()
                             .w(still_size.width)
                             .h(still_size.height)
-                            .rounded(px(8.0))
+                            .rounded(round_inside(cx))
                             .bg(t.muted.color(0.5))
                             .children(still)
                             .children(left.map(|left| progress(left.progress, 8.0, cx)))
-                            .children(at.watched.then(|| {
-                                div()
-                                    .absolute()
-                                    .top(px(6.0))
-                                    .right(px(6.0))
-                                    .size(px(20.0))
-                                    .flex()
-                                    .items_center()
-                                    .justify_center()
-                                    .rounded_full()
-                                    .bg(gpui::black().opacity(0.7))
-                                    .text_color(gpui::white())
-                                    .child(Icon::new(IconName::CheckMicro).size(px(14.0)))
-                            })),
+                            .children(at.watched.then(|| tick().top(px(4.0)).right(px(4.0)))),
                     )
                     .child(
                         div()
@@ -717,7 +705,7 @@ impl Root {
                     );
                 with_menu(
                     SharedString::from(format!("episode-menu {}", at.id)),
-                    12.0,
+                    round(cx),
                     true,
                     row.into_any_element(),
                     episode_menu(&this, at, left.is_some()),

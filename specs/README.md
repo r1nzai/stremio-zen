@@ -14,6 +14,7 @@ Written so that someone with none of the earlier conversations can pick the work
 | [browse.md](browse.md) | Board, Discover, Details, Search, Library, Calendar, Settings |
 | [player.md](player.md) | mpv, its window under the app's, controls, tracks, next episode |
 | [updates.md](updates.md) | Updating from source |
+| [installer.md](installer.md) | The setup, the icon, the libmpv it ships, and making one |
 | [phases.md](phases.md) | Build order, with acceptance checks |
 | [WINDOWS.md](WINDOWS.md) | Building, trying and measuring on the PC |
 | [decisions.md](decisions.md) | What was decided and why |

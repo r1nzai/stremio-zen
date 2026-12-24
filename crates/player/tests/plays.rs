@@ -4,7 +4,7 @@ use std::{
     collections::HashMap,
     io::{BufRead, BufReader, Write},
     net::TcpListener,
-    sync::mpsc,
+    sync::{Arc, mpsc},
     time::{Duration, Instant},
 };
 
@@ -15,10 +15,16 @@ fn player() -> Option<(Player, mpsc::Receiver<()>)> {
         .inspect_err(|error| eprintln!("skipped: {error}"))
         .ok()?;
     let (send, changes) = mpsc::channel();
-    let silent = [("vo", "null"), ("ao", "null")];
+    let options = [
+        ("vo", "null"),
+        ("ao", "null"),
+        // So little that a seek has to ask the server.
+        ("demuxer-max-bytes", "1MiB"),
+        ("demuxer-max-back-bytes", "64KiB"),
+    ];
     let options = Options {
         window: None,
-        extra: silent.map(|(a, b)| (a.into(), b.into())).into(),
+        extra: options.map(|(a, b)| (a.into(), b.into())).into(),
     };
     let player = Player::new(&library, options, move || {
         let _ = send.send(());
@@ -138,4 +144,72 @@ fn sends_the_headers_and_explains_a_dead_link() {
     // It isn't stuck.
     player.load(&test_card(60));
     until(&player, &changes, "showed", |s| s.phase == Phase::Showing);
+}
+
+/// A minute of silence, as a sound file: every byte of it is a place to seek to.
+fn silence() -> Vec<u8> {
+    let (rate, seconds) = (48_000u32, 60);
+    let size = rate * 4 * seconds;
+    let mut file = b"RIFF".to_vec();
+    file.extend((36 + size).to_le_bytes());
+    file.extend(b"WAVEfmt \x10\0\0\0\x01\0\x02\0");
+    file.extend(rate.to_le_bytes());
+    file.extend((rate * 4).to_le_bytes());
+    file.extend(b"\x04\0\x10\0data");
+    file.extend(size.to_le_bytes());
+    file.resize(44 + size as usize, 0);
+    file
+}
+
+/// Gives a file from the byte asked for on, and hangs up as it was asked to, without saying so.
+fn serve(listener: TcpListener, file: Arc<[u8]>) {
+    for socket in listener.incoming() {
+        let (mut socket, file) = (socket.unwrap(), file.clone());
+        std::thread::spawn(move || {
+            let asked = BufReader::new(socket.try_clone().unwrap())
+                .lines()
+                .map_while(Result::ok)
+                .take_while(|line| !line.is_empty())
+                .find_map(|line| {
+                    line.strip_prefix("Range: bytes=")?
+                        .split('-')
+                        .next()?
+                        .parse()
+                        .ok()
+                });
+            let (from, whole): (usize, usize) = (asked.unwrap_or(0), file.len());
+            let head = format!(
+                "HTTP/1.1 206 Partial Content\r\ncontent-length: {}\r\naccept-ranges: bytes\r\n\
+             content-range: bytes {from}-{}/{whole}\r\n\r\n",
+                whole - from,
+                whole - 1,
+            );
+            // It may have heard enough before the end.
+            let _ = socket
+                .write_all(head.as_bytes())
+                .and_then(|()| socket.write_all(&file[from..]));
+        });
+    }
+}
+
+#[test]
+fn goes_back_after_all_of_the_file_came() {
+    let Some((player, changes)) = player() else {
+        return;
+    };
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}/film.wav", listener.local_addr().unwrap());
+    std::thread::spawn(move || serve(listener, silence().into()));
+    player.load(&Media {
+        url,
+        start: 57.0,
+        ..Media::default()
+    });
+    until(&player, &changes, "played near the end", |s| s.time > 57.2);
+    for to in [2.0, 58.0, 30.0] {
+        player.seek_to(to);
+        until(&player, &changes, "went on from there", |s| {
+            s.phase == Phase::Showing && (to + 0.1..to + 1.5).contains(&s.time)
+        });
+    }
 }

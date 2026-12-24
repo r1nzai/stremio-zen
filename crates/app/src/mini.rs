@@ -14,8 +14,8 @@ use gpui::{
 use zen::ease;
 
 use crate::frame::TOP;
+use crate::look::round_card;
 
-pub const RADIUS: f32 = 12.0;
 /// From the window's edges, and from the bars.
 const MARGIN: f32 = 20.0;
 const NARROWEST: f32 = 240.0;
@@ -258,6 +258,7 @@ impl Element for WithHole {
         cx: &mut App,
     ) {
         let hole = self.hole;
+        let round = round_card(cx);
         window.paint_masked_effects(
             LayerEffects::default(),
             |window| self.child.paint(window, cx),
@@ -267,7 +268,7 @@ impl Element for WithHole {
                 let thick = (whole.size.width + whole.size.height) * 2.0;
                 window.paint_quad(quad(
                     hole.dilate(thick),
-                    thick + px(RADIUS),
+                    thick + round,
                     transparent_black(),
                     thick,
                     black(),

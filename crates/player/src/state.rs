@@ -96,7 +96,7 @@ impl Failure {
             Self::Link => "The link didn't open. It may have expired.".into(),
             Self::Format => "There's nothing in this file that can be played.".into(),
             Self::Output => "The picture or the sound couldn't be started.".into(),
-            Self::Other(text) => format!("mpv says: {text}"),
+            Self::Other(text) => format!("The player stopped: {text}."),
         }
     }
 }

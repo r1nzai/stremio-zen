@@ -2,21 +2,15 @@
 
 use std::time::Duration;
 
-use bridge::{Field, Merged, Row, RowState, Shape, merge};
-use gpui::{
-    AnyElement, Context, FocusHandle, IntoElement, ScrollHandle, Task, Window, div, prelude::*, px,
-};
-use zen::{
-    ActiveTheme, EmptyState, Icon, IconName, ScrollArea, TextSize, ZenTextExt, virtual_rows,
-};
+use bridge::{Field, Merged, Row, RowState, Title, merge};
+use gpui::{AnyElement, Context, FocusHandle, IntoElement, Task, Window, div, prelude::*, px};
+use zen::{ActiveTheme, EmptyState, Icon, IconName, TextSize, ZenTextExt};
 
 use crate::{
     board::waiting,
-    card::{self, Card},
-    frame::{MARGIN, TOP},
-    menus::{title_menu, with_menu},
+    frame::TOP,
+    grid::Grid,
     root::{Page, Root},
-    shelf::GAP,
 };
 
 /// Typing pauses this long before anyone is asked.
@@ -33,7 +27,7 @@ pub struct Search {
     shown_for: String,
     rows: Vec<Row>,
     results: Vec<Merged>,
-    scroll: ScrollHandle,
+    pub grid: Grid,
     typing: Option<Task<()>>,
 }
 
@@ -46,7 +40,7 @@ impl Search {
             shown_for: String::new(),
             rows: vec![],
             results: vec![],
-            scroll: ScrollHandle::new(),
+            grid: Grid::default(),
             typing: None,
         }
     }
@@ -124,7 +118,7 @@ impl Root {
                 std::mem::take(&mut search.results)
             } else {
                 search.shown_for = search.asked.clone();
-                search.scroll = ScrollHandle::new();
+                search.grid.begin_again();
                 vec![]
             };
             search.results = in_place(&shown, found);
@@ -162,110 +156,66 @@ impl Root {
             }
             return div()
                 .pt(px(TOP + 24.0 + 44.0))
-                .child(waiting("search-wait"))
+                .child(waiting("search-wait", cx))
                 .into_any_element();
         }
-        // As many as fit at a poster's width, then a little wider to fill the line.
-        let room = f32::from(window.viewport_size().width) - 2.0 * MARGIN;
-        let columns = (((room + GAP) / (card::width(Shape::Poster) + GAP)) as usize).max(1);
-        let w = ((room + GAP) / columns as f32 - GAP).floor();
-        let h = (w * 1.5).floor();
-        let lines = search.results.len().div_ceil(columns);
-        let line = h + 20.0;
-        let shown = virtual_rows(&search.scroll, lines, px(line), window);
-        let art = self.art.clone();
-        let this = cx.weak_entity();
-        let drawn: Vec<_> = shown
-            .range
-            .clone()
-            .map(|at| {
-                let from = at * columns;
-                let to = (from + columns).min(search.results.len());
-                let cards: Vec<_> = search.results[from..to]
-                    .iter()
-                    .map(|found| {
-                        let (this, title) = (this.clone(), found.title.clone());
-                        let mut card = Card::poster(
-                            format!("found-{}-{}", found.title.kind, found.title.id),
-                            &found.title,
-                            Shape::Poster,
-                        );
-                        card.size = (w, h);
-                        card.named = true;
-                        card.marks = self.marks(&found.title);
-                        let kind = if title.kind == "movie" {
-                            "Film"
-                        } else {
-                            "Series"
-                        };
-                        card.note = Some(match title.year {
-                            Some(year) => format!("{kind} · {year}"),
-                            None => kind.into(),
-                        });
-                        let menu = title_menu(&this, &title, None);
-                        let id =
-                            gpui::SharedString::from(format!("menu {}-{}", title.kind, title.id));
-                        let card = card.draw(
-                            &art,
-                            move |window, cx| {
-                                let _ = this.update(cx, |this, cx| {
-                                    this.open(title.clone(), None, window, cx);
-                                });
-                            },
-                            window,
-                            cx,
-                        );
-                        with_menu(id, card::RADIUS, false, card, menu, cx)
-                    })
-                    .collect();
-                div().h(px(line)).flex().gap(px(GAP)).children(cards)
-            })
-            .collect();
         let count = match (search.results.len(), search.waiting()) {
             (1, 0) => "1 title".to_owned(),
             (n, 0) => format!("{n} titles"),
             (n, 1) => format!("{n} so far, 1 catalog still answering"),
             (n, more) => format!("{n} so far, {more} catalogs still answering"),
         };
-        ScrollArea::new("search-page")
-            .track_scroll(&search.scroll)
-            .size_full()
+        let head = div()
+            .flex()
+            .items_baseline()
+            .gap(px(10.0))
             .child(
                 div()
-                    .px(px(MARGIN))
-                    .pt(px(TOP + 24.0))
-                    .pb(self.foot(window, cx))
-                    .child(
-                        div()
-                            .h(px(44.0))
-                            .flex()
-                            .items_baseline()
-                            .gap(px(10.0))
-                            .child(
-                                div()
-                                    .text(TextSize::Lg)
-                                    .font_weight(gpui::FontWeight::SEMIBOLD)
-                                    .child("Best matches"),
-                            )
-                            .child(
-                                div()
-                                    .text(TextSize::Xs)
-                                    .text_color(cx.theme().tokens.muted_foreground.color(1.0))
-                                    .child(count),
-                            ),
-                    )
-                    .child(div().h(shown.before))
-                    .children(drawn)
-                    .child(div().h(shown.after)),
+                    .text(TextSize::Lg)
+                    .font_weight(gpui::FontWeight::SEMIBOLD)
+                    .child("Best matches"),
             )
-            .into_any_element()
+            .child(
+                div()
+                    .text(TextSize::Xs)
+                    .text_color(cx.theme().tokens.muted_foreground.color(1.0))
+                    .child(count),
+            );
+        let foot = self.foot(window, cx);
+        let (page, _) = search.grid.draw(
+            "search-page",
+            search.results.len(),
+            (head, 44.0),
+            foot,
+            |at, size, focus, window, cx| {
+                let title = &search.results[at].title;
+                let mut card = self.grid_card("found", title, size, focus);
+                card.note = Some(kind_and_year(title));
+                self.with_title_menu(card, title, window, cx)
+            },
+            window,
+            cx,
+        );
+        page
+    }
+}
+
+/// "Series · 2008".
+fn kind_and_year(title: &Title) -> String {
+    let kind = if title.kind == "movie" {
+        "Film"
+    } else {
+        "Series"
+    };
+    match title.year {
+        Some(year) => format!("{kind} · {year}"),
+        None => kind.into(),
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bridge::Title;
 
     fn found(ids: &[&str]) -> Merged {
         Merged {

@@ -28,6 +28,8 @@ Options that matter on Windows (our choices; shell-ng uses the same family):
 
 Request headers go in `http-header-fields`. mpv splits that on commas, so each is appended by itself. Links are taken out of mpv's own messages before they're logged.
 
+**Servers that close the connection.** Until 0.12.0 a film could end where it stood right after a start or a seek, on Windows with the libmpv the official app installs. FFmpeg keeps the connection it had for the next request though it asked the server to close it, Windows answers "reset" (-10054), and mpv takes that for the end of the film. `stream-lavf-o` with `reconnect=1,reconnect_on_network_error=1` makes it connect again at once. *Confirmed* under Wine with that file: a start at 1:40 in a film failed on a server that closes and works with the options, on a server that keeps the connection too. The shell sets options of this family itself. Not seen with Linux's older FFmpeg.
+
 ## Two windows as one
 
 There's one window to whoever uses it, and it's the app's: its title bar, its place in the taskbar and Alt+Tab, its snapping, its fullscreen. While something plays it's see-through, and a second window with mpv's picture lies exactly under it. In code: `player::window::VideoWindow`.

@@ -40,12 +40,24 @@ impl AppModel {
         let Some(item) = self.kept(title) else {
             return Marks::default();
         };
-        let new = self.ctx.notifications.items.get(&item.id);
-        let new = new.map_or(0, |new| if stopped { 0 } else { new.len() });
+        let new = if stopped {
+            0
+        } else {
+            self.new_episodes(&item.id)
+        };
         Marks {
             in_library: !item.removed && !item.temp,
             seen: seen(item, new, stopped, &finished(&item.id)),
         }
+    }
+
+    /// How many have come since a series in the library was last watched.
+    pub(crate) fn new_episodes(&self, id: &str) -> usize {
+        self.ctx
+            .notifications
+            .items
+            .get(id)
+            .map_or(0, |new| new.len())
     }
 
     /// The series whose episodes are known just now, and whether all that's out was watched.
@@ -100,7 +112,7 @@ fn all_seen(meta: &MetaItem, watched: &WatchedBitField) -> Option<bool> {
     Some(watched.get_video(&first.id) && out.all(|video| watched.get_video(&video.id)))
 }
 
-fn seen(item: &LibraryItem, new: usize, stopped: bool, finished: &Finished) -> Seen {
+pub(crate) fn seen(item: &LibraryItem, new: usize, stopped: bool, finished: &Finished) -> Seen {
     let state = &item.state;
     let begun = state.time_offset > 0 && !stopped;
     let done = if begun && state.duration > 0 {

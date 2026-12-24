@@ -1,10 +1,10 @@
 //! The panel's other two tabs: the sound, and how it plays.
 
-use gpui::{AnyElement, ClipboardItem, Context, IntoElement, div, prelude::*, px, white};
+use gpui::{AnyElement, ClipboardItem, Context, IntoElement, div, prelude::*, px};
 use player::Scale;
 use zen::{
-    Button, ButtonSize, ButtonVariant, Icon, IconName, Segmented, SegmentedItem, TextSize, Toggle,
-    ZenTextExt, format_duration,
+    ActiveTheme, Button, ButtonSize, ButtonVariant, Icon, IconName, Segmented, SegmentedItem,
+    TextSize, Toggle, ZenTextExt, format_duration,
 };
 
 use super::{
@@ -37,7 +37,7 @@ impl Watch {
             1 => Some("It's the only one in this release. Another release may have more."),
             _ => None,
         };
-        rows.extend(said.map(|said| note(said).into_any_element()));
+        rows.extend(said.map(|said| note(said, cx).into_any_element()));
         let delay = self.tracks.audio_delay;
         let step = |id: &'static str, text: &'static str, by: f64, cx: &mut Context<Self>| {
             Button::new(id)
@@ -50,7 +50,7 @@ impl Watch {
                 }))
         };
         rows.push(
-            section("Timing")
+            section("Timing", cx)
                 .child(
                     div()
                         .h(px(24.0))
@@ -86,8 +86,9 @@ impl Watch {
     }
 
     pub(super) fn playback_panel(&self, cx: &mut Context<Self>) -> AnyElement {
+        let t = cx.theme().tokens;
         let this = cx.weak_entity();
-        let speed = section("Speed").child(
+        let speed = section("Speed", cx).child(
             Segmented::new(
                 "speed",
                 SPEEDS[1..]
@@ -111,7 +112,7 @@ impl Watch {
             ("stretch", "Stretch", Scale::Stretch),
         ];
         let now = scales.iter().find(|(.., scale)| *scale == self.scale);
-        let picture = section("Picture").child(
+        let picture = section("Picture", cx).child(
             Segmented::new(
                 "scale",
                 scales
@@ -135,7 +136,7 @@ impl Watch {
             .collect::<Vec<_>>()
             .join("\n");
         let link = self.asked.media.url.clone();
-        let info = section("Details")
+        let info = section("Details", cx)
             .children(facts.into_iter().map(|(name, value)| {
                 div()
                     .flex()
@@ -145,7 +146,7 @@ impl Watch {
                         div()
                             .flex_none()
                             .w(px(84.0))
-                            .text_color(white().opacity(0.6))
+                            .text_color(t.muted_foreground.color(1.0))
                             .child(name),
                     )
                     .child(div().flex_1().min_w_0().tabular_nums().child(value))
@@ -191,13 +192,19 @@ impl Watch {
                 .on_change(move |on, _, cx| {
                     let _ = this.update(cx, |this, cx| {
                         this.ours.skips = on;
-                        this.bridge.set_ours(this.ours);
+                        this.bridge.change_ours(|ours| ours.skips = on);
                         cx.notify();
                     });
                 });
-            let part = section("Intros and credits")
+            let part = section("Intros and credits", cx)
                 .child(field(name, switch))
-                .child(note("Recaps too. The next episode starts 10 s into the credits.").px_0());
+                .child(
+                    note(
+                        "Recaps too. The next episode starts 10 s into the credits.",
+                        cx,
+                    )
+                    .px_0(),
+                );
             parts.push(part.into_any_element());
         }
         parts.push(info.into_any_element());

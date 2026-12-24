@@ -1,0 +1,237 @@
+//! Posters in lines that fill the width, however many there are: only those in view are drawn.
+//! Search, Library and Discover are one each.
+
+use std::{
+    cell::{Cell, RefCell},
+    collections::HashMap,
+    ops::Range,
+    rc::Rc,
+};
+
+use bridge::Shape;
+use gpui::{
+    AnyElement, App, Div, FocusHandle, IntoElement, KeyDownEvent, Pixels, ScrollHandle,
+    SharedString, Window, div, point, prelude::*, px,
+};
+use zen::{ScrollArea, virtual_rows};
+
+use crate::{
+    card,
+    frame::{MARGIN, TOP},
+    shelf::GAP,
+};
+
+/// Under a line of posters.
+const UNDER: f32 = 20.0;
+/// From the title bar to what's first on the page.
+const ABOVE: f32 = 24.0;
+
+/// Where a grid is, kept from one frame to the next.
+#[derive(Clone, Default)]
+pub struct Grid {
+    scroll: ScrollHandle,
+    /// Of the posters that had one, by their place.
+    focus: Rc<RefCell<HashMap<usize, FocusHandle>>>,
+    laid: Rc<Cell<Laid>>,
+}
+
+/// How it was laid out last.
+#[derive(Clone, Copy, Default)]
+struct Laid {
+    count: usize,
+    columns: usize,
+    /// A line's height, and what's above the first.
+    line: f32,
+    head: f32,
+}
+
+/// How many posters fit in `room`, and how wide and high each is: a little wider than a poster
+/// anywhere else, to fill the line.
+fn lay(room: f32) -> (usize, f32, f32) {
+    let least = card::width(Shape::Poster);
+    let columns = (((room + GAP) / (least + GAP)) as usize).max(1);
+    let w = ((room + GAP) / columns as f32 - GAP).floor();
+    (columns, w, (w * 1.5).floor())
+}
+
+/// Where a key goes from `at`. None where there's nowhere to go.
+fn onward(key: &str, at: usize, columns: usize, count: usize) -> Option<usize> {
+    let last = count.checked_sub(1)?;
+    let to = match key {
+        "left" => at.checked_sub(1)?,
+        "right" => at + 1,
+        "up" => at.checked_sub(columns)?,
+        // The last line may not reach as far.
+        "down" if at / columns < last / columns => (at + columns).min(last),
+        "home" => 0,
+        "end" => last,
+        _ => return None,
+    };
+    (to <= last && to != at).then_some(to)
+}
+
+impl Grid {
+    /// `count` posters under `head`, which is `head_height` tall; `poster` makes the one at a place,
+    /// of a size, with the focus it's to take. Also says which were drawn.
+    #[allow(clippy::too_many_arguments)]
+    pub fn draw(
+        &self,
+        id: &'static str,
+        count: usize,
+        (head, head_height): (Div, f32),
+        foot: Pixels,
+        mut poster: impl FnMut(usize, (f32, f32), FocusHandle, &mut Window, &mut App) -> AnyElement,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> (AnyElement, Range<usize>) {
+        let room = f32::from(window.viewport_size().width) - 2.0 * MARGIN;
+        let (columns, w, h) = lay(room);
+        let line = h + UNDER;
+        self.laid.set(Laid {
+            count,
+            columns,
+            line,
+            head: TOP + ABOVE + head_height,
+        });
+        let shown = virtual_rows(&self.scroll, count.div_ceil(columns), px(line), window);
+        let drawn = shown.range.start * columns..(shown.range.end * columns).min(count);
+        // Those far away are made again when they're needed.
+        let kept =
+            |at: &usize, focus: &mut FocusHandle| drawn.contains(at) || focus.is_focused(window);
+        self.focus.borrow_mut().retain(kept);
+        let lines: Vec<_> = shown
+            .range
+            .clone()
+            .map(|at| {
+                let from = at * columns;
+                let to = (from + columns).min(count);
+                div()
+                    .h(px(line))
+                    .flex()
+                    .items_start()
+                    .gap(px(GAP))
+                    .children(
+                        (from..to)
+                            .map(|at| poster(at, (w, h), self.handle(at, cx), window, cx))
+                            .collect::<Vec<_>>(),
+                    )
+            })
+            .collect();
+        let keys = self.clone();
+        let whole = ScrollArea::new(SharedString::from(id))
+            .track_scroll(&self.scroll)
+            .size_full()
+            .child(
+                div()
+                    .px(px(MARGIN))
+                    .pt(px(TOP + ABOVE))
+                    .pb(foot)
+                    .child(head.h(px(head_height)))
+                    .child(
+                        div()
+                            .on_key_down(move |event: &KeyDownEvent, window, cx| {
+                                if !event.keystroke.modifiers.modified()
+                                    && keys.go(&event.keystroke.key, window, cx)
+                                {
+                                    cx.stop_propagation();
+                                }
+                            })
+                            .child(div().h(shown.before))
+                            .children(lines)
+                            .child(div().h(shown.after)),
+                    ),
+            )
+            .into_any_element();
+        (whole, drawn)
+    }
+
+    fn handle(&self, at: usize, cx: &App) -> FocusHandle {
+        let mut all = self.focus.borrow_mut();
+        all.entry(at)
+            .or_insert_with(|| cx.focus_handle().tab_stop(true))
+            .clone()
+    }
+
+    /// Moves the focus by an arrow, Home or End. Whether there was anywhere to go.
+    fn go(&self, key: &str, window: &mut Window, cx: &mut App) -> bool {
+        let at = {
+            let all = self.focus.borrow();
+            all.iter()
+                .find(|(_, focus)| focus.is_focused(window))
+                .map(|(at, _)| *at)
+        };
+        let laid = self.laid.get();
+        let Some(to) = at.and_then(|at| onward(key, at, laid.columns, laid.count)) else {
+            return false;
+        };
+        self.focus_on(to, window, cx);
+        true
+    }
+
+    /// Goes to the first poster, from what's above them. Whether there is one.
+    pub fn enter(&self, window: &mut Window, cx: &mut App) -> bool {
+        let inside = self.focus.borrow().values().any(|f| f.is_focused(window));
+        if inside || self.laid.get().count == 0 {
+            return false;
+        }
+        self.focus_on(0, window, cx);
+        true
+    }
+
+    /// Takes the focus to a poster, and it into view.
+    pub fn focus_on(&self, at: usize, window: &mut Window, cx: &mut App) {
+        let laid = self.laid.get();
+        if at >= laid.count {
+            return;
+        }
+        let top = laid.head + (at / laid.columns) as f32 * laid.line;
+        let view = f32::from(self.scroll.bounds().size.height);
+        let now = -f32::from(self.scroll.offset().y);
+        let to = now
+            .max(top + laid.line - view)
+            // The title bar is over it.
+            .min(top - TOP - ABOVE)
+            .max(0.0);
+        self.scroll.set_offset(point(px(0.0), px(-to)));
+        self.handle(at, cx).focus(window, cx);
+        window.refresh();
+    }
+
+    /// For other posters than those it had.
+    pub fn begin_again(&self) {
+        self.scroll.set_offset(point(px(0.0), px(0.0)));
+        self.focus.borrow_mut().clear();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fills_the_line() {
+        for room in [656.0, 1256.0, 2496.0] {
+            let (columns, w, _) = lay(room);
+            let left = room - (columns as f32 * (w + GAP) - GAP);
+            assert!((0.0..columns as f32).contains(&left), "{room}: {left}");
+            assert!((168.0..260.0).contains(&w), "{room}: {w}");
+        }
+        assert_eq!(lay(50.0).0, 1);
+    }
+
+    #[test]
+    fn arrows_go_where_theres_a_poster() {
+        // Three lines of five, the last with two.
+        let go = |key, at| onward(key, at, 5, 12);
+        assert_eq!(go("right", 4), Some(5));
+        assert_eq!(go("left", 0), None);
+        assert_eq!(go("down", 1), Some(6));
+        assert_eq!(go("down", 9), Some(11));
+        assert_eq!(go("down", 10), None);
+        assert_eq!(go("right", 11), None);
+        assert_eq!(go("up", 3), None);
+        assert_eq!(go("up", 11), Some(6));
+        assert_eq!((go("home", 7), go("end", 7)), (Some(0), Some(11)));
+        assert_eq!(onward("right", 0, 5, 0), None);
+    }
+}
