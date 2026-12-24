@@ -14,6 +14,7 @@ mod search;
 mod shelf;
 mod speed;
 mod title;
+mod update;
 mod watch;
 
 use std::{borrow::Cow, fs, path::PathBuf, sync::Mutex, time::Instant};
@@ -78,11 +79,14 @@ fn log_to(folder: &std::path::Path) {
 
 fn main() {
     let started = Instant::now();
+    // Asked now: an update renames the file this runs from.
+    let exe = std::env::current_exe().ok();
     let folder = data_folder();
     if let Err(error) = fs::create_dir_all(&folder) {
         eprintln!("{} can't be made: {error}", folder.display());
     }
     log_to(&folder);
+    update::started_from(exe);
     let (bridge, changes) = match bridge::Bridge::start(&folder) {
         Ok(started) => started,
         Err(error) => {
@@ -135,4 +139,5 @@ fn main() {
             .detach();
             cx.activate(true);
         });
+    update::start_again();
 }

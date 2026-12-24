@@ -1,6 +1,6 @@
 # Progress
 
-**Phase 1, the spike.** Version 0.1.1. Last updated 2026-12-24.
+**Phase 1, the spike.** Version 0.2.0. Last updated 2026-12-24.
 
 The spike runs on Rinzai's PC. Seen there in screenshots on 2026-12-24: the window with its own title bar, Board with real addons and posters, Continue Watching, a series with its episodes, and 26 releases from their own AIOStreams. **Not seen yet: playback**, and everything else in [WINDOWS.md](WINDOWS.md).
 
@@ -8,7 +8,7 @@ The spike runs on Rinzai's PC. Seen there in screenshots on 2026-12-24: the wind
 
 Seen working on Linux, with the made-up addons of `tools/demo.py`, unless it says otherwise.
 
-- **The window.** Zen draws all of it, title bar included. Pages: Board, Search, a title's own, Speed, Account.
+- **The window.** Zen draws all of it, title bar included. Pages: Board, Search, a title's own, Speed, Updates, Account.
 - **Core.** Upstream stremio-core runs on our DesktopEnv. Addon answers are kept on disk, shown at once and refreshed behind. Tested against a local addon.
 - **Board.** Continue Watching and a row per catalog, five rows ahead of what's in view. A slow or broken addon holds nothing up.
 - **Search.** Each title once, whatever id an addon gives it. Late answers add titles and move none.
@@ -18,7 +18,8 @@ Seen working on Linux, with the made-up addons of `tools/demo.py`, unless it say
 - **The two windows.** mpv's lies under the app's and stays exactly there. Tested under Wine, without GPUI in it.
 - **Pictures.** Decoded at the size shown; 64 MB in memory at most, 300 MB on disk.
 - **Speed page.** Memory, start, addon times, AIOStreams' time and the time to a picture.
-- `tools/measure.ps1` for both apps. *Never run: there's no PowerShell here.*
+- `tools/measure.ps1` for both apps. *Never run.*
+- **Updating from source.** The Updates page, the hourly look and the script, tried here against a made-up repository.
 
 ## From Rinzai's first look
 
@@ -27,7 +28,8 @@ Seen working on Linux, with the made-up addons of `tools/demo.py`, unless it say
 | "whats with the duplicates here": Trakt's history row showed a series once for every episode watched. Now each title is in a row once | 0.1.1 |
 | "search is redundant here": out of the side bar, and Ctrl+K reaches the box in the title bar | 0.1.1 |
 | Continue Watching said "0 min left" for a title that's there for a new episode, or whose length nobody saved | 0.1.1 |
-| Updating from source, as in the other apps | next |
+| "your sidebar tooltips have no padding": they do now, and stand clear of the bar. They were ours to pad; these are the app's only tooltips | 0.2.0 |
+| "lets keep our pattern of updating from source": [updates.md](updates.md) | 0.2.0 |
 | The title page: name and details in the header once scrolled, episodes and releases side by side | next |
 | A right-click menu; removing from Continue Watching | next |
 | A floating mini player | next |
@@ -72,6 +74,7 @@ General parts the app needs that Zen for GPUI v0.57.0 doesn't export. They're ma
 - A remote image with a disk cache, a placeholder and a fallback (the Compose library has one). Here: `art.rs`.
 - A row that scrolls sideways with arrows, draws only what's in view and doesn't snap. `Carousel` draws every slide. Here: `shelf.rs`.
 - Window buttons for an app that draws its own title bar. Here: `frame.rs`.
+- `Tooltip` has no padding of its own, so every use sets the same three styles; Zen's showcase leaves them out too. A default would do.
 - Icons: home, window minimize, maximize and restore, fullscreen, subtitles, person.
 - `Side` has Below and Beside; a player bar would like its menus Above by choice (they do flip up by themselves).
 

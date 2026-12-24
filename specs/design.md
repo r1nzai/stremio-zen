@@ -21,7 +21,7 @@ Built from Zen v0.57.0 for GPUI, in Zen's own look: dark glass, hairline borders
 └──────┴──────────────────────────────────────────────┘
 ```
 
-- `SideNav`: 72 px of icons, 232 px with labels when the window is 1400 px or wider. Board, Discover, Library, Calendar, Addons, Settings. **No Search**: its box is in the title bar on every page, reached with Ctrl+K, and a second way in was one too many (Rinzai, 2026-12-24: "search is redundant here").
+- `SideNav`: 72 px of icons, 232 px with labels when the window is 1400 px or wider. Board, Discover, Library, Calendar, Addons, Settings. **No Search**: its box is in the title bar on every page, reached with Ctrl+K, and a second way in was one too many (Rinzai, 2026-12-24: "search is redundant here"). Speed and Updates sit at its foot, with a dot on Updates when there's a new version. An icon's tooltip is padded and starts clear of the bar.
 - `Header` as the title bar: page name, search, window buttons. Glass, over the content.
 - `Backdrop` behind everything. On Details, the title's backdrop replaces it.
 - `Toaster` at the bottom for results of actions, never for errors that need a decision.

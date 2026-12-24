@@ -21,3 +21,4 @@ Newest last. Change one by adding a new entry that names the old.
 | 15 | 2026-12-24 | mpv's window lies under the app's own window, which goes see-through | One window for Windows and for whoever uses it: title bar, snapping, fullscreen and Alt+Tab stay GPUI's. Replaces the separate overlay window in 4 |
 | 16 | 2026-12-24 | The AIOStreams account is read from the installed addon's link | Nothing to set up. Its API takes the link's encrypted password (confirmed in its source) |
 | 17 | 2026-12-24 | Search results on screen keep their place when a slow addon answers | The one about to be clicked mustn't move, even if a better match comes late |
+| 18 | 2026-12-24 | It updates from source, on a press | Rinzai: "lets keep our pattern of updating from source". Replaces "no updater" in 6. How, and where it differs from Kaze and Michi: [updates.md](updates.md) |

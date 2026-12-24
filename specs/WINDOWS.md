@@ -12,6 +12,8 @@ cd stremio-zen
 cargo run --release
 ```
 
+From 0.2.0 on it updates itself from this checkout: *Updates*, bottom left. To get to 0.2.0, run `git pull` and `cargo run --release` once more.
+
 The first build takes a while. If Cargo can't fetch Zen or GPUI, let it use your own git: `$env:CARGO_NET_GIT_FETCH_WITH_CLI = "true"`.
 
 **mpv.** Playing needs `libmpv-2.dll`. The app looks for it in this order: the file that `STREMIO_ZEN_MPV` names, beside `stremio-zen.exe`, then in the official Stremio's folder (`%LOCALAPPDATA%\Programs\Stremio`, `%ProgramFiles%\Stremio`). With Stremio installed there's nothing to do. *Its place there is confirmed in shell-ng's installer, not on a PC.*
@@ -35,6 +37,13 @@ Each line is something only the PC can tell. Write what you see beside it, or ju
 - [ ] Quit and start again: they're there at once.
 - [ ] Trakt's history shows each series once, the latest first (0.1.1).
 - [ ] Speed, bottom left, shows how long each addon takes.
+
+**Updating from source** ([updates.md](updates.md), 0.2.0)
+- [ ] *Updates* shows the version and says it's up to date.
+- [ ] With something new on GitHub: a dot on *Updates*, a toast, and what's new on the page.
+- [ ] *Update from source* opens a build window. The app can be used meanwhile, and restarts itself into the new version. Your account and posters are still there.
+- [ ] Press it while something plays: the film goes on, and *Restart now* shows once you leave it.
+- [ ] Beside the exe there's no `stremio-zen.exe.old` a minute later.
 
 **Search (B2)**
 - [ ] Ten searches. No title shows twice, and no two different ones became one.

@@ -63,6 +63,7 @@ GPUI has its own executor. Work from tokio reaches it through a channel that a G
 | `addons\` | Addon answers, by URL hash |
 | `art\` | Posters and backdrops as they came, by URL hash, 300 MB, oldest used go first |
 | `settings.json` | Our settings that aren't secret: window placement. Later |
+| `updates.json` | Whether to look for updates, and the source folder ([updates.md](updates.md)) |
 | `log.txt` | The last run's log, with no addresses in it |
 
 ## Credentials

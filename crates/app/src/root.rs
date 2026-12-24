@@ -21,6 +21,7 @@ use crate::{
     search::Search,
     speed::Speed,
     title::{Found, TitlePage},
+    update::Updates,
     watch::{Closed, Watch},
 };
 
@@ -36,6 +37,7 @@ pub enum Page {
     Search,
     Title,
     Speed,
+    Updates,
     Account,
 }
 
@@ -56,6 +58,7 @@ pub struct Root {
     pub aiostreams: Option<aiostreams::Client>,
     pub account: AccountForm,
     pub speed: Speed,
+    pub updates: Updates,
     pub watch: Option<Entity<Watch>>,
     refresh: Option<Task<()>>,
     _changes: Task<()>,
@@ -93,6 +96,7 @@ impl Root {
             aiostreams: None,
             account: AccountForm::default(),
             speed: Speed::new(started),
+            updates: Updates::new(&folder),
             watch: None,
             refresh: None,
             _changes: Self::listen(changes, window, cx),
@@ -101,6 +105,7 @@ impl Root {
         this.read_profile();
         this.read_board(cx);
         this.bridge.sync();
+        this.watch_for_updates(window, cx);
         this
     }
 
@@ -271,6 +276,7 @@ impl Root {
         cx.subscribe_in(&watch, window, |this, watch, _: &Closed, window, cx| {
             this.speed.played(watch.read(cx).started_in());
             this.watch = None;
+            this.updated_while_watching(window, cx);
             window.set_background_appearance(WindowBackgroundAppearance::Opaque);
             this.focus.focus(window, cx);
             cx.notify();
@@ -319,6 +325,7 @@ impl Render for Root {
             Page::Search => self.search_page(window, cx),
             Page::Title => self.title_page(window, cx),
             Page::Speed => self.speed_page(window, cx),
+            Page::Updates => self.updates_page(window, cx),
             Page::Account => self.account_page(window, cx),
         };
         let which = match (&self.page, &self.title) {

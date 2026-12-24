@@ -4,7 +4,7 @@ resolver = "3"
 
 [workspace.package]
 # Bumped with every feature or bug fix.
-version = "0.1.1"
+version = "0.2.0"
 edition = "2024"
 publish = false
 
@@ -24,6 +24,12 @@ stremio-core = { git = "https://github.com/Stremio/stremio-core", rev = "e0b1862
 [profile.release]
 lto = "thin"
 codegen-units = 4
+
+# What "Update from source" builds with. Its own folder, target/update, so the copy that's running
+# from target/release isn't in the linker's way.
+[profile.update]
+inherits = "release"
+codegen-units = 16
 
 [profile.dev]
 # Line numbers only: a full debug build of GPUI is many gigabytes.

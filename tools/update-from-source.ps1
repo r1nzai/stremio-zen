@@ -1,0 +1,168 @@
+# Updates Stremio Zen from this checkout: fetches the repository's default branch, and when it has
+# commits the running copy wasn't built from, fast-forwards to them, builds with the `update`
+# profile and puts the new exe in the old one's place. "Update from source" in the app runs this;
+# it also works by hand, from anywhere:
+#
+#   powershell -ExecutionPolicy Bypass -File tools\update-from-source.ps1 -Exe target\release\stremio-zen.exe
+#
+# -Exe    the copy to update. It can be running: Windows lets a running exe be renamed, so the old
+#         one becomes stremio-zen.exe.old, and the app deletes that once the new one has started.
+# -Built  the commit that copy was built from. The app passes its own; without it, this checkout's.
+# -Check  only looks: exit 0 when there's nothing new, 10 when there is, 1 with the reason on the
+#         last line when it can't update.
+#
+# It never touches uncommitted work: a checkout with changes to tracked files, on another branch,
+# or with commits GitHub doesn't have is left as it is. Nothing is replaced until the build has
+# finished, so a failed one leaves the copy you have. Where the app keeps its data isn't touched.
+param(
+    [Parameter(Mandatory)] [string] $Exe,
+    [string] $Built = '',
+    [switch] $Check
+)
+$ErrorActionPreference = 'Stop'
+$repo = Split-Path $PSScriptRoot -Parent
+$log = Join-Path $repo 'target/update-from-source.log'
+$suffix = [System.IO.Path]::GetExtension($Exe)
+$made = Join-Path $repo "target/update/stremio-zen$suffix"
+
+if (-not (Get-Command git -ErrorAction SilentlyContinue)) {
+    Write-Output 'Git is not installed or not on PATH.'
+    exit 1
+}
+
+# Git's answer, or an error in git's words. Its progress goes to stderr, which Windows PowerShell
+# would take for a failure, so that is let through here.
+function Git-Says {
+    $ErrorActionPreference = 'Continue'
+    $said = & git -C $repo @args 2>&1
+    if ($LASTEXITCODE) { throw "git $($args[0]) failed: $(($said | Out-String).Trim())" }
+    ($said | Out-String).Trim()
+}
+
+function Git-Agrees {
+    $ErrorActionPreference = 'Continue'
+    & git -C $repo @args 2>&1 | Out-Null
+    -not $LASTEXITCODE
+}
+
+# Held open while an update runs, so a second one is told. It goes with this process, however
+# that ends.
+function Take-Lock {
+    $path = Join-Path (Git-Says rev-parse --absolute-git-dir) 'stremio-zen-update.lock'
+    try {
+        [System.IO.File]::Open($path, 'OpenOrCreate', 'ReadWrite', 'None')
+    } catch {
+        throw 'Stremio Zen is already updating. Its build window shows how far it has got.'
+    }
+}
+
+# What GitHub has on top of the copy, or an error when this checkout can't move there.
+function Find-News {
+    try { $about = Git-Says ls-remote --symref origin HEAD } catch { throw "Couldn't ask GitHub. $($_.Exception.Message)" }
+    if ($about -notmatch 'ref: refs/heads/(\S+)\s+HEAD') { throw "GitHub didn't say which branch is the default one." }
+    $branch = $Matches[1]
+    $on = if (Git-Agrees symbolic-ref -q HEAD) { Git-Says symbolic-ref --short HEAD } else { 'no branch' }
+    if ($on -ne $branch) {
+        throw "$repo is on $on, not $branch. Run `"git switch $branch`" in it, then update again."
+    }
+    if (Git-Says status --porcelain --untracked-files=no) {
+        throw "$repo has uncommitted changes. Commit or stash them, then update again."
+    }
+    try { Git-Says fetch --quiet origin $branch | Out-Null } catch { throw "Couldn't fetch $branch from GitHub. $($_.Exception.Message)" }
+    $target = Git-Says rev-parse FETCH_HEAD
+    $head = Git-Says rev-parse HEAD
+    if (-not (Git-Agrees merge-base --is-ancestor $head $target)) {
+        throw "$branch in $repo has commits that GitHub's doesn't. Push them, then update again."
+    }
+    $from = if ($Built) { $Built } else { $head }
+    $count = if ($from -eq $target) { 0 } else {
+        # The copy's commit may not be in this checkout: then there's something new, however much.
+        try { [int](Git-Says rev-list --count "$from..$target") } catch { 1 }
+    }
+    [pscustomobject]@{ Branch = $branch; Target = $target; Count = $count }
+}
+
+# Puts $made where $exe is. The old one stays beside it as .old, and comes back if this fails.
+function Swap-In([string] $exe) {
+    Copy-Item $made "$exe.new" -Force
+    $old = "$exe.old"
+    if (Test-Path $old) {
+        # Still in use when an earlier update hasn't been restarted into.
+        try { Remove-Item $old -Force } catch { $old = "$exe.old-$([DateTime]::UtcNow.Ticks)" }
+    }
+    $had = Test-Path $exe
+    if ($had) { Move-Item $exe $old }
+    try {
+        Move-Item "$exe.new" $exe
+    } catch {
+        if ($had) { Move-Item $old $exe -Force }
+        throw "Couldn't put the new Stremio Zen in place: $($_.Exception.Message) The one you had is back."
+    }
+}
+
+if ($Check) {
+    try {
+        (Take-Lock).Dispose()
+        $news = Find-News
+    } catch {
+        Write-Output $_.Exception.Message
+        exit 1
+    }
+    if ($news.Count -eq 0) {
+        Write-Output 'Stremio Zen is up to date.'
+        exit 0
+    }
+    Write-Output "$($news.Count) new commit$(if ($news.Count -ne 1) { 's' }) on $($news.Branch)."
+    exit 10
+}
+
+try {
+    $Host.UI.RawUI.WindowTitle = 'Updating Stremio Zen'
+    $lock = Take-Lock
+    $Exe = [System.IO.Path]::GetFullPath($ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Exe))
+    if ($Exe -eq [System.IO.Path]::GetFullPath($made)) {
+        throw "This copy runs from target\update, which the build writes to. Run the one in target\release, or a copy of it elsewhere."
+    }
+    New-Item -ItemType Directory -Force (Split-Path $log) | Out-Null
+    "Stremio Zen update from $repo, $(Get-Date -Format s)" | Set-Content $log
+    $news = Find-News
+    if ($news.Count -eq 0) {
+        Write-Host 'Stremio Zen is up to date.'
+        Start-Sleep -Seconds 3
+        exit 0
+    }
+    $short = $news.Target.Substring(0, 8)
+    Write-Host "Moving to $($news.Branch) at $short..."
+    Git-Says merge --ff-only --quiet $news.Target | Out-Null
+
+    Write-Host 'Building Stremio Zen. The first time takes a while, later ones a few minutes. You can keep using it.'
+    if (-not $env:RUSTC_WRAPPER -and (Get-Command sccache -ErrorAction SilentlyContinue)) {
+        $env:RUSTC_WRAPPER = 'sccache'
+        Write-Host 'Using sccache.'
+    }
+    # Cargo's progress is on stderr, which Windows PowerShell would make errors of: cmd joins the
+    # two first.
+    Push-Location $repo
+    try {
+        $build = 'cargo build --profile update -p stremio-zen --target-dir target 2>&1'
+        if ($env:ComSpec) { cmd /c $build | Tee-Object -FilePath $log -Append | Out-Host }
+        else { sh -c $build | Tee-Object -FilePath $log -Append | Out-Host }
+        $code = $LASTEXITCODE
+    } finally {
+        Pop-Location
+    }
+    if ($code) { throw "The build failed (cargo exit code $code). The Stremio Zen you have wasn't changed." }
+
+    Swap-In $Exe
+    Add-Content $log "Put $short in place at $Exe"
+    Write-Host "Stremio Zen is updated to $short. It's there from its next start." -ForegroundColor Green
+    Start-Sleep -Seconds 2
+} catch {
+    $why = $_.Exception.Message
+    Add-Content $log "Failed: $why" -ErrorAction SilentlyContinue
+    Write-Host ''
+    Write-Host $why -ForegroundColor Red
+    Write-Host "The full log is at $log"
+    if (-not $env:STREMIO_ZEN_NO_PAUSE) { Read-Host 'Press Enter to close' }
+    exit 1
+}

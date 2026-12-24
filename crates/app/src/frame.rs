@@ -25,6 +25,7 @@ impl Root {
             let button = div()
                 .id(id)
                 .pressable(id, cx)
+                .relative()
                 .size(px(44.0))
                 .flex()
                 .items_center()
@@ -38,11 +39,25 @@ impl Root {
                 .when(active, |b| b.bg(t.primary.color(0.18)))
                 .hover(|s| s.bg(t.tint.color(0.07)).text_color(t.foreground.color(1.0)))
                 .child(icon.size(px(22.0)))
+                .children((page == Page::Updates && self.updates.waiting()).then(|| {
+                    div()
+                        .absolute()
+                        .top(px(9.0))
+                        .right(px(9.0))
+                        .size(px(8.0))
+                        .rounded_full()
+                        .bg(t.primary.color(1.0))
+                }))
                 .on_click(cx.listener(move |this, _, window, cx| {
                     this.go(page, window, cx);
                 }));
             Tooltip::new((id, 1usize))
                 .side(Side::Beside)
+                // Clear of the bar.
+                .offset((SIDE - 44.0) / 2.0 + 6.0)
+                .px_3()
+                .py(px(6.0))
+                .text(TextSize::Xs)
                 .align(Align::Center)
                 .trigger(button)
                 .child(id)
@@ -79,6 +94,12 @@ impl Root {
             .child(link("Board", Icon::path("home.svg"), Page::Board, cx))
             .child(div().flex_1())
             .child(link("Speed", Icon::path("gauge.svg"), Page::Speed, cx))
+            .child(link(
+                "Updates",
+                Icon::new(IconName::ArrowPath),
+                Page::Updates,
+                cx,
+            ))
             .child(link("Account", Icon::path("person.svg"), Page::Account, cx))
     }
 
@@ -88,6 +109,7 @@ impl Root {
             Page::Board => "Board",
             Page::Search => "Search",
             Page::Speed => "Speed",
+            Page::Updates => "Updates",
             Page::Account => "Account",
             Page::Title => "",
         };
