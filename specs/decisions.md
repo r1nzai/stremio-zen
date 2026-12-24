@@ -46,3 +46,7 @@ Newest last. Change one by adding a new entry that names the old.
 | 40 | 2026-12-24 | Trakt's next episodes go into Continue watching, not into a row of their own | The two would mostly hold the same titles, and each title is once on Board's top. See [trakt.md](trakt.md) |
 | 41 | 2026-12-24 | Signing in to Trakt with PKCE and the user's own app; its tokens in a file that Windows encrypts | Trakt's new apps have no secret, and Credential Manager is too small. It replaces the device code of the first plan |
 | 42 | 2026-12-24 | Marking something as unwatched isn't told to Trakt | It would delete all its plays from the history, and nothing brings them back |
+| 43 | 2026-12-24 | AIOStreams' settings: four kinds of switches here, the rest on its own page, and a Save | They're what's changed from one evening to the next. Each save goes to every device and makes AIOStreams check all its sources, so it isn't done with each switch. See [aiostreams.md](aiostreams.md#settings-and-posters) |
+| 44 | 2026-12-24 | AIOStreams' admin parts aren't built | They need the server's own admin, which a user of it doesn't have |
+| 45 | 2026-12-24 | No notifications of new episodes from a closed app | It would need a program that always runs. The calendar and the marks say it. See [browse.md](browse.md#calendar) |
+| 46 | 2026-12-24 | Picture in picture is a second GPUI window with mpv's own under it | The same code as the app's window, and mpv plays on without knowing. See [player.md](player.md#picture-in-picture) |

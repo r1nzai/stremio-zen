@@ -7,7 +7,7 @@ use gpui::{
 };
 use serde::{Deserialize, Serialize};
 
-use crate::{library::Which, mini, root::Root, title::Showing};
+use crate::{library::Which, mini, root::Root, title::Showing, watch::outside};
 
 /// A window is moved and sized in many steps. The last one is enough.
 const SETTLE: std::time::Duration = std::time::Duration::from_millis(800);
@@ -21,6 +21,8 @@ pub struct Looks {
     /// In percent, 100 at most.
     pub volume: Option<f64>,
     pub mini: mini::Place,
+    /// Where picture in picture was.
+    pub outside: Option<outside::Place>,
     /// Which releases are listed, of any title.
     pub releases: Showing,
     /// Which kind of title is shown in the library: a [`bridge::Title`]'s, or None for all.

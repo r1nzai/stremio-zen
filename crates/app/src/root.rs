@@ -21,14 +21,17 @@ use crate::{
     addons::Addons,
     art::Art,
     board::Board,
+    calendar::CalendarPage,
     discover::Discover,
     frame::{MARGIN, place},
     library::Library,
+    look::words,
     menus::Later,
     mini::with_hole,
     remembered::looks,
     search::Search,
     settings::{Section, Settings},
+    sources::Sources,
     speed::Speed,
     streams::Found,
     title::TitlePage,
@@ -48,6 +51,7 @@ pub enum Page {
     Board,
     Discover,
     Library,
+    Calendar,
     Search,
     Title,
     Speed,
@@ -89,6 +93,7 @@ pub struct Root {
     pub search: Search,
     pub discover: Discover,
     pub library: Library,
+    pub calendar: CalendarPage,
     /// Goes up as its search box is to be emptied.
     pub library_typed: usize,
     pub title: Option<TitlePage>,
@@ -104,6 +109,7 @@ pub struct Root {
     pub settings: Settings,
     pub addon_page: Addons,
     pub updates: Updates,
+    pub sources: Sources,
     pub trakt: Trakt,
     pub later: Later,
     /// How posters are marked, by title, until something changes.
@@ -151,6 +157,7 @@ impl Root {
             discover: Discover::default(),
             library: Library::new(bridge.ours().library, looks(&bridge)),
             library_typed: 0,
+            calendar: CalendarPage::default(),
             title: None,
             found: HashMap::new(),
             addons: vec![],
@@ -161,6 +168,7 @@ impl Root {
             settings: Settings::new(&bridge, &folder),
             addon_page: Addons::default(),
             updates: Updates::new(&folder),
+            sources: Sources::new(&folder),
             trakt: Trakt::new(&bridge, &folder),
             later: Later::default(),
             marks: RefCell::default(),
@@ -175,6 +183,7 @@ impl Root {
         Self::follow_window(window, cx);
         Self::tell_of_crash(&folder, window, cx);
         this.read_profile();
+        this.rate_posters(cx);
         this.read_board(cx);
         this.bridge.sync();
         this.watch_for_updates(window, cx);
@@ -250,6 +259,11 @@ impl Root {
             && (fields.contains(&Field::Discover) || fields.contains(&Field::Ctx))
         {
             self.read_discover();
+        }
+        if self.page == Page::Calendar
+            && (fields.contains(&Field::Calendar) || fields.contains(&Field::Ctx))
+        {
+            self.read_calendar();
         }
         if fields.contains(&Field::Search) {
             self.read_search();
@@ -330,6 +344,7 @@ impl Root {
     pub fn busy(&self) -> bool {
         self.page == Page::Board && self.board.loading()
             || self.page == Page::Discover && self.discover.loading()
+            || self.page == Page::Calendar && self.calendar.loading()
             || self.page == Page::Search && self.search.waiting() > 0
     }
 
@@ -355,6 +370,7 @@ impl Root {
         match self.page {
             Page::Discover => self.read_discover(),
             Page::Library => self.read_library(),
+            Page::Calendar => self.open_calendar(),
             Page::Settings => self.read_settings(),
             Page::Addons => self.read_addons(),
             _ => {}
@@ -444,6 +460,9 @@ impl Root {
             |this, watch, what: &Happened, window, cx| {
                 match what {
                     Happened::Shrunk => {
+                        if watch.read(cx).is_outside() {
+                            window.set_background_appearance(WindowBackgroundAppearance::Opaque);
+                        }
                         this.focus.focus(window, cx);
                         // With how far it is by now.
                         this.refresh_trakt(SETTLES, cx);
@@ -569,13 +588,10 @@ impl Render for Root {
             self.focus.focus(window, cx);
         }
         let t = cx.theme().tokens;
-        let whole = div()
+        let whole = words(div())
             .relative()
             .size_full()
-            .text_color(t.foreground.color(1.0))
-            .font_family("Geist")
-            .text_size(px(14.0))
-            .line_height(px(20.0));
+            .text_color(t.foreground.color(1.0));
         if let Some(watch) = &self.watch
             && !watch.read(cx).is_small()
         {
@@ -589,6 +605,7 @@ impl Render for Root {
             Page::Board => self.board_page(window, cx),
             Page::Discover => self.discover_page(window, cx),
             Page::Library => self.library_page(window, cx),
+            Page::Calendar => self.calendar_page(window, cx),
             Page::Search => self.search_page(window, cx),
             Page::Title => self.title_page(window, cx),
             Page::Speed => self.speed_page(window, cx),

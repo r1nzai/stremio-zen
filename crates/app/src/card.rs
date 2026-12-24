@@ -90,7 +90,8 @@ impl<'a> Card<'a> {
         let (w, h) = self.size;
         let area = size(px(w), px(h));
         let name = SharedString::from(self.title.name.clone());
-        let first = self.picture.as_ref();
+        let rated = art.read(cx).rated(self.title);
+        let first = self.picture.as_ref().or(rated.as_ref());
         let look = first
             .into_iter()
             .chain(self.title.poster.as_ref())

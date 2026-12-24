@@ -1,14 +1,17 @@
 use std::{fmt, time::Duration};
 
 use reqwest::{StatusCode, header};
-use serde::Deserialize;
+use serde::{Deserialize, de::DeserializeOwned};
+use serde_json::{Value, json};
 use url::Url;
 
-use crate::SearchData;
+use crate::{Config, Posters, SearchData, Switches};
 
 /// AIOStreams waits for its slowest source, up to its own limit of 50 s, so this is above it.
 const SEARCH_TIMEOUT: Duration = Duration::from_secs(60);
 const HEALTH_TIMEOUT: Duration = Duration::from_secs(5);
+/// Before it takes a configuration it asks every addon in it for its manifest.
+const SAVE_TIMEOUT: Duration = Duration::from_secs(120);
 
 /// Where AIOStreams is and who is asking.
 #[derive(Clone, PartialEq)]
@@ -62,6 +65,16 @@ impl Account {
     pub fn server(&self) -> &Url {
         &self.base
     }
+
+    pub fn uuid(&self) -> &str {
+        &self.uuid
+    }
+
+    /// Its own page for all that there's to set, which asks for the password.
+    pub fn page(&self) -> Url {
+        let path = format!("stremio/{}/{}/configure", self.uuid, self.password);
+        self.base.join(&path).unwrap_or_else(|_| self.base.clone())
+    }
 }
 
 impl fmt::Debug for Account {
@@ -103,11 +116,22 @@ pub struct Client {
 }
 
 #[derive(Deserialize)]
-struct Envelope {
+struct Envelope<T> {
     #[serde(default)]
     success: bool,
-    data: Option<SearchData>,
+    #[serde(default = "nothing")]
+    data: Option<T>,
     error: Option<ApiError>,
+}
+
+fn nothing<T>() -> Option<T> {
+    None
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct UserAnswer {
+    user_data: Option<Value>,
 }
 
 #[derive(Deserialize)]
@@ -206,7 +230,58 @@ impl Client {
             .map_err(transport)?;
         let status = response.status();
         let body = response.bytes().await.map_err(transport)?;
-        read(status, &body)
+        read(status, &body).map(Option::unwrap_or_default)
+    }
+
+    /// The user's configuration, for the password they chose there: the encrypted one in the
+    /// addon's link isn't taken for this.
+    pub async fn configuration(&self, password: &str) -> Result<Config, Error> {
+        let answer = self
+            .http
+            .get(self.url("api/v1/user"))
+            // As it was saved, without what a parent configuration adds to it.
+            .query(&[("raw", "true")])
+            .basic_auth(&self.account.uuid, Some(password))
+            .timeout(SEARCH_TIMEOUT)
+            .send()
+            .await
+            .map_err(transport)?;
+        let status = answer.status();
+        let body = answer.bytes().await.map_err(transport)?;
+        read::<UserAnswer>(status, &body)?
+            .and_then(|answer| answer.user_data)
+            .and_then(Config::from_value)
+            .ok_or_else(|| Error::Unexpected("no configuration".into()))
+    }
+
+    /// Turns what differs between `from` and `to` in the configuration as it is there now.
+    /// Returns that, saved.
+    pub async fn change(
+        &self,
+        password: &str,
+        from: &Switches,
+        to: &Switches,
+    ) -> Result<Config, Error> {
+        let mut config = self.configuration(password).await?;
+        config.change(from, to);
+        let answer = self
+            .http
+            .put(self.url("api/v1/user"))
+            .basic_auth(&self.account.uuid, Some(password))
+            .json(&json!({ "config": config.clone().into_value() }))
+            .timeout(SAVE_TIMEOUT)
+            .send()
+            .await
+            .map_err(transport)?;
+        let status = answer.status();
+        let body = answer.bytes().await.map_err(transport)?;
+        read::<Value>(status, &body)?;
+        Ok(config)
+    }
+
+    /// Who puts ratings on posters for this user.
+    pub fn posters(&self, config: &Config) -> Option<Posters> {
+        config.posters(&self.account.base)
     }
 
     /// Whether it's there, without signing in.
@@ -272,8 +347,8 @@ fn transport(error: reqwest::Error) -> Error {
     }
 }
 
-fn read(status: StatusCode, body: &[u8]) -> Result<SearchData, Error> {
-    let envelope = serde_json::from_slice::<Envelope>(body);
+fn read<T: DeserializeOwned>(status: StatusCode, body: &[u8]) -> Result<Option<T>, Error> {
+    let envelope = serde_json::from_slice::<Envelope<T>>(body);
     if let Ok(Envelope {
         error: Some(error), ..
     }) = &envelope
@@ -299,7 +374,7 @@ fn read(status: StatusCode, body: &[u8]) -> Result<SearchData, Error> {
             success: true,
             data,
             ..
-        }) => Ok(data.unwrap_or_default()),
+        }) => Ok(data),
         Ok(_) => Err(Error::Unexpected("no result and no error".into())),
         Err(error) => Err(Error::Unexpected(error.to_string())),
     }
@@ -359,7 +434,8 @@ mod tests {
     #[test]
     fn says_what_went_wrong() {
         let refused = |status: u16, body: &str| {
-            read(StatusCode::from_u16(status).unwrap(), body.as_bytes()).unwrap_err()
+            let status = StatusCode::from_u16(status).unwrap();
+            read::<SearchData>(status, body.as_bytes()).unwrap_err()
         };
         let api = |code: &str| {
             format!(

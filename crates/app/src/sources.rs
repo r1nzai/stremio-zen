@@ -1,0 +1,522 @@
+//! AIOStreams' part of Settings: which sources and debrids it asks and what it leaves out. That's
+//! its configuration at its own server, so what's changed here is changed for every device.
+
+use std::path::{Path, PathBuf};
+
+use aiostreams::{Client, Config, Error, Posters, RESOLUTIONS, Source, Switches};
+use gpui::{
+    AnyElement, Context, FontWeight, IntoElement, SharedString, Task, Window, div, prelude::*, px,
+};
+use serde::{Deserialize, Serialize};
+use zen::{
+    ActiveTheme, Alert, Button, ButtonVariant, Card, Input, Spinner, TextSize, Toast, Toggle,
+    ToggleGroup, ToggleGroupItem, Tone, ZenTextExt,
+};
+
+use crate::{
+    root::{Page, Root},
+    secrets,
+    settings::{part, toggle},
+    tastes::Setting,
+};
+
+/// Kept so that only this Windows account can read it.
+#[derive(Clone, Serialize, Deserialize)]
+struct Mine {
+    /// Whose password it is. Another configuration has another.
+    uuid: String,
+    password: String,
+    /// Who puts ratings on posters, if AIOStreams knows of one.
+    posters: Option<Posters>,
+    /// Whether they're shown everywhere.
+    rated: bool,
+}
+
+#[derive(Default)]
+pub struct Sources {
+    file: PathBuf,
+    mine: Option<Mine>,
+    typed: String,
+    wrong: Option<String>,
+    /// As AIOStreams has them, and as they're to be.
+    had: Option<Switches>,
+    now: Switches,
+    parent: bool,
+    doing: Option<(Doing, Task<()>)>,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Doing {
+    Reading,
+    Saving,
+}
+
+impl Sources {
+    pub fn new(folder: &Path) -> Self {
+        let file = folder.join("aiostreams.key");
+        let mine = secrets::read(&file).and_then(|bytes| serde_json::from_slice(&bytes).ok());
+        Self {
+            file,
+            mine,
+            ..Self::default()
+        }
+    }
+
+    fn keep(&self) {
+        let bytes = self.mine.as_ref().map(serde_json::to_vec);
+        let bytes = bytes.map(|bytes| bytes.expect("it's plain"));
+        if let Err(error) = secrets::keep(&self.file, bytes.as_deref()) {
+            tracing::error!("AIOStreams' password couldn't be kept: {error}");
+        }
+    }
+
+    /// Whose ratings are to be on every poster.
+    pub fn posters(&self) -> Option<Posters> {
+        let mine = self.mine.as_ref().filter(|mine| mine.rated)?;
+        mine.posters.clone()
+    }
+
+    fn is(&self, doing: Doing) -> bool {
+        self.doing.as_ref().is_some_and(|(now, _)| *now == doing)
+    }
+
+    fn unsaved(&self) -> bool {
+        self.had.as_ref().is_some_and(|had| *had != self.now)
+    }
+
+    fn take(&mut self, config: &Config) {
+        let switches = config.switches();
+        self.had = Some(switches.clone());
+        self.now = switches;
+        self.parent = config.has_a_parent();
+    }
+
+    fn trouble(&self, what: &'static str) -> Option<AnyElement> {
+        let alert = Alert::new().tone(Tone::Negative).title(what);
+        Some(alert.child(self.wrong.clone()?).into_any_element())
+    }
+
+    /// What's left out in the order it was, if it's the same again: nothing to save then.
+    fn tidy(&mut self) {
+        let Some(had) = &self.had else { return };
+        let same = |a: &[String], b: &[String]| a.iter().all(|one| b.contains(one));
+        if same(&had.without, &self.now.without) && same(&self.now.without, &had.without) {
+            self.now.without = had.without.clone();
+        }
+    }
+
+    /// Whether the password is for this configuration.
+    fn is_for(&self, client: &Client) -> bool {
+        let uuid = client.account().uuid();
+        self.mine.as_ref().is_some_and(|mine| mine.uuid == uuid)
+    }
+}
+
+impl Root {
+    /// Asks AIOStreams for the configuration, as its settings come up.
+    pub fn read_sources(&mut self, window: &Window, cx: &mut Context<Self>) {
+        let sources = &self.sources;
+        let Some(client) = &self.aiostreams else {
+            return;
+        };
+        if !sources.is_for(client) || sources.doing.is_some() || sources.unsaved() {
+            return;
+        }
+        if let Some(mine) = &sources.mine {
+            self.open_sources(mine.password.clone(), window, cx);
+        }
+    }
+
+    fn open_sources(&mut self, password: String, window: &Window, cx: &mut Context<Self>) {
+        let Some(client) = self.aiostreams.clone() else {
+            return;
+        };
+        self.sources.wrong = None;
+        let job = self.bridge.tokio().spawn({
+            let (client, password) = (client.clone(), password.clone());
+            async move { client.configuration(&password).await }
+        });
+        let task = cx.spawn_in(window, async move |this, cx| {
+            let answer = job.await.unwrap_or(Err(Error::Timeout));
+            let _ = this.update(cx, |this, cx| {
+                this.sources.doing = None;
+                match answer {
+                    Ok(config) => {
+                        let rated = this.sources.mine.as_ref().is_some_and(|mine| mine.rated);
+                        this.sources.mine = Some(Mine {
+                            uuid: client.account().uuid().to_owned(),
+                            password,
+                            posters: client.posters(&config),
+                            rated,
+                        });
+                        this.sources.typed.clear();
+                        this.sources.take(&config);
+                        this.sources.keep();
+                        this.rate_posters(cx);
+                    }
+                    Err(error) => {
+                        // The password may have been changed there. Then the new one is needed.
+                        if matches!(error, Error::Credentials) {
+                            this.forget_sources(cx);
+                        }
+                        this.sources.wrong = Some(says(&error));
+                    }
+                }
+                cx.notify();
+            });
+        });
+        self.sources.doing = Some((Doing::Reading, task));
+        cx.notify();
+    }
+
+    fn save_sources(&mut self, window: &Window, cx: &mut Context<Self>) {
+        let sources = &mut self.sources;
+        let (Some(client), Some(mine), Some(from)) =
+            (self.aiostreams.clone(), &sources.mine, &sources.had)
+        else {
+            return;
+        };
+        if sources.doing.is_some() {
+            return;
+        }
+        let (password, from, to) = (mine.password.clone(), from.clone(), sources.now.clone());
+        sources.wrong = None;
+        let job = self
+            .bridge
+            .tokio()
+            .spawn(async move { client.change(&password, &from, &to).await });
+        let task = cx.spawn_in(window, async move |this, cx| {
+            let answer = job.await.unwrap_or(Err(Error::Timeout));
+            let _ = this.update_in(cx, |this, window, cx| {
+                this.sources.doing = None;
+                match answer {
+                    Ok(config) => {
+                        this.sources.take(&config);
+                        this.forget_found();
+                        Toast::new("Saved at AIOStreams")
+                            .description("It counts from the next search, on all your devices.")
+                            .show(window, cx);
+                    }
+                    // What was to be changed stays as it is, to try again.
+                    Err(error) => this.sources.wrong = Some(says(&error)),
+                }
+                cx.notify();
+            });
+        });
+        self.sources.doing = Some((Doing::Saving, task));
+        cx.notify();
+    }
+
+    fn forget_sources(&mut self, cx: &mut Context<Self>) {
+        self.sources = Sources {
+            file: std::mem::take(&mut self.sources.file),
+            ..Sources::default()
+        };
+        self.sources.keep();
+        self.rate_posters(cx);
+        cx.notify();
+    }
+
+    /// Every poster there is follows.
+    pub fn rate_posters(&mut self, cx: &mut Context<Self>) {
+        let posters = self.sources.posters();
+        self.art.update(cx, |art, _| art.rate(posters));
+    }
+
+    pub fn source_settings(&mut self, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let Some(client) = &self.aiostreams else {
+            let addons = Button::new("to-addons")
+                .variant(ButtonVariant::Outline)
+                .child("Addons")
+                .on_click(cx.listener(|this, _, window, cx| this.go(Page::Addons, window, cx)));
+            let none = Setting::new("AIOStreams isn't installed", addons)
+                .says("Install it with its own link, and what it asks can be set here.");
+            return vec![part("AIOStreams", vec![none], cx)];
+        };
+        let page = client.account().page();
+        let host = client.account().server().host_str().unwrap_or_default();
+        let host = host.to_owned();
+        if !self.sources.is_for(client) {
+            return vec![self.sources_locked(cx)];
+        }
+        let mut parts = vec![];
+        if !self.sources.unsaved() {
+            parts.extend(self.sources.trouble("Your configuration didn't come"));
+        }
+        let buttons = div()
+            .flex()
+            .gap(px(8.0))
+            .child(
+                Button::new("forget-sources")
+                    .variant(ButtonVariant::Ghost)
+                    .child("Forget the password")
+                    .on_click(cx.listener(|this, _, _, cx| this.forget_sources(cx))),
+            )
+            .child(
+                Button::new("sources-page")
+                    .variant(ButtonVariant::Outline)
+                    .child("Everything else")
+                    .on_click(move |_, _, cx| cx.open_url(page.as_str())),
+            );
+        let says = if self.sources.parent {
+            "Some of it comes from another configuration, which isn't shown here."
+        } else {
+            "What you change here counts on all your devices."
+        };
+        let account =
+            vec![Setting::new(format!("Your configuration at {host}"), buttons).says(says)];
+        parts.push(part("AIOStreams", account, cx));
+        if self.sources.had.is_none() {
+            if self.sources.is(Doing::Reading) {
+                let waits = div().flex().justify_center().py(px(24.0));
+                parts.push(waits.child(Spinner::new()).into_any_element());
+            }
+            return parts;
+        }
+        let now = &self.sources.now;
+        let busy = self.sources.is(Doing::Saving);
+        let mut more = vec![
+            Setting::new(
+                "Only what's cached",
+                toggle(
+                    "cached-only",
+                    "Only what's cached",
+                    now.cached_only,
+                    cx,
+                    |this, on, _| this.sources.now.cached_only = on,
+                ),
+            )
+            .says("Leaves out what your debrid would have to download first."),
+            Setting::new("Resolutions", self.resolutions(busy, cx))
+                .says("What's off isn't shown at all."),
+        ];
+        let mine = self.sources.mine.as_ref();
+        if let Some(posters) = mine.and_then(|mine| mine.posters.as_ref()) {
+            let by = posters.by().to_owned();
+            let rated = mine.is_some_and(|mine| mine.rated);
+            more.push(
+                Setting::new(
+                    "Ratings on every poster",
+                    toggle(
+                        "rated",
+                        "Ratings on every poster",
+                        rated,
+                        cx,
+                        |this, on, cx| {
+                            if let Some(mine) = &mut this.sources.mine {
+                                mine.rated = on;
+                            }
+                            this.sources.keep();
+                            this.rate_posters(cx);
+                        },
+                    ),
+                )
+                .says(format!(
+                    "By {by}, as set up at AIOStreams. This one is for this PC."
+                )),
+            );
+        }
+        parts.push(part("What it shows", more, cx));
+        for (name, what) in [("Debrids", What::Debrids), ("Sources", What::Sources)] {
+            let all = what.of(&self.sources.now);
+            if !all.is_empty() {
+                let rows = all.iter().enumerate();
+                let rows = rows
+                    .map(|(at, one)| switch(what, at, one, busy, cx))
+                    .collect();
+                parts.push(part(name, rows, cx));
+            }
+        }
+        parts
+    }
+
+    fn resolutions(&self, busy: bool, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let without = &self.sources.now.without;
+        let shown = RESOLUTIONS.into_iter();
+        let shown = shown.filter(|one| !without.iter().any(|left| left == one));
+        let this = cx.weak_entity();
+        ToggleGroup::new(
+            "resolutions",
+            RESOLUTIONS.map(|one| {
+                let name = match one {
+                    "2160p" => "4K",
+                    "Unknown" => "Other",
+                    name => name.trim_end_matches('p'),
+                };
+                ToggleGroupItem::new(one)
+                    .label(name)
+                    .disabled(busy)
+                    .child(name)
+            }),
+        )
+        .aria_label("Resolutions")
+        .multiple(true)
+        .value(shown)
+        .on_change(move |shown: &[SharedString], _, cx| {
+            let _ = this.update(cx, |this, cx| {
+                // Others it knows stay as they are.
+                let without = &mut this.sources.now.without;
+                for one in RESOLUTIONS {
+                    let (shows, had) = (
+                        shown.iter().any(|shown| shown == one),
+                        without.iter().any(|left| left == one),
+                    );
+                    if shows {
+                        without.retain(|left| left != one);
+                    } else if !had {
+                        without.push(one.to_owned());
+                    }
+                }
+                this.sources.tidy();
+                cx.notify();
+            });
+        })
+    }
+
+    fn sources_locked(&self, cx: &mut Context<Self>) -> AnyElement {
+        let muted = cx.theme().tokens.muted_foreground.color(1.0);
+        let reading = self.sources.is(Doing::Reading);
+        let input = Input::new("sources-password")
+            .password()
+            .placeholder("Password")
+            .aria_label("AIOStreams password")
+            .value(self.sources.typed.clone())
+            .on_change(cx.listener(|this, text: &SharedString, _, cx| {
+                this.sources.typed = text.to_string();
+                this.sources.wrong = None;
+                cx.notify();
+            }))
+            .on_submit(cx.listener(|this, _: &SharedString, window, cx| {
+                this.unlock_sources(window, cx);
+            }));
+        let open = Button::new("open-sources")
+            .disabled(self.sources.typed.is_empty())
+            .loading(reading)
+            .child("Open")
+            .on_click(cx.listener(|this, _, window, cx| this.unlock_sources(window, cx)));
+        Card::new()
+            .p(px(20.0))
+            .flex()
+            .flex_col()
+            .gap(px(16.0))
+            .child(
+                div()
+                    .child(
+                        div()
+                            .font_weight(FontWeight::MEDIUM)
+                            .child("Change AIOStreams from here"),
+                    )
+                    .child(div().text(TextSize::Sm).text_color(muted).child(
+                        "Which sources and debrids it asks, and what it leaves out. For that it \
+                         wants the password you chose when you set it up. It's kept on this PC, \
+                         encrypted for your Windows account.",
+                    )),
+            )
+            .children(self.sources.trouble("It didn't open"))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(12.0))
+                    .child(div().flex_1().min_w_0().child(input))
+                    .child(open),
+            )
+            .into_any_element()
+    }
+
+    fn unlock_sources(&mut self, window: &Window, cx: &mut Context<Self>) {
+        if !self.sources.typed.is_empty() && self.sources.doing.is_none() {
+            self.open_sources(self.sources.typed.clone(), window, cx);
+        }
+    }
+
+    /// Under the page while there's something to save. Nothing in it moves for that.
+    pub fn sources_to_save(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let saving = self.sources.is(Doing::Saving);
+        if !self.sources.unsaved() && !saving {
+            return None;
+        }
+        let says = if saving {
+            "AIOStreams checks every source first. That can take a while."
+        } else {
+            "Not saved yet"
+        };
+        let undo = Button::new("undo-sources")
+            .variant(ButtonVariant::Ghost)
+            .disabled(saving)
+            .child("Undo")
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.sources.now = this.sources.had.clone().unwrap_or_default();
+                this.sources.wrong = None;
+                cx.notify();
+            }));
+        let save = Button::new("save-sources")
+            .loading(saving)
+            .child("Save")
+            .on_click(cx.listener(|this, _, window, cx| this.save_sources(window, cx)));
+        let bar = Card::new()
+            .px(px(20.0))
+            .py(px(12.0))
+            .flex()
+            .items_center()
+            .gap(px(12.0))
+            .child(div().flex_1().child(says))
+            .child(undo)
+            .child(save);
+        Some(
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(8.0))
+                .children(self.sources.trouble("AIOStreams didn't save it"))
+                .child(bar)
+                .into_any_element(),
+        )
+    }
+}
+
+#[derive(Clone, Copy)]
+enum What {
+    Sources,
+    Debrids,
+}
+
+impl What {
+    fn of(self, all: &Switches) -> &Vec<Source> {
+        match self {
+            Self::Sources => &all.sources,
+            Self::Debrids => &all.debrids,
+        }
+    }
+}
+
+fn switch(what: What, at: usize, one: &Source, busy: bool, cx: &mut Context<Root>) -> Setting {
+    let this = cx.weak_entity();
+    let id = one.id.clone();
+    let turns = Toggle::new(SharedString::from(format!("{at}-{id}")))
+        .checked(one.on)
+        .disabled(busy)
+        .label(one.name.clone())
+        .on_change(move |on, _, cx| {
+            let _ = this.update(cx, |this, cx| {
+                let now = &mut this.sources.now;
+                let all = match what {
+                    What::Sources => &mut now.sources,
+                    What::Debrids => &mut now.debrids,
+                };
+                if let Some(one) = all.iter_mut().find(|one| one.id == id) {
+                    one.on = on;
+                }
+                cx.notify();
+            });
+        });
+    Setting::new(one.name.clone(), turns)
+}
+
+fn says(error: &Error) -> String {
+    match error {
+        Error::Credentials => "That isn't this configuration's password.".into(),
+        Error::Refused(why) => why.clone(),
+        error => format!("{error}."),
+    }
+}

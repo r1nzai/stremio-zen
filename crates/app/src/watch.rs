@@ -8,6 +8,7 @@
 
 mod bar;
 mod episodes;
+pub mod outside;
 mod playback;
 mod side;
 mod skip;
@@ -18,11 +19,12 @@ use std::time::{Duration, Instant};
 use bridge::{Autoplay, Bridge, Details, Moment, Ours, Playback, Title, ToWatch, Watching};
 use futures::{StreamExt, channel::mpsc::unbounded};
 use gpui::{
-    AnyElement, Bounds, Context, CursorStyle, DispatchPhase, Entity, EventEmitter, ExternalPaths,
-    FocusHandle, FontWeight, IntoElement, KeyDownEvent, KeyUpEvent, MouseButton, MouseDownEvent,
-    MouseExitEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point, Render, Role, ScrollDelta,
-    ScrollEvent, ScrollHandle, Task, Window, WindowBackgroundAppearance, WindowControlArea, black,
-    canvas, div, linear_color_stop, linear_gradient, prelude::*, px, white,
+    AnyElement, AnyWindowHandle, Bounds, Context, CursorStyle, DispatchPhase, Entity, EventEmitter,
+    ExternalPaths, FocusHandle, FontWeight, IntoElement, KeyDownEvent, KeyUpEvent, MouseButton,
+    MouseDownEvent, MouseExitEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point, Render, Role,
+    ScrollDelta, ScrollEvent, ScrollHandle, Task, Window, WindowBackgroundAppearance,
+    WindowControlArea, black, canvas, div, linear_color_stop, linear_gradient, prelude::*, px,
+    white,
 };
 use player::{LOUDEST, Library, Media, Options, Phase, Player, Scale, State};
 use url::Url;
@@ -32,7 +34,7 @@ use zen::{
 };
 
 pub use self::tracks::audio_languages;
-use self::{playback::SPEEDS, side::Side, skip::Skips, tracks::Tracks};
+use self::{outside::Outside, playback::SPEEDS, side::Side, skip::Skips, tracks::Tracks};
 use crate::{
     art::Art,
     card::{look, picture},
@@ -156,6 +158,11 @@ pub struct Watch {
     stays: bool,
     /// Small, in a corner of the pages. None when it has the window.
     mini: Option<Mini>,
+    /// In a window of its own, over all others.
+    outside: Option<Outside>,
+    outside_focus: FocusHandle,
+    /// The app's window.
+    home: AnyWindowHandle,
     /// Where it was the last time it was small.
     place: Place,
     pointed_at: bool,
@@ -256,11 +263,7 @@ impl Watch {
                 while changes.try_recv().is_ok() {}
                 let went = this.update_in(cx, |this, window, cx| {
                     this.changed(window, cx);
-                    if this.mini.is_some() {
-                        EACH_SMALL
-                    } else {
-                        EACH
-                    }
+                    if this.is_small() { EACH_SMALL } else { EACH }
                 });
                 let Ok(rest) = went else {
                     return;
@@ -308,6 +311,9 @@ impl Watch {
             looked_ahead: false,
             stays: false,
             mini: None,
+            outside: None,
+            outside_focus: cx.focus_handle(),
+            home: window.window_handle(),
             place: looks.mini,
             pointed_at: false,
             mini_focus: cx.focus_handle(),
@@ -351,9 +357,10 @@ impl Watch {
         self.player.is_none()
     }
 
-    /// Whether the pages show, with this in a corner or on its way out of one.
+    /// Whether the pages show, with this in a corner, on its way out of one, or in a window of its
+    /// own.
     pub fn is_small(&self) -> bool {
-        self.mini.is_some()
+        self.mini.is_some() || self.outside.is_some()
     }
 
     /// How much of the bottom of a page the small one covers.
@@ -409,7 +416,7 @@ impl Watch {
 
     /// What Back does. What's playing plays on in a corner; what isn't, goes.
     fn leave(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.player.is_none() || self.mini.is_some() {
+        if self.player.is_none() || self.is_small() {
             return;
         }
         // mpv doesn't always call a seek to the very end the end.
@@ -436,6 +443,14 @@ impl Watch {
         if self.player.is_none() {
             return;
         }
+        if self.outside.is_some() {
+            return self.come_inside(cx);
+        }
+        self.fill(window, cx);
+    }
+
+    /// All of the app's window is its own.
+    fn fill(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(mini) = self.mini.take() {
             self.place = mini.place;
             self.was_fullscreen = window.is_fullscreen();
@@ -513,6 +528,7 @@ impl Watch {
         }
         let over = state.phase == Phase::Ended;
         self.state = state;
+        self.keep_shape(cx);
         self.keep();
         cx.notify();
         self.look_ahead(cx);
@@ -523,13 +539,18 @@ impl Watch {
         self.leave_credits(cx);
         let goes_on = over && self.goes_on(cx);
         // Nobody left it in a corner to look at its last picture.
-        if over && !goes_on && self.mini.is_some() {
+        if over && !goes_on && self.is_small() {
             self.close(window, cx);
         }
     }
 
     /// The window was minimized, or is back.
     fn seen(&mut self, visible: bool, cx: &mut Context<Self>) {
+        // In its own window it's seen whatever the app's does.
+        if self.outside.is_some() {
+            self.out_of_sight = false;
+            return;
+        }
         let pauses = !visible && self.playback.pause_minimized && !self.state.paused;
         let goes_on = visible && self.out_of_sight && self.state.paused;
         self.out_of_sight = pauses;
@@ -614,7 +635,7 @@ impl Watch {
                         return true;
                     }
                     let still = this.state.phase == Phase::Showing && !this.state.paused;
-                    if still && this.mini.is_none() {
+                    if still && !this.is_small() {
                         this.controls = false;
                         this.show_pointer(false);
                         cx.notify();
@@ -682,7 +703,7 @@ impl Watch {
                             // What was clicked doesn't keep the keys: after a click on the volume
                             // the arrows would be the slider's.
                             cx.defer_in(window, |this, window, cx| {
-                                if this.mini.is_none() && !this.choosing {
+                                if !this.is_small() && !this.choosing {
                                     this.focus.focus(window, cx);
                                 }
                             });
@@ -906,7 +927,7 @@ impl Watch {
             return;
         };
         self.show_pointer(true);
-        if self.mini.is_none() {
+        if !self.is_small() {
             self.leave_fullscreen(window);
         }
         cx.notify();
@@ -917,8 +938,7 @@ impl Watch {
             let _ = this.update_in(cx, |this, _, cx| {
                 #[cfg(windows)]
                 drop(this.under.take());
-                #[cfg(not(windows))]
-                let _ = this;
+                this.shut_outside(cx);
                 cx.emit(Happened::Closed);
             });
         })
@@ -1005,6 +1025,7 @@ impl Watch {
             "]" => self.speed_by(1, cx),
             "r" => self.set_speed(1.0, cx),
             "v" => self.next_scale(cx),
+            "w" => self.go_outside(cx),
             "escape" if self.side.is_some() => self.close_side(cx),
             "escape" if self.up_next().is_some() && self.state.phase != Phase::Ended => {
                 self.stay(cx);
@@ -1019,6 +1040,9 @@ impl Watch {
 
 impl Render for Watch {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if self.is_out_in(window) {
+            return self.alone(window, cx);
+        }
         if self.mini.is_some() {
             return self.small(window, cx);
         }
@@ -1342,6 +1366,18 @@ impl Watch {
                             .child(
                                 apart()
                                     .flex()
+                                    .child(
+                                        button(
+                                            "outside",
+                                            "Picture in picture",
+                                            Icon::path("outside.svg"),
+                                        )
+                                        .on_click(
+                                            cx.listener(|this, _, _, cx| {
+                                                this.go_outside(cx);
+                                            }),
+                                        ),
+                                    )
                                     .child(
                                         button(
                                             "grow",

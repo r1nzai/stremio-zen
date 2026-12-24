@@ -4,6 +4,7 @@
 
 mod addons;
 mod cache;
+mod calendar;
 mod choices;
 mod env;
 mod explore;
@@ -23,6 +24,7 @@ mod views;
 mod watching;
 
 pub use addons::{Plugin, PluginList, addon_link, look_at};
+pub use calendar::{Calendar, Coming};
 pub use choices::{ForRelease, ForTitle, Ours, Picked, Subtitles, Timing};
 pub use env::{DesktopEnv, Sending};
 pub use explore::{Choice, Explore, Filling, Filter, Place, Spot};

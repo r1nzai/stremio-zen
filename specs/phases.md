@@ -60,8 +60,10 @@ T1 to T7 in [trakt.md](trakt.md). Built in 0.14.0; what's below needs a real acc
 
 ## 7. AIOStreams extras (about 1 week)
 
-A10, A12, A13, A14.
+A10, A12 and A13 are built, in 0.14.0 and 0.15.0; A14 isn't, on purpose ([aiostreams.md](aiostreams.md#settings-and-posters)).
+
+- [ ] A source turned off here is off in the real AIOStreams, and nothing else changed there.
 
 ## 8. Polish
 
-Calendar, notifications for new episodes, subtitle styling, picture in picture, and whatever still loses to the official app.
+Built: subtitle styling (0.8.0), the calendar and picture in picture (0.15.0). To come: media keys, a clock in the player, and whatever still loses to the official app. No notifications ([browse.md](browse.md#calendar)).

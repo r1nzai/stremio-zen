@@ -23,9 +23,9 @@ use self::{
 use crate::{root::Root, secrets, watch::Watch};
 
 const KEPT: &str = "stremio_zen_trakt";
-/// Asked again when the window is looked at after this long.
 /// So much of a film is all of it, but for the credits.
 const SEEN: f64 = 0.85;
+/// Asked again when the window is looked at after this long.
 const OLD: TimeDelta = TimeDelta::minutes(5);
 /// Recommendations change slowly, and are the most to ask for.
 const PICKED: TimeDelta = TimeDelta::hours(6);

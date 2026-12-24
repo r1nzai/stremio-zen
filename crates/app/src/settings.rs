@@ -41,17 +41,19 @@ pub enum Section {
     Sound,
     Subtitles,
     Look,
+    Sources,
     Trakt,
     Keys,
     About,
 }
 
 impl Section {
-    const ALL: [Self; 7] = [
+    const ALL: [Self; 8] = [
         Self::Playback,
         Self::Sound,
         Self::Subtitles,
         Self::Look,
+        Self::Sources,
         Self::Trakt,
         Self::Keys,
         Self::About,
@@ -63,6 +65,7 @@ impl Section {
             Self::Sound => "Sound",
             Self::Subtitles => "Subtitles",
             Self::Look => "Look",
+            Self::Sources => "AIOStreams",
             Self::Trakt => "Trakt",
             Self::Keys => "Keys",
             Self::About => "About",
@@ -163,13 +166,16 @@ impl Root {
         cx: &mut Context<Self>,
     ) {
         if let Some(section) = section {
-            self.show_section(section, cx);
+            self.show_section(section, window, cx);
         }
         self.go(Page::Settings, window, cx);
     }
 
-    fn show_section(&mut self, section: Section, cx: &mut Context<Self>) {
+    fn show_section(&mut self, section: Section, window: &Window, cx: &mut Context<Self>) {
         self.settings.section = section;
+        if section == Section::Sources {
+            self.read_sources(window, cx);
+        }
         self.settings.scroll.set_offset(gpui::Point::default());
         cx.notify();
     }
@@ -182,6 +188,7 @@ impl Root {
             Section::Sound => self.sound_settings(cx),
             Section::Subtitles => self.subtitle_settings(cx),
             Section::Look => self.look_settings(cx),
+            Section::Sources => self.source_settings(cx),
             Section::Trakt => self.trakt_settings(cx),
             Section::Keys => keys_there_are(cx),
             Section::About => self.about(cx),
@@ -191,7 +198,9 @@ impl Root {
                 SideNavLink::new(section.name())
                     .active(section == now)
                     .child(section.name())
-                    .on_click(cx.listener(move |this, _, _, cx| this.show_section(section, cx)))
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.show_section(section, window, cx);
+                    }))
             });
             div().flex_none().w(px(200.0)).child(
                 SideNav::new("sections")
@@ -203,11 +212,26 @@ impl Root {
                 Pill::new(section.name())
                     .active(section == now)
                     .child(section.name())
-                    .on_click(cx.listener(move |this, _, _, cx| this.show_section(section, cx)))
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.show_section(section, window, cx);
+                    }))
             });
             div().flex_none().child(Pills::new("sections", pills))
         };
-        ScrollArea::new("settings")
+        let save = (now == Section::Sources)
+            .then(|| self.sources_to_save(cx))
+            .flatten();
+        let side = if beside { 232.0 } else { 0.0 };
+        let save = save.map(|save| {
+            div()
+                .flex_none()
+                .pt(px(8.0))
+                .pb(self.foot(window, cx) - px(12.0))
+                .pl(px(MARGIN + side))
+                .pr(px(MARGIN))
+                .child(div().max_w(px(720.0)).child(save))
+        });
+        let page = ScrollArea::new("settings")
             .track_scroll(&self.settings.scroll)
             .size_full()
             .child(
@@ -229,7 +253,13 @@ impl Root {
                             .gap(px(28.0))
                             .children(inside),
                     ),
-            )
+            );
+        div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .child(div().flex_1().min_h_0().child(page))
+            .children(save)
             .into_any_element()
     }
 

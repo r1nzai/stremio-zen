@@ -22,12 +22,12 @@ Built from Zen v0.57.0 for GPUI, in Zen's own look: dark glass, hairline borders
 
 **Everything is in the title bar.** There was a side bar of 72 px too, with four icons in it. Rinzai, 2026-12-24: "isnt the sidebar really a waste of space here since we already have things to show up top?" It was: 5% of a 1320 px window for one page to go to and three that are opened now and then. Since 0.10.0 the posters have it. In code: `app/src/frame.rs`.
 
-- **Left: the places**, in the order of Ctrl+1, 2, 3. Board, Discover, Library. Only the one that shows is named where the window is narrower than 1060 px.
+- **Left: the places**, in the order of Ctrl+1 to 4. Board, Discover, Library, Calendar. Only the one that shows is named where the window is narrower than 1270 px.
 - **Middle: the search box**, on every page, and Ctrl+K. No Search among the places: a second way in was one too many ("search is redundant here").
 - **Right: the account**, its first letter in a circle, or a figure when signed out. Its menu says who is signed in and holds Account, Addons, Settings, Updates and Speed. A dot on the circle says there's a new version, and so does a badge on Updates in the menu.
 - **Then the window's buttons**, as wide as Windows', with its snap layouts. What's empty between all these drags the window.
 - **A page with a name of its own** (a title, Account, Updates, Speed) has Back and the name after the places, which shrink to their icons and stay where they were. Back, Esc, Alt+Left and the mouse's back button leave it for the page it was opened from: from a title to Account and back is the same title, where it was.
-- **Narrow**, under 972 px, the search box steps aside for a name, as an icon; pressing that or Ctrl+K brings it back. The smallest window, 720 px, has room for three places as icons, Back, a name, the icon and the account.
+- **Narrow**, under 972 px, the search box steps aside for a name, as an icon; pressing that or Ctrl+K brings it back. The smallest window, 720 px, has room for four places as icons, Back, a name, the icon and the account.
 - The account's menu opens over the small player, wherever that is.
 - What it replaces isn't lost: nothing that was in the side bar is more than one press further away, and all of it has a place in the keyboard's order.
 
@@ -106,6 +106,7 @@ Two panes side by side, each scrolling by itself, in a window from 1000 px wide:
 **Narrower**, one pane at a time: pressing an episode shows its releases in the list's place, and Back or Esc returns to the list, where it was. *Releases* beside the main button does the same. A film has no list to choose from, so its releases just follow under it.
 
 - **The title bar** says the name, and under it the episode picked, year, runtime and rating, as soon as the name has scrolled off the page, or when a narrow window shows only releases. The search box stays centred, 220 to 380 px wide, and steps aside in a narrow window ([Frame](#frame)).
+- **A dark fade** behind the title bar while the page is at its top, or its icons couldn't be read on a bright picture.
 - **The backdrop** stays put behind everything, fades into the page below and to the left, and goes dark as the page scrolls over it. Nothing is read off a bright picture.
 - **Main button**: *Play*, *Resume*, or *Play S2 E5*. Beside it, small: what will play.
 - Episodes: still, number and name, two lines of what happens, date. One that isn't out yet is dimmed. Double click plays.
@@ -168,7 +169,9 @@ Rinzai, 2026-12-24: "does it remember which tab i chose in library?" It didn't, 
 | The window's place, its size, and whether it was maximized | Fullscreen: that was for a film |
 | The small player's corner and size | Discover's genre and other filters |
 | Discover: the kind and the catalog | |
-| The posters' size and the colour, from Settings | |
+| The posters' size and the colour, from Settings | The calendar's month: it opens on this one |
+| Whether posters have ratings | |
+| Picture in picture: its place and its width | Whether it was out. A film starts in the app |
 
 If the display that the window was on is gone, it opens in the middle of the main one. All of it is in one file of our own, `core/stremio_zen_choices.json`; in code `app/src/remembered.rs` and `bridge/src/choices.rs`.
 

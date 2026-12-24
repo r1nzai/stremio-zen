@@ -156,6 +156,13 @@ impl Watch {
                 cx,
                 |this, _, cx| this.toggle_side(Side::Playback, cx),
             ))
+            .child(button(
+                "outside",
+                "Picture in picture (W)",
+                Icon::path("outside.svg"),
+                cx,
+                |this, _, cx| this.go_outside(cx),
+            ))
             .child({
                 let (says, icon) = if window.is_fullscreen() {
                     ("Leave fullscreen (F)", "windowed.svg")

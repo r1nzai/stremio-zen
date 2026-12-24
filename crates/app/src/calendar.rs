@@ -1,0 +1,625 @@
+//! Calendar: the episodes of the library's series on the days they come out. A month beside what
+//! comes from today on, or from the day that's picked.
+
+use bridge::{Calendar, Coming};
+use chrono::{Datelike, Local, NaiveDate};
+use gpui::{
+    AnyElement, Context, FontWeight, IntoElement, ScrollHandle, SharedString, Window, div,
+    prelude::*, px, size,
+};
+use zen::{
+    ActiveLocale, ActiveTheme, Button, ButtonSize, ButtonVariant, EmptyState, Icon, IconName,
+    PressableExt, ScrollArea, TextSize, ZenTextExt,
+    intl::{
+        Date, DateStyle, Month, NameStyle, format_date, format_month, week_start, weekday_names,
+    },
+};
+
+use crate::{
+    card::{look, picture, tick},
+    frame::{MARGIN, TOP, icon_button},
+    look::{round, round_inside},
+    menus::{title_menu, with_menu},
+    root::{Page, Root},
+};
+
+/// With this much width the month stands beside the list. With less there's the list alone.
+const BESIDE: f32 = 1000.0;
+const LIST: f32 = 340.0;
+const HEAD: f32 = 60.0;
+
+pub struct CalendarPage {
+    month: Month,
+    day: Option<Date>,
+    seen: Calendar,
+    page: ScrollHandle,
+    list: ScrollHandle,
+}
+
+/// Episodes of one series on one day.
+struct Batch<'a>(Vec<&'a Coming>);
+
+fn today() -> Date {
+    date(Local::now().date_naive())
+}
+
+fn date(day: NaiveDate) -> Date {
+    Date {
+        year: day.year(),
+        month: day.month(),
+        day: day.day(),
+    }
+}
+
+fn naive(day: Date) -> NaiveDate {
+    NaiveDate::from_ymd_opt(day.year, day.month, day.day).unwrap_or_default()
+}
+
+fn last_day(month: Month) -> Date {
+    month.first_day().add_days(month.days() as i32 - 1)
+}
+
+/// What's in order by day and time, with each series once a day, where it's first.
+fn batches(coming: &[Coming]) -> Vec<Batch<'_>> {
+    let mut all: Vec<Batch> = vec![];
+    for one in coming {
+        let same = all.iter_mut().find(|batch| {
+            let first = batch.0[0];
+            first.day == one.day && first.title.id == one.title.id
+        });
+        match same {
+            Some(batch) => batch.0.push(one),
+            None => all.push(Batch(vec![one])),
+        }
+    }
+    all
+}
+
+impl<'a> Batch<'a> {
+    fn first(&self) -> &'a Coming {
+        self.0[0]
+    }
+
+    /// The one to go to: the first that's still to be watched.
+    fn next(&self) -> &'a Coming {
+        let left = self.0.iter().find(|one| !one.watched);
+        left.copied().unwrap_or(self.first())
+    }
+
+    fn watched(&self) -> bool {
+        self.0.iter().all(|one| one.watched)
+    }
+
+    fn says(&self) -> String {
+        let (first, last) = (self.first(), self.0[self.0.len() - 1]);
+        let (season, number) = (first.season, first.number);
+        if self.0.len() == 1 {
+            let place = format!("S{season} E{number}");
+            // "Episode 5" says nothing more.
+            let named = !first.name.is_empty() && first.name != format!("Episode {number}");
+            return if named {
+                format!("{place} · {}", first.name)
+            } else {
+                place
+            };
+        }
+        let many = self.0.len();
+        if last.season == season && last.number + 1 == number + many as u32 {
+            format!("S{season} E{number} to E{} · {many} episodes", last.number)
+        } else {
+            format!("S{season} E{number} and {} more", many - 1)
+        }
+    }
+}
+
+impl Default for CalendarPage {
+    fn default() -> Self {
+        Self {
+            month: today().month_of(),
+            day: None,
+            seen: Calendar::default(),
+            page: ScrollHandle::new(),
+            list: ScrollHandle::new(),
+        }
+    }
+}
+
+impl CalendarPage {
+    pub fn loading(&self) -> bool {
+        self.seen.loading
+    }
+
+    /// Where the list begins.
+    fn from(&self) -> Date {
+        let first = self.month.first_day();
+        let now = today();
+        self.day.unwrap_or(if now.month_of() == self.month {
+            now
+        } else {
+            first
+        })
+    }
+
+    fn back_to_the_top(&self) {
+        self.page.set_offset(gpui::Point::default());
+        self.list.set_offset(gpui::Point::default());
+    }
+}
+
+impl Root {
+    pub fn open_calendar(&mut self) {
+        self.bridge.open_calendar();
+        self.read_calendar();
+    }
+
+    pub fn read_calendar(&mut self) {
+        let month = self.calendar.month;
+        let (first, last) = (naive(month.first_day()), naive(last_day(month)));
+        self.calendar.seen = self.bridge.read(|model| model.coming(first, last));
+    }
+
+    fn show_month(&mut self, month: Month, day: Option<Date>, cx: &mut Context<Self>) {
+        self.calendar.month = month;
+        self.calendar.day = day;
+        self.calendar.back_to_the_top();
+        self.read_calendar();
+        cx.notify();
+    }
+
+    pub fn calendar_page(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        if let Some(empty) = self.nothing_comes(cx) {
+            return div()
+                .size_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(empty)
+                .into_any_element();
+        }
+        let view = window.viewport_size();
+        let beside = view.width >= px(BESIDE);
+        let head = self.calendar_head(cx);
+        let foot = self.foot(window, cx);
+        let list = self.what_comes(window, cx);
+        if !beside {
+            return ScrollArea::new("calendar")
+                .track_scroll(&self.calendar.page)
+                .size_full()
+                .child(
+                    div()
+                        .pt(px(TOP + 12.0))
+                        .pb(foot)
+                        .px(px(MARGIN))
+                        .child(head)
+                        .child(list),
+                )
+                .into_any_element();
+        }
+        let month = self.month(window, cx);
+        div()
+            .size_full()
+            .flex()
+            .child(
+                div().flex_1().min_w_0().child(
+                    ScrollArea::new("calendar")
+                        .track_scroll(&self.calendar.page)
+                        .size_full()
+                        .child(
+                            div()
+                                .pt(px(TOP + 12.0))
+                                .pb(px(MARGIN))
+                                .pl(px(MARGIN))
+                                .pr(px(24.0))
+                                .child(head)
+                                .child(month),
+                        ),
+                ),
+            )
+            .child(
+                ScrollArea::new("coming")
+                    .track_scroll(&self.calendar.list)
+                    .flex_none()
+                    .h_full()
+                    .w(px(LIST + MARGIN))
+                    .child(div().pt(px(TOP + 24.0)).pb(foot).pr(px(MARGIN)).child(list)),
+            )
+            .into_any_element()
+    }
+
+    /// In place of the whole page, where no month would have anything.
+    fn nothing_comes(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let icon = || Icon::new(IconName::Calendar);
+        if let Some(why) = &self.calendar.seen.trouble {
+            let empty = EmptyState::new("The calendar isn't there").icon(icon());
+            let again = Button::new("again")
+                .variant(ButtonVariant::Outline)
+                .child("Try again")
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.open_calendar();
+                    cx.notify();
+                }));
+            return Some(
+                empty
+                    .description(why.clone())
+                    .child(again)
+                    .into_any_element(),
+            );
+        }
+        if self.bridge.read(|model| model.has_series()) {
+            return None;
+        }
+        let discover = Button::new("to-discover")
+            .variant(ButtonVariant::Outline)
+            .child("Discover")
+            .on_click(cx.listener(|this, _, window, cx| this.go(Page::Discover, window, cx)));
+        Some(
+            EmptyState::new("No series to follow yet")
+                .icon(icon())
+                .description(
+                    "Put a series in your library, and its episodes are here on their days.",
+                )
+                .child(discover)
+                .into_any_element(),
+        )
+    }
+
+    fn calendar_head(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let month = self.calendar.month;
+        let name = format_month(month, &cx.locale().locale, NameStyle::Long);
+        let to = |id: &'static str, label: &'static str, icon: IconName, by: i32| {
+            icon_button(id, label, Icon::new(icon)).on_click(
+                cx.listener(move |this, _, _, cx| this.show_month(month.add(by), None, cx)),
+            )
+        };
+        let now = today().month_of();
+        let away = month != now || self.calendar.day.is_some();
+        div()
+            .h(px(HEAD))
+            .flex()
+            .items_center()
+            .gap(px(8.0))
+            .child(
+                div()
+                    .text(TextSize::Lg)
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(name),
+            )
+            .child(div().flex_1())
+            .children(away.then(|| {
+                Button::new("today")
+                    .variant(ButtonVariant::Ghost)
+                    .size(ButtonSize::Sm)
+                    .child("Today")
+                    .on_click(cx.listener(move |this, _, _, cx| this.show_month(now, None, cx)))
+            }))
+            .child(to(
+                "month-before",
+                "Month before",
+                IconName::ChevronLeft,
+                -1,
+            ))
+            .child(to("month-after", "Month after", IconName::ChevronRight, 1))
+    }
+
+    fn month(&self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let t = cx.theme().tokens;
+        let muted = t.muted_foreground.color(1.0);
+        let line = t.tint.color(0.06);
+        let month = self.calendar.month;
+        let locale = cx.locale().locale;
+        let starts = week_start(&locale);
+        let first = month.first_day().week_start(starts);
+        let weeks = (first.days_until(last_day(month)) + 7) / 7;
+        let view = window.viewport_size();
+        let room = f32::from(view.width) - LIST - 2.0 * MARGIN - 24.0;
+        let wide = room / 7.0;
+        let left = f32::from(view.height) - TOP - 12.0 - HEAD - 28.0 - MARGIN;
+        let high = (left / weeks as f32).clamp(88.0, 180.0).floor();
+        let mut names = weekday_names(&locale, NameStyle::Short);
+        names.rotate_left(starts as usize);
+        let all = batches(&self.calendar.seen.coming);
+        let now = today();
+        let from = self.calendar.day;
+        // As high as there's room for, and two of them beside each other.
+        let across = ((high - 48.0) / 1.5).min((wide - 16.0 - 4.0) / 2.0).floor();
+        let poster = size(px(across), px((across * 1.5).floor()));
+        let fit = ((wide - 16.0 + 4.0) / (across + 4.0)).floor() as usize;
+        let mut cells = vec![];
+        for at in 0..weeks * 7 {
+            let day = first.add_days(at);
+            let mut cell = div()
+                .flex_1()
+                .min_w_0()
+                .h(px(high))
+                .border_t_1()
+                .border_color(line);
+            if day.month_of() != month {
+                cells.push(cell.into_any_element());
+                continue;
+            }
+            let of_it: Vec<_> = all
+                .iter()
+                .filter(|batch| date(batch.first().day) == day)
+                .collect();
+            let shown = if of_it.len() > fit {
+                fit.saturating_sub(1)
+            } else {
+                of_it.len()
+            };
+            let pictures: Vec<_> = of_it[..shown]
+                .iter()
+                .map(|batch| {
+                    let one = batch.first();
+                    let link = one.title.poster.as_ref().or(one.still.as_ref());
+                    let picture = link
+                        .map(|link| look(&self.art, link, poster, window, cx))
+                        .and_then(|look| picture(look, poster, round_inside(cx)));
+                    div()
+                        .relative()
+                        .flex_none()
+                        .w(poster.width)
+                        .h(poster.height)
+                        .rounded(round_inside(cx))
+                        .bg(t.muted.color(0.5))
+                        .when(batch.watched(), |picture| picture.opacity(0.4))
+                        .children(picture)
+                })
+                .collect();
+            let more = of_it.len() - shown;
+            let picked = from == Some(day);
+            let number = div()
+                .size(px(24.0))
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded_full()
+                .text(TextSize::Sm)
+                .tabular_nums()
+                .map(|number| {
+                    if day == now {
+                        number
+                            .bg(t.primary.color(1.0))
+                            .text_color(t.primary_foreground.color(1.0))
+                    } else if day < now {
+                        number.text_color(muted)
+                    } else {
+                        number
+                    }
+                })
+                .child(day.day.to_string());
+            let says = match of_it.len() {
+                0 => format_date(day, &locale, DateStyle::Long),
+                many => format!("{}, {many}", format_date(day, &locale, DateStyle::Long)),
+            };
+            cell =
+                cell.child(
+                    div()
+                        .id(("day", day.day as usize))
+                        .pressable(says, cx)
+                        .size_full()
+                        .p(px(8.0))
+                        .rounded(round(cx))
+                        .when(picked, |cell| cell.bg(t.primary.color(0.15)))
+                        .when(!picked, |cell| cell.hover(|s| s.bg(t.tint.color(0.05))))
+                        .flex()
+                        .flex_col()
+                        .gap(px(6.0))
+                        .child(number)
+                        .child(div().flex().gap(px(4.0)).children(pictures).children(
+                            (more > 0).then(|| {
+                                div()
+                                    .h(poster.height)
+                                    .px(px(4.0))
+                                    .flex()
+                                    .items_center()
+                                    .text(TextSize::Xs)
+                                    .text_color(muted)
+                                    .child(format!("+{more}"))
+                            }),
+                        ))
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            let day = (!picked).then_some(day);
+                            this.show_month(month, day, cx);
+                        })),
+                );
+            cells.push(cell.into_any_element());
+        }
+        let mut cells = cells.into_iter();
+        let rows = (0..weeks).map(|_| div().flex().children(cells.by_ref().take(7)));
+        let rows: Vec<_> = rows.collect();
+        div()
+            .child(
+                div()
+                    .h(px(28.0))
+                    .flex()
+                    .children(names.into_iter().map(|name| {
+                        div()
+                            .flex_1()
+                            .pl(px(12.0))
+                            .text(TextSize::Xs)
+                            .text_color(muted)
+                            .child(name)
+                    })),
+            )
+            .children(rows)
+    }
+
+    /// Day after day, from today or the one that's picked to the end of the month.
+    fn what_comes(&self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let t = cx.theme().tokens;
+        let muted = t.muted_foreground.color(1.0);
+        let locale = cx.locale().locale;
+        let calendar = &self.calendar;
+        let (from, month, now) = (calendar.from(), calendar.month, today());
+        let names = weekday_names(&locale, NameStyle::Long);
+        let mut parts: Vec<AnyElement> = vec![];
+        let mut day = None;
+        for (at, batch) in batches(&calendar.seen.coming).iter().enumerate() {
+            let on = date(batch.first().day);
+            if on < from {
+                continue;
+            }
+            if day != Some(on) {
+                let name = match now.days_until(on) {
+                    0 => "Today".to_owned(),
+                    1 => "Tomorrow".to_owned(),
+                    -1 => "Yesterday".to_owned(),
+                    _ => names[on.day_of_week() as usize].clone(),
+                };
+                parts.push(
+                    div()
+                        .when(day.is_some(), |head| head.pt(px(20.0)))
+                        .pb(px(6.0))
+                        .flex()
+                        .items_baseline()
+                        .gap(px(8.0))
+                        .child(div().font_weight(FontWeight::SEMIBOLD).child(name))
+                        .child(
+                            div()
+                                .text(TextSize::Xs)
+                                .text_color(muted)
+                                .child(format_date(on, &locale, DateStyle::Day)),
+                        )
+                        .into_any_element(),
+                );
+                day = Some(on);
+            }
+            parts.push(self.one_that_comes(at, batch, window, cx));
+        }
+        if parts.is_empty() && !calendar.seen.loading {
+            let next = month.add(1);
+            let says = if from == month.first_day() {
+                "Nothing comes out this month"
+            } else {
+                "Nothing more this month"
+            };
+            parts.push(
+                EmptyState::new(says)
+                    .child(
+                        Button::new("next-month")
+                            .variant(ButtonVariant::Outline)
+                            .child(format_month(next, &locale, NameStyle::Long))
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.show_month(next, None, cx);
+                            })),
+                    )
+                    .into_any_element(),
+            );
+        }
+        div().children(parts)
+    }
+
+    fn one_that_comes(
+        &self,
+        at: usize,
+        batch: &Batch,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let t = cx.theme().tokens;
+        let muted = t.muted_foreground.color(1.0);
+        let one = batch.next();
+        let area = size(px(96.0), px(54.0));
+        let link = one.still.as_ref().or(one.title.poster.as_ref());
+        let still = link
+            .map(|link| look(&self.art, link, area, window, cx))
+            .and_then(|look| picture(look, area, round_inside(cx)));
+        let time = one.time.filter(|_| !one.out);
+        let (title, video) = (one.title.clone(), one.video.clone());
+        let row = div()
+            .id(("coming", at))
+            .pressable(format!("{}, {}", one.title.name, batch.says()), cx)
+            .p(px(8.0))
+            .flex()
+            .items_center()
+            .gap(px(12.0))
+            .rounded(round(cx))
+            .hover(|s| s.bg(t.tint.color(0.07)))
+            .child(
+                div()
+                    .relative()
+                    .flex_none()
+                    .w(area.width)
+                    .h(area.height)
+                    .rounded(round_inside(cx))
+                    .bg(t.muted.color(0.5))
+                    .children(still)
+                    .children(batch.watched().then(|| tick().top(px(4.0)).right(px(4.0)))),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .child(
+                        div()
+                            .truncate()
+                            .font_weight(FontWeight::MEDIUM)
+                            .child(one.title.name.clone()),
+                    )
+                    .child(
+                        div()
+                            .truncate()
+                            .text(TextSize::Sm)
+                            .text_color(muted)
+                            .child(batch.says()),
+                    )
+                    .children(time.map(|time| {
+                        div()
+                            .text(TextSize::Xs)
+                            .text_color(muted)
+                            .child(time.format("%-I:%M %p").to_string())
+                    })),
+            )
+            .on_click(cx.listener(move |this, _, window, cx| {
+                this.open(title.clone(), Some(video.clone()), window, cx);
+            }));
+        with_menu(
+            SharedString::from(format!("coming-menu {at}")),
+            round(cx),
+            true,
+            // The stills' edge lines up with the days above them.
+            div().mx(px(-8.0)).child(row).into_any_element(),
+            title_menu(&self.itself, &one.title, None),
+            cx,
+        )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use bridge::Title;
+
+    use super::*;
+
+    #[test]
+    fn a_series_is_once_a_day() {
+        let one = |title: &str, day, season, number, watched| Coming {
+            title: Title {
+                id: title.into(),
+                name: title.into(),
+                ..Title::default()
+            },
+            video: format!("{title}:{season}:{number}"),
+            name: format!("Episode {number}"),
+            season,
+            number,
+            still: None,
+            day: NaiveDate::from_ymd_opt(2026, 12, day).unwrap(),
+            time: None,
+            out: true,
+            watched,
+        };
+        let all = [
+            one("a", 1, 1, 1, true),
+            one("b", 1, 3, 7, false),
+            one("a", 1, 1, 2, false),
+            one("a", 1, 1, 3, false),
+            one("a", 2, 1, 4, true),
+        ];
+        let all = batches(&all);
+        let says: Vec<_> = all.iter().map(Batch::says).collect();
+        assert_eq!(says, ["S1 E1 to E3 · 3 episodes", "S3 E7", "S1 E4"]);
+        assert_eq!(all[0].next().number, 2);
+        assert!(!all[0].watched() && all[2].watched());
+    }
+}

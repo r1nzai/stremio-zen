@@ -7,7 +7,7 @@ type Keys = [(&'static str, &'static [&'static str])];
 
 pub const APP: &Keys = &[
     ("Search", &["Ctrl", "K"]),
-    ("Board, Discover, Library", &["Ctrl", "1 2 3"]),
+    ("Board, Discover, Library, Calendar", &["Ctrl", "1 2 3 4"]),
     ("From poster to poster", &["Arrows"]),
     ("Open", &["Enter"]),
     ("Menu of a poster or a release", &["Shift", "F10"]),
@@ -27,6 +27,7 @@ pub const PLAYER: &Keys = &[
     ("Louder and quieter", &["↑", "↓"]),
     ("Mute", &["M"]),
     ("Fullscreen", &["F"]),
+    ("Picture in picture, and back", &["W"]),
     ("Next and previous episode", &["N", "P"]),
     ("Skip what's offered", &["Enter"]),
     ("Episodes", &["E"]),

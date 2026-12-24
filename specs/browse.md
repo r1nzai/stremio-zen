@@ -9,7 +9,7 @@ What each screen does. How it looks is in [design.md](design.md); what it's judg
 | Details | `meta_details` | Film or series, seasons and episodes, one main button, streams from the AIOStreams API with other addons' after them |
 | Search | `search` (`CatalogsWithExtra` with a search extra) | As you type, merged best matches, then by addon |
 | Library | Core's library as it is, not its `LibraryWithFilters` ([design.md](design.md#library)) | By kind, by how far it's watched, by name, five orders. Built in 0.12.0 |
-| Calendar | `calendar` | Episodes by day. Phase 8 |
+| Calendar | `calendar` | Episodes by day. Built in 0.15.0, [below](#calendar) |
 | Addons | The account's addons as they are; their `addon_catalog`s | See [addons.md](addons.md). Built in 0.13.0 |
 | Settings | `ctx.profile.settings` and ours | Playback, sound, subtitles, look, keys. Built in 0.13.0, [below](#settings). The account has a page of its own |
 
@@ -57,15 +57,33 @@ Any catalog of any addon: the kind, the catalog under its addon's name, and what
 - Three pages in a row without anything new are the end: some addons answer every page with the first (*inferred*, from the protocol: nothing says that a page is the last).
 - The kind and the catalog are remembered for the next start, by the addon's id and not its link, which can hold a password.
 
+## Calendar
+
+Ctrl+4, or the fourth place in the title bar. In code: `app/src/calendar.rs`, `bridge/src/calendar.rs`.
+
+- **A month**, with the posters of what comes out on each day, beside a list of what comes from today on. Pressing a day lists that day; pressing it again goes back. A narrow window, under 1000 px, has the list alone.
+- **For the series in the library**, as in the official app: core asks Cinemeta's calendar catalog for up to 100 of them, the ones changed last first (*confirmed in core*).
+- A series is there once a day: a season that comes at once is "S2 E1 to E8 · 8 episodes". A press opens the title at that episode.
+- An episode that's been watched has a tick. One whose time is given as midnight UTC is on that day without a time: it's how a day alone is written.
+- Weeks start on Sunday.
+
+**No notifications.** The app doesn't run when it's closed, and a program in the background for this alone would be against what was asked for of its memory. New episodes are in Continue watching, in the marks on posters, and here.
+
+**Checks** (Linux, made-up series, 2026-12-24):
+- [x] Months back and on, days, the list, opening an episode and coming back to the same day.
+- [x] From 900 to 1900 px wide.
+- [ ] *PC:* the days and times are those of the official app.
+
 ## Settings
 
-From the menu at the right, or Ctrl+comma. Sections at the left, over the page in a narrow window. Everything takes effect at once, also in the small player.
+From the menu at the right, or Ctrl+comma. Sections at the left, over the page in a narrow window. Everything but AIOStreams takes effect at once, also in the small player.
 
 | Section | Has |
 | --- | --- |
 | Playback | The next episode by itself, and how long before the end it's announced. Skipping intros without asking. How far the arrows go, also with Shift. Pause when minimized. Decoding on the graphics card |
 | Sound | Two languages to choose by themselves. Dolby and DTS as they are, for a receiver |
 | Subtitles | On by themselves, two languages, and how they look, with a line to see it on |
+| AIOStreams | Its sources, debrid services and limits, and posters with ratings ([aiostreams.md](aiostreams.md#settings-and-posters)). The one section that changes something elsewhere, so it has a Save |
 | Trakt | Connecting it, and what of it shows ([trakt.md](trakt.md)) |
 | Look | The posters' size (80, 100, 120 or 135%), and the colour: Zen's presets |
 | Keys | All of them; Ctrl+/ opens it, and the player's Playback tab has its own |

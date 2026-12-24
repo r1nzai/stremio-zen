@@ -6,9 +6,9 @@ A ticked line was seen on the PC; the rest is for these steps to find out.
 
 The quickest way in, since 0.12.0 ([installer.md](installer.md)). It was made on Linux and tried under Wine, so each line is new.
 
-- [ ] Run `StremioZen-0.14.0-setup.exe`. Windows warns, as it isn't signed: *More info*, *Run anyway*. It asks for no administrator.
+- [ ] Run `StremioZen-0.15.0-setup.exe`. Windows warns, as it isn't signed: *More info*, *Run anyway*. It asks for no administrator.
 - [ ] The app opens, signed in, with your Board as it was.
-- [ ] The icon is sharp in the title of Alt+Tab, on the taskbar, in Start and in Installed apps, where the version is 0.14.0.
+- [ ] The icon is sharp in the title of Alt+Tab, on the taskbar, in Start and in Installed apps, where the version is 0.15.0.
 - [ ] Play something: the picture shows with the controls over it.
 - [ ] Start it a second time from Start: the first window comes to the front.
 - [ ] Run the setup again while a film plays: it closes the app, and *Resume* goes on from there.
@@ -50,6 +50,20 @@ Each line is something only the PC can tell. Write what you see beside it, or ju
 - [ ] Drag it by the empty parts of the title bar, on both sides of the search box; double click there; Win + arrows. Board, Back and the account press at once and never drag.
 - [ ] Rest the pointer on the maximize button: Windows 11's layouts show.
 - [ ] Maximized, no edge is cut off.
+
+**Picture in picture** (0.15.0)
+- [ ] Press W while something plays: it goes on in a small window at the bottom right, over your other apps.
+- [ ] Drag it, pull its corner: the picture and its buttons stay together, without black edges.
+- [ ] Minimize the app: it plays on. Double click it: the app is back, at the same second.
+- [ ] With a second display: drag it there, close it and open it again: it's there.
+
+**AIOStreams' settings** (0.15.0). A save counts for all your devices.
+- [ ] Settings, AIOStreams: give it your password. Your sources and services are the ones listed.
+- [ ] Turn one source off, Save, open a title: it's not among the releases. Turn it on again. On AIOStreams' own page nothing else has changed.
+- [ ] *Ratings on every poster*, if a poster service is set up there.
+
+**Calendar** (0.15.0)
+- [ ] Ctrl+4: your series, on the days the official app has them.
 
 **Trakt** (0.14.0)
 - [ ] Settings, Trakt: connect it. Trakt's page may look different from what's said there.

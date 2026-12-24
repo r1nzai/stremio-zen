@@ -2,7 +2,8 @@
 
 use gpui::{
     AnyElement, App, Context, CursorStyle, FontWeight, Hsla, IntoElement, MouseButton, Pixels,
-    SharedString, Window, WindowControlArea, div, prelude::*, px, rgb, white,
+    SharedString, Window, WindowControlArea, div, linear_color_stop, linear_gradient, prelude::*,
+    px, rgb, white,
 };
 use zen::{
     ActiveTheme, Align, Avatar, Badge, Button, ButtonSize, ButtonVariant, Icon, IconName,
@@ -21,12 +22,14 @@ pub const MARGIN: f32 = 32.0;
 /// Narrower than this, a page's name and the search box take turns.
 const TIGHT: f32 = 972.0;
 /// Narrower than this, only the page that's shown has its name beside its icon.
-const ROOMY: f32 = 1060.0;
+const ROOMY: f32 = 1270.0;
+type Place = (Page, &'static str, fn() -> Icon);
 /// The pages the title bar leads to, each with its key: Ctrl and its place in the row.
-const PLACES: [(Page, &str, &str); 3] = [
-    (Page::Board, "Board", "home.svg"),
-    (Page::Discover, "Discover", "compass.svg"),
-    (Page::Library, "Library", "bookmark.svg"),
+const PLACES: [Place; 4] = [
+    (Page::Board, "Board", || Icon::path("home.svg")),
+    (Page::Discover, "Discover", || Icon::path("compass.svg")),
+    (Page::Library, "Library", || Icon::path("bookmark.svg")),
+    (Page::Calendar, "Calendar", || Icon::new(IconName::Calendar)),
 ];
 
 /// The page Ctrl and a digit go to.
@@ -56,7 +59,7 @@ impl Root {
                     ButtonSize::Icon
                 })
                 .label(name)
-                .child(Icon::path(icon).size(px(20.0)))
+                .child(icon().size(px(20.0)))
                 .children(named.then_some(name))
                 .on_click(cx.listener(move |this, _, window, cx| this.go(page, window, cx)));
             row = row.child(hint(name, format!("{name} (Ctrl+{})", at + 1), button));
@@ -158,7 +161,12 @@ impl Root {
         let t = cx.theme().tokens;
         let name = match self.page {
             // Lit in the row of places, and said by the box.
-            Page::Board | Page::Discover | Page::Library | Page::Search | Page::Title => "",
+            Page::Board
+            | Page::Discover
+            | Page::Library
+            | Page::Calendar
+            | Page::Search
+            | Page::Title => "",
             Page::Speed => "Speed",
             Page::Updates => "Updates",
             Page::Account => "Account",
@@ -221,6 +229,13 @@ impl Root {
                     .child(Kbd::new("Ctrl"))
                     .child(Kbd::new("K"))
             }));
+        // In the middle, and out of the way of the pages' names.
+        let across = if room < px(ROOMY) {
+            room * 0.32
+        } else {
+            room - px(2.0 * 490.0)
+        };
+        let across = across.clamp(px(220.0), px(380.0));
         // Over the page, which scrolls under it. At the top of a title's page there's only its
         // picture there.
         let bare =
@@ -236,6 +251,11 @@ impl Root {
             .window_control_area(WindowControlArea::Drag)
             // The page's own under it isn't pressed.
             .occlude()
+            // Dark enough for what stands on it, whatever the picture is.
+            .when(bare, |bar| {
+                let dark = |much, at| linear_color_stop(t.background.color(much), at);
+                bar.bg(linear_gradient(180.0, dark(0.85, 0.0), dark(0.0, 1.0)))
+            })
             .when(!bare, |bar| {
                 bar.bg(t.background.color(0.6))
                     .backdrop_blur(px(24.0))
@@ -270,11 +290,7 @@ impl Root {
                     }))
                     .into_any_element()
             } else {
-                div()
-                    .w((room * 0.32).clamp(px(220.0), px(380.0)))
-                    .flex_none()
-                    .child(search)
-                    .into_any_element()
+                div().w(across).flex_none().child(search).into_any_element()
             })
             .child(
                 div()

@@ -19,6 +19,9 @@ app opened. What the app tells it is printed. While there's a file called
 `trakt-is-gone` in FOLDER it can't be reached. The Windows build looks for the certificate in the
 machine's own store, so under Wine it has to be put there first.
 
+The made-up AIOStreams' password is `made-up`. One of its sources, NZBHydra2, can't be turned on, to see
+a save refused.
+
 VIDEO is what every release plays. SRT files beside it are what the subtitle addon has for it, by
 their names: `anything.eng.srt`. Without any it makes some up. The addons answer late on purpose, each by its own delay, and
 the second and third have titles of the first under other ids, as real ones do.
@@ -80,8 +83,8 @@ def film(n, addon="one"):
     return meta
 
 
-def picture(n, width, height):
-    """A soft gradient with a lit circle, as PNG."""
+def picture(n, width, height, rated=False):
+    """A soft gradient with a lit circle, as PNG. A rating is a bright bar at its foot."""
     hue = n * 0.137 % 1
     top = colorsys.hsv_to_rgb(hue, 0.65, 0.55)
     bottom = colorsys.hsv_to_rgb((hue + 0.12) % 1, 0.8, 0.12)
@@ -93,6 +96,10 @@ def picture(n, width, height):
         t = y / height
         row = bytearray([0])
         base = [a * (1 - t) + b * t for a, b in zip(top, bottom)]
+        if rated and t > 0.9:
+            full = width * (n % 5 + 5) // 10
+            rows.append(bytes(row) + b"\xff\xc8\x3c" * full + b"\x1e\x1e\x1e" * (width - full))
+            continue
         for x in range(width):
             lit = 0.28 if (x - x0) ** 2 + (y - y0) ** 2 < r * r else 0
             row += bytes(min(255, int((c + lit) * 255)) for c in base)
@@ -160,6 +167,21 @@ def others():
              "longer than there's room for in one line of the list.", ["catalog", "meta"]) for n in range(60)]
 
 
+def coming(n):
+    """A series with its episodes on their days, as Cinemeta has it for the calendar: weekly, or all of a season at once."""
+    midnight = time.time() // 86400 * 86400
+    all_at_once = n % 3 == 0
+    # An evening for some, a day alone for the others.
+    hour = (n % 5) * 3.5 * 3600
+    return film(n) | {"videos": [
+        {"id": f"tt{9000000 + n}:{s}:{e}", "season": s, "episode": e, "title": f"{FILMS[(n + s * 9 + e) % 120]}",
+         "thumbnail": f"{BASE}/wide/{n + s * 9 + e}.png",
+         "released": time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime(
+             midnight + hour + ((s - 2) * 90 + n % 11 - 5 + (0 if all_at_once else 7 * (e - 3))) * 86400))}
+        for s in (1, 2) for e in range(1, 9)
+    ]}
+
+
 def captions(video):
     """Subtitle files by name."""
     folder = os.path.dirname(video or "")
@@ -174,6 +196,33 @@ def captions(video):
     lines = [f"{n + 1}\n{time_of(4 * n + 2)} --> {time_of(4 * n + 5)}\nLine {n + 1} of this film.\n" for n in range(1500)]
     return {f"{lang}{n}.{lang}.srt": "\n".join(lines).encode()
             for lang, many in (("eng", 9), ("hin", 2), ("fre", 1)) for n in range(many)}
+
+
+# The user's configuration at the made-up AIOStreams. Its password is "made-up".
+SETUP = {
+    "uuid": UUID, "addonName": "AIOStreams", "formatter": {"id": "gdrive"}, "sortCriteria": {"global": []},
+    "presets": [
+        {"type": kind, "instanceId": f"i{n}", "enabled": n not in (2, 6), "options": {"name": name, "timeout": 6500}}
+        for n, (kind, name) in enumerate([
+            ("torrentio", "Torrentio"), ("comet", "Comet"), ("mediafusion", "MediaFusion"), ("stremthru-torz", ""),
+            ("jackettio", "Jackettio"), ("torbox-search", "TorBox Search"), ("nzbhydra", "NZBHydra2"), ("library", "My own files")])
+    ],
+    "services": [
+        {"id": "torbox", "enabled": True, "credentials": {"apiKey": "made-up"}},
+        {"id": "realdebrid", "enabled": False, "credentials": {"apiKey": "made-up"}},
+        {"id": "premiumize", "enabled": False, "credentials": {}},
+    ],
+    "excludedResolutions": ["240p", "144p", "360p"],
+    "rpdbApiKey": "made-up",
+}
+
+
+def kept(one):
+    """Whether the configuration lets this release through."""
+    if SETUP.get("excludeUncached") and not one["cached"]:
+        return False
+    return one["parsedFile"]["resolution"] not in SETUP["excludedResolutions"] and any(
+        source["enabled"] and source["options"].get("name") == one["addon"] for source in SETUP["presets"])
 
 
 class Server(BaseHTTPRequestHandler):
@@ -202,6 +251,31 @@ class Server(BaseHTTPRequestHandler):
         except (BrokenPipeError, ConnectionResetError):
             pass
 
+    def owner(self):
+        """Whether it's the user, by the password itself. Tells them if it isn't."""
+        said = self.headers.get("authorization", "")
+        if said == "Basic " + base64.b64encode(f"{UUID}:made-up".encode()).decode():
+            return True
+        self.send({"success": False, "detail": None, "data": None, "error": {
+            "code": "USER_INVALID_DETAILS", "message": "Invalid UUID or password"}}, status=401)
+
+    def do_PUT(self):
+        global SETUP
+        asked = json.loads(self.rfile.read(int(self.headers["content-length"])))
+        time.sleep(3)
+        if not self.owner():
+            return
+        config = asked["config"]
+        # One of them can't be turned on, to see what's said then.
+        if any(source["type"] == "nzbhydra" and source["enabled"] and "url" not in source["options"] for source in config["presets"]
+               ) and not any(source["type"] == "nzbhydra" and source["enabled"] for source in SETUP["presets"]):
+            return self.send({"success": False, "detail": None, "data": None, "error": {
+                "code": "USER_INVALID_CONFIG", "message": "NZBHydra2: the option NZBHydra URL is required"}}, status=400)
+        changed = {key for key in SETUP.keys() | config.keys() if SETUP.get(key) != config.get(key)}
+        print("AIOStreams was changed:", {key: config.get(key) for key in changed}, flush=True)
+        SETUP = config
+        self.send({"success": True, "data": {"uuid": UUID}})
+
     def do_POST(self):
         """Only how the captions fit, which Stremio's own addon says for premium."""
         asked = json.loads(self.rfile.read(int(self.headers["content-length"])))
@@ -221,7 +295,17 @@ class Server(BaseHTTPRequestHandler):
         if parts == ["api", "v1", "search"]:
             time.sleep(1.2)
             errors = [{"title": "Comet", "description": "timed out"}]
-            return self.send({"success": True, "data": {"results": releases(), "errors": errors}})
+            return self.send({"success": True, "data": {"results": [one for one in releases() if kept(one)], "errors": errors}})
+        if parts == ["api", "v1", "user"]:
+            time.sleep(0.6)
+            return self.owner() and self.send({"success": True, "data": {"userData": SETUP, "encryptedPassword": "demo"}})
+        if parts[:3] == ["api", "v1", "posters"]:
+            n = int(urllib.parse.parse_qs(self.path.split("?")[1])["id"][0].lstrip("t")) - 9000000
+            # It has none of some, and passes on the one it was given.
+            if n % 5 == 2:
+                back = urllib.parse.parse_qs(self.path.split("?")[1])["fallback"][0]
+                return self.send(b"", status=301, more=[("location", back)])
+            return self.send(picture(n, 300, 450, rated=True), "image/png")
         if parts[0] == "video.mkv" and self.video:
             return self.play()
         if parts[0] == "captions" and parts[1] == "subtitles":
@@ -275,6 +359,8 @@ class Server(BaseHTTPRequestHandler):
         if "search" in extra:
             words = extra["search"].lower().split()
             wanted = [n for n in wanted if all(w in FILMS[n].lower() for w in words)]
+        elif "calendarVideosIds" in extra:
+            return self.send({"metasDetailed": [coming(int(id[2:]) - 9000000) for id in extra["calendarVideosIds"].split(",")]})
         elif addon == "one":
             # Pages of 30, by genre; the third page of Mystery never comes.
             genre, skip = extra.get("genre"), int(extra.get("skip", 0))
@@ -489,7 +575,8 @@ def profile():
                 {"type": t, "id": i, "name": n, "extra": [{"name": "search"}] + (
                     [{"name": "skip"}, {"name": "genre", "options": GENRES}] if id == "one" else [])}
                 for t, i, n in catalogs
-            ],
+            ] + ([{"type": "series", "id": "calendar-videos", "name": "Calendar videos",
+                   "extra": [{"name": "calendarVideosIds", "isRequired": True, "optionsLimit": 100}]}] if id == "one" else []),
             "addonCatalogs": [{"type": t, "id": i, "name": i.capitalize()} for i in ("official", "community")
                               for t in ("movie", "all")] if id == "one" else [],
         }

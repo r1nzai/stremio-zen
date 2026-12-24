@@ -4,7 +4,7 @@
 use player::window::{Part, VideoWindow};
 use windows::{
     Win32::{
-        Foundation::{HWND, POINT, RECT},
+        Foundation::{HWND, LPARAM, POINT, RECT, WPARAM},
         Graphics::Gdi::ClientToScreen,
         UI::WindowsAndMessaging::*,
     },
@@ -104,6 +104,61 @@ fn stays_exactly_under() {
         assert!(below(app, picture), "not under in part");
         video.place(None);
         together("under all of it again");
+
+        // Out from under it, and under a small one over all others.
+        let small = CreateWindowExW(
+            WS_EX_TOOLWINDOW | WS_EX_TOPMOST,
+            w!("STATIC"),
+            w!("small"),
+            WS_POPUP | WS_VISIBLE,
+            300,
+            200,
+            320,
+            180,
+            None,
+            None,
+            None,
+            None,
+        )
+        .unwrap();
+        video
+            .move_under(small.0 as isize, Some(16.0 / 9.0))
+            .unwrap();
+        assert_eq!(on_screen(picture), on_screen(small));
+        assert!(below(small, picture) && below(picture, app));
+        SetWindowPos(app, None, 0, 0, 900, 600, SWP_NOZORDER).unwrap();
+        assert_eq!(on_screen(picture), on_screen(small), "it went with the app");
+        let _ = ShowWindow(app, SW_MINIMIZE);
+        assert!(IsWindowVisible(picture).as_bool(), "minimized with the app");
+        SetWindowPos(small, None, 50, 60, 480, 270, SWP_NOZORDER).unwrap();
+        assert_eq!(on_screen(picture), on_screen(small));
+        // Pulled by its right edge, and by its top: it keeps the picture's shape.
+        let sized = |edge: u32, to: RECT| {
+            let mut to = to;
+            let at = LPARAM(&raw mut to as isize);
+            SendMessageW(small, WM_SIZING, Some(WPARAM(edge as usize)), Some(at));
+            (to.left, to.top, to.right - to.left, to.bottom - to.top)
+        };
+        let at = |right, top| RECT {
+            left: 50,
+            top,
+            right,
+            bottom: 330,
+        };
+        assert_eq!(sized(WMSZ_RIGHT, at(690, 60)), (50, 60, 640, 360));
+        assert_eq!(sized(WMSZ_TOP, at(530, 150)), (50, 150, 320, 180));
+        assert_eq!(sized(WMSZ_RIGHT, at(60, 60)).2, 240);
+        // Back, and the small one goes.
+        let _ = ShowWindow(app, SW_RESTORE);
+        video.move_under(app.0 as isize, None).unwrap();
+        together("back under the app");
+        DestroyWindow(small).unwrap();
+        together("after the small one went");
+        assert_eq!(
+            GetWindowLongPtrW(picture, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST.0,
+            0,
+            "it stayed over all others"
+        );
 
         drop(video);
         assert!(

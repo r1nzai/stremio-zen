@@ -93,3 +93,73 @@ async fn explains_a_wrong_password_and_a_missing_server() {
     assert!(!error.to_string().contains("127.0.0.1"));
     assert_eq!(gone.health().await, Health::Down);
 }
+
+/// Answers one request after another, and returns all that was said.
+async fn serve_each(bodies: Vec<String>) -> (String, tokio::task::JoinHandle<Vec<String>>) {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    let served = tokio::spawn(async move {
+        let mut said = vec![];
+        for body in bodies {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let mut request = Vec::new();
+            let mut buffer = [0; 4096];
+            loop {
+                let read = socket.read(&mut buffer).await.unwrap();
+                request.extend_from_slice(&buffer[..read]);
+                let text = String::from_utf8_lossy(&request).to_lowercase();
+                let Some((head, sent)) = text.split_once("\r\n\r\n") else {
+                    continue;
+                };
+                let length = head.split_once("content-length: ").map_or(0, |(_, rest)| {
+                    rest.lines().next().unwrap().trim().parse().unwrap()
+                });
+                if sent.len() >= length {
+                    break;
+                }
+            }
+            let head = format!(
+                "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n",
+                body.len()
+            );
+            socket.write_all(head.as_bytes()).await.unwrap();
+            socket.write_all(body.as_bytes()).await.unwrap();
+            said.push(String::from_utf8(request).unwrap());
+        }
+        said
+    });
+    (base, served)
+}
+
+#[tokio::test]
+async fn changes_one_switch_of_the_configuration_as_it_is_now() {
+    let config = |name: &str, on: bool| {
+        serde_json::json!({
+            "uuid": UUID, "addonName": name, "sortCriteria": {"global": [{"key": "cached", "direction": "desc"}]},
+            "presets": [{"type": "comet", "instanceId": "c", "enabled": on, "options": {"name": "Comet"}}],
+        })
+    };
+    let answer = |config| {
+        serde_json::json!({"success": true, "data": {"userData": config, "encryptedPassword": "e"}})
+            .to_string()
+    };
+    let (base, served) = serve_each(vec![
+        answer(config("Before", true)),
+        answer(config("Renamed meanwhile", true)),
+        // `updateUser` returns nothing, so there's no userData in the answer.
+        serde_json::json!({"success": true, "data": {"uuid": UUID}}).to_string(),
+    ])
+    .await;
+    let client = client(&base);
+    let from = client.configuration("mine").await.unwrap().switches();
+    let mut to = from.clone();
+    to.sources[0].on = false;
+    let saved = client.change("mine", &from, &to).await.unwrap();
+    assert_eq!(saved.switches(), to);
+    let said = served.await.unwrap();
+    assert!(said[0].starts_with("GET /api/v1/user?raw=true "));
+    assert!(said[2].starts_with("PUT /api/v1/user "));
+    let (_, sent) = said[2].split_once("\r\n\r\n").unwrap();
+    let sent: serde_json::Value = serde_json::from_str(sent).unwrap();
+    assert_eq!(sent["config"], config("Renamed meanwhile", false));
+}

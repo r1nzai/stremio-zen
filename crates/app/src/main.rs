@@ -7,6 +7,7 @@ mod account;
 mod addons;
 mod art;
 mod board;
+mod calendar;
 mod card;
 mod crashes;
 mod desktop;
@@ -26,6 +27,7 @@ mod search;
 mod secrets;
 mod settings;
 mod shelf;
+mod sources;
 mod speed;
 mod streams;
 mod tastes;
@@ -75,6 +77,7 @@ assets!(
     "restore.svg",
     "settings.svg",
     "next.svg",
+    "outside.svg",
     "previous.svg",
     "subtitles.svg",
     "topo.svg",
@@ -170,7 +173,10 @@ fn main() {
             })
             .detach();
             cx.on_window_closed(|cx, _| {
-                if cx.windows().is_empty() {
+                // Picture in picture goes with the app's own window.
+                let app =
+                    |window: &gpui::AnyWindowHandle| window.downcast::<root::Root>().is_some();
+                if !cx.windows().iter().any(app) {
                     cx.quit();
                 }
             })

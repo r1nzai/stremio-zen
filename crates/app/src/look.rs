@@ -20,6 +20,14 @@ pub fn round_inside(cx: &App) -> Pixels {
     px(cx.theme().tokens.radius - 2.0)
 }
 
+/// What a window's text is like, before anything in it says otherwise.
+pub fn words<E: Styled>(whole: E) -> E {
+    whole
+        .font_family("Geist")
+        .text_size(px(14.0))
+        .line_height(px(20.0))
+}
+
 pub trait OnPicture: Styled + Sized {
     /// Zen's glass for what stands on a picture, darker than on a page: the film isn't drawn by
     /// the app, so there's nothing to blur, and it can be white.

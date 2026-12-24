@@ -56,12 +56,12 @@ Traps, all *confirmed* in `routes/api/search.ts` and `transformers/api.ts`:
 | A7 | AIOStreams' own errors as an Alert, statistics as a footer | same, `errors`, `statistics` | Basic | 4 | Confirmed |
 | A8 | Subtitles from its subtitle addons | addon route, through core | in the link | 3 | Confirmed |
 | A9 | Its catalogs and metadata on Board and Discover | addon route, through core | in the link | 3 | Confirmed |
-| A10 | Rating posters | `GET /api/v1/posters/{service}` | poster key | 7 | Route confirmed |
+| A10 | Rating posters | `GET /api/v1/posters/{service}` | poster key | 7, done | Confirmed: it answers with a redirect to the picture |
 | A11 | "AIOStreams is down" banner | `GET /api/v1/health`, `/api/v1/status` | none | 4 | Confirmed |
-| A12 | See the configuration, change a few switches | `GET`, `PUT /api/v1/user` | Basic, raw password only | 7 | Routes confirmed; a partial write being safe is inferred, so test on a copy |
+| A12 | See the configuration, change a few switches | `GET`, `PUT /api/v1/user` | Basic, raw password only | 7, done | Confirmed: there are no partial writes, the whole configuration goes back |
 | A13 | Anime ids across Kitsu, MAL, AniList, IMDb | `GET /api/v1/anime` | none seen | 7, done for Trakt | Route, answer and offsets confirmed in its source |
-| A14 | Now streaming, history, block this release | `/api/v1/dashboard/streams`, `/blocklist` | admin | 7 | Routes confirmed, behind `requireAdmin`; how to sign in as admin is unchecked |
-| A15 | Set up from the installed addon: user id and encrypted password are in its link | none | | 1, done | Confirmed: the API accepts the encrypted form. The raw password, needed only for A12, would go in Windows Credential Manager |
+| A14 | Now streaming, history, block this release | `/api/v1/dashboard/streams`, `/blocklist` | admin | Not built, [below](#settings-and-posters) | Routes confirmed, behind `requireAdmin` |
+| A15 | Set up from the installed addon: user id and encrypted password are in its link | none | | 1, done | Confirmed: the API accepts the encrypted form. The raw password, needed only for A10 and A12, is asked for once and kept in `aiostreams.key`, encrypted for the Windows account |
 
 **Play best.** Go through results in AIOStreams' order. Take the first that has a `url` and is cached. If none is cached, take the first with a `url` and say it isn't cached. The user's own sort already carries their taste, so we add no scoring. Show what was picked ("4K, Dolby Vision, 18.2 GB"), with Change beside it.
 
@@ -78,6 +78,30 @@ A cached one wins over a nearer one that isn't cached, unless the one that was p
 In the list it's marked **Last used** and stands first. *Forget the release I chose* is in every release's menu. Kept on this machine, without links: 400 titles, the oldest go first.
 
 **When it fails.** If the picked link doesn't open, offer the next playable result by name. Move on without asking only when nothing has played yet, and at most twice.
+
+## Settings and posters
+
+Built in 0.15.0. In code: `aiostreams/src/config.rs`, `app/src/sources.rs`; `art.rs` for the posters.
+
+**Settings, AIOStreams** changes what's set up at AIOStreams itself, so it counts for every device that uses it, the official app too. The page says so.
+
+- **Its password** is asked for once: the link of the addon has an encrypted form only, which `GET` and `PUT /api/v1/user` refuse (*confirmed* in its source). It's kept encrypted, and *Forget the password* deletes it.
+- **What can be changed**: each source (the addons inside AIOStreams) on or off, each debrid service on or off, only cached results, and which resolutions to leave out. Everything else is on AIOStreams' own page, a button away.
+- **Nothing is sent until Save**, and Undo takes it all back. Saving reads the configuration again first, changes only what was switched, and sends the whole back: another change made meanwhile stays, and so does what this app doesn't know.
+- AIOStreams checks every source when it's saved, which can take a while, and refuses all of it if one doesn't answer. What it says is shown, and the switches stay as they were set.
+- After a save, the results kept for 10 minutes are thrown away.
+- A server that asks for an access key may refuse to save: `GET` doesn't give the key back (*confirmed*), so it can't be sent. *Inferred that this matters only to servers with one.*
+
+**Ratings on every poster** uses the poster service that's set up at AIOStreams (RPDB and its like), with its key, through AIOStreams. It's off at first, counts for this PC, and needs an IMDb id: a title without one, or one the service doesn't have, shows its own poster.
+
+**Not built: A14**, now streaming, history and the blocklist. They're behind AIOStreams' admin sign-in, which only the one who runs the server has. If Rinzai runs it, they can be.
+
+**Checks** (Linux, made-up AIOStreams, 2026-12-24):
+- [x] A wrong password says so. The right one is asked for once, also after a restart.
+- [x] A source turned off is gone from the next releases; a refused save says why and changes nothing.
+- [x] What isn't known here comes back untouched. *`config.rs`, `tests/search.rs`.*
+- [x] Rated posters show, and the plain ones where there's none.
+- [ ] *PC:* all of it with the real AIOStreams.
 
 ## What AIOStreams doesn't offer
 

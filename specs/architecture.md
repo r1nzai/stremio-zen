@@ -27,7 +27,7 @@ Dependencies point one way: `app` → `bridge`, `aiostreams`, `player`, `subtitl
 
 stremio-core is an Elm-like runtime: `Action`s in, `Effect`s run through an `Env`, `NewState(fields)` and `Event`s out.
 
-- **AppModel** derives core's `Model` over the pieces we use: `ctx`, `continue_watching_preview`, `board`, `discover`, `library`, `search`, `meta_details`, `installed_addons`, `remote_addons`, `player` and `streaming_server`. Core's own `WebModel` (stremio-core-web, MIT) is the reference for how each is built.
+- **AppModel** derives core's `Model` over the pieces we use: `ctx`, `continue_watching_preview`, `board`, `discover`, `library`, `calendar`, `search`, `meta_details`, `installed_addons`, `remote_addons`, `player` and `streaming_server`. Core's own `WebModel` (stremio-core-web, MIT) is the reference for how each is built.
 - **DesktopEnv** implements `Env`:
   - `fetch`: reqwest with rustls, on our tokio runtime. JSON body only when it isn't null and the method isn't GET, anything but HTTP 200 is an error, and errors name the JSON path that failed. This is what the official web Env does (confirmed: stremio-core-web `env.rs`).
   - **Addon cache** inside `fetch`: `GET`s for catalogs, metadata and manifests are answered from disk when there's a copy, up to 7 days old, while a refresh runs behind; if the refresh differs, the bridge reloads that model. Streams, subtitles and Stremio's API are never answered from disk. Every request's time is recorded per host.
@@ -54,6 +54,7 @@ GPUI has its own executor. Work from tokio reaches it through a channel that a G
 
 - **Main window**: normal GPUI window with Zen's custom title bar.
 - **Player**: the same window, see-through, with mpv's picture in a window of its own exactly under it, because GPUI draws with Direct3D 11 and offers no way to show mpv's picture inside its window on Windows. It's in [player.md](player.md). The fork's `NativeView` is macOS only.
+- **Picture in picture**: a small GPUI window over all others, with mpv's under it instead. The app ends with its main window ([player.md](player.md#picture-in-picture)).
 
 ## Data on disk
 
@@ -67,12 +68,13 @@ GPUI has its own executor. Work from tokio reaches it through a channel that a G
 | `settings.json` | Our settings that aren't secret: window placement. Later |
 | `core\stremio_zen_trakt.json` | What Trakt last said, for Board's first frame |
 | `trakt.key` | Trakt's tokens, encrypted |
+| `aiostreams.key` | AIOStreams' password, encrypted, once it was given |
 | `updates.json` | Whether to look for updates, and the source folder ([updates.md](updates.md)) |
 | `log.txt` | The last run's log, with no addresses in it |
 
 ## Credentials
 
-- AIOStreams needs nothing of its own: the installed addon's link holds the user id and an encrypted password, and the API takes both as they are. The link is in core's `profile`, with the account's other addons.
+- AIOStreams needs nothing of its own to search: the installed addon's link holds the user id and an encrypted password, and the API takes both as they are. The link is in core's `profile`, with the account's other addons. Changing its settings takes the password itself, which is asked for then and kept like Trakt's tokens, in `aiostreams.key`.
 - Trakt tokens: `trakt.key`, encrypted for the Windows account ([trakt.md](trakt.md#signing-in)). On Linux, where the app is only developed, a file that only its owner can read.
 - The Stremio session key lives in core's `profile` key. The official web app keeps it in browser storage the same way. Moving it to Credential Manager is phase 4 work.
 - `STREMIO_ZEN_AIOSTREAMS` gives an addon link for one session, for testing; nothing is saved.

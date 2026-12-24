@@ -4,7 +4,7 @@
 use bridge::SkipTimes;
 use gpui::{AnyElement, Context, IntoElement, black, div, prelude::*, px};
 use player::{Chapter, Phase};
-use zen::{Button, ButtonVariant, Icon, IconName};
+use zen::{Button, ButtonSize, ButtonVariant, Icon, IconName};
 
 use super::{BAR, Watch, side::PANEL};
 use crate::look::round;
@@ -205,6 +205,21 @@ impl Watch {
         {
             self.skip(part, cx);
         }
+    }
+
+    /// The same in the small window, where there's no bar to show it with: `seen` is whether the
+    /// buttons are there.
+    pub(super) fn small_skip(&self, seen: bool, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let part = self.skippable()?;
+        (seen || self.state.time < part.from + OFFERED).then(|| {
+            Button::new("skip-part")
+                .variant(ButtonVariant::Outline)
+                .size(ButtonSize::Sm)
+                .focusable(false)
+                .child(part.kind.offer())
+                .on_click(cx.listener(move |this, _, _, cx| this.skip(part, cx)))
+                .into_any_element()
+        })
     }
 
     pub(super) fn skip_button(&self, cx: &mut Context<Self>) -> Option<AnyElement> {

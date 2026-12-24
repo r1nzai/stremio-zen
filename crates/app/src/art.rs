@@ -10,6 +10,8 @@ use std::{
     time::{Duration, Instant, SystemTime},
 };
 
+use aiostreams::Posters;
+use bridge::{Shape, Title};
 use gpui::{Context, ImageFrame, Pixels, RenderImage, Size, Window};
 use tokio::{runtime::Handle, sync::Semaphore};
 use url::Url;
@@ -25,6 +27,8 @@ pub struct Art {
     pictures: HashMap<Key, Picture>,
     bytes: usize,
     loader: Loader,
+    /// Who puts ratings on them, for the user.
+    rated: Option<Posters>,
 }
 
 #[derive(Clone, PartialEq, Eq, Hash)]
@@ -74,6 +78,7 @@ impl Art {
         Self {
             pictures: HashMap::new(),
             bytes: 0,
+            rated: None,
             loader: Loader {
                 http: reqwest::Client::builder()
                     .user_agent(concat!("stremio-zen/", env!("CARGO_PKG_VERSION")))
@@ -135,6 +140,21 @@ impl Art {
         })
         .detach();
         Look::Loading
+    }
+
+    pub fn rate(&mut self, by: Option<Posters>) {
+        self.rated = by;
+    }
+
+    /// The title's poster with ratings on it, if there's somebody for that. With one that isn't
+    /// upright nobody has any.
+    pub fn rated(&self, title: &Title) -> Option<Url> {
+        let imdb = title.imdb.as_deref()?;
+        let rated = self
+            .rated
+            .as_ref()
+            .filter(|_| title.shape == Shape::Poster)?;
+        Some(rated.poster(&title.kind, imdb, title.poster.as_ref()))
     }
 
     /// Decoded pictures in memory, in bytes.

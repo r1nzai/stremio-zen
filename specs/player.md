@@ -227,12 +227,39 @@ Rinzai, 2026-12-24: "i want it to go into a floating mini player if i hit back t
 - [ ] *PC:* the picture stays in its hole while dragged and while the window is moved.
 - [ ] *PC:* no flash as it shrinks and grows.
 
-## In a window of its own (picture in picture), phase 8
+## Picture in picture
 
-Not built. Rinzai wants it, and the last phase is fine. What the small player taught:
-- The picture has a window of its own already. Let go from under the app's, made topmost and small, it's the picture in picture. Nothing about mpv changes.
-- Its controls need a second small GPUI window over it, see-through as the app's is now, kept in place by the same code with the two swapped.
-- To settle then: closing or minimizing the app while it's out, which monitor it comes up on, and a fullscreen game above it.
+Rinzai, 2026-12-24: "lets also see if we can do a PIP mode". Built in 0.15.0. In code: `app/src/watch/outside.rs`, `VideoWindow::move_under`.
+
+What plays, in a small window of its own over all others, those of other apps too. Meanwhile the app shows its pages or is minimized.
+
+**Out and back.** W, the button at the end of the bar, or the one on the small player. Back with W, Enter, Esc, a double click or its button: the app comes to the front with the picture in all of it. Its cross stops it.
+
+**The window**
+- The first time at the bottom right of the display the app is on, 420 px wide. After that where it was left and as wide, unless that display is gone.
+- A press anywhere that moves takes it along; its edges size it, 240 to 1600 px, always in the picture's shape. A click alone pauses.
+- Not in the taskbar or Alt+Tab: it belongs to the app.
+- Title, pause, seeking, the episodes on each side and a line that shows how far it is, under the pointer and while it's paused. *Skip intro* comes by itself.
+- Its keys: Space, K, the arrows, J, L, M, N, P, as in the player.
+
+**What goes on in the app**
+- Playing something else there brings the player back into it. The next episode stays outside.
+- Its title's page says *Back to S1 E2*.
+- *Pause when minimized* doesn't count while it's out.
+- Closing the app's window ends all of it, and saves where it was.
+
+**How.** mpv isn't told anything. The picture's window lets go of the app's and lies under the small one instead, by the same code: owner, subclass, same place. While that one is sized, the subclass answers `WM_SIZING` with a rectangle in the picture's shape, as GPUI has no way to ask for one. The app's own window is drawn whole again.
+
+**A fullscreen game** in exclusive mode covers it, as it does everything else (*inferred*).
+
+**Checks**
+- [x] Out, back, stop, next episode, another title, closing the app. *Linux; all but the next two under Wine too.*
+- [x] It opens where it was, with the size it had, also after a restart. *Linux.*
+- [x] The picture's window goes with the small one, not with the app's, also while that's minimized, and returns. The shape is kept from each edge. *Under Wine, `under.rs`, and by dragging it there.*
+- [ ] *PC:* the picture and the controls stay together while it's dragged and sized.
+- [ ] *PC:* it stays above other apps, and on a second display with another scale.
+
+Under Wine alone, the picture can come to lie over the app after a return, though Windows' own order, asked there, is right; and the app froze once, in Wine's own X11 code, with two of its threads each waiting for the other while windows moved (*seen in a debugger*). Windows has none of that code.
 
 ## What the official player has
 
@@ -255,7 +282,7 @@ Read through in stremio-web's player (*confirmed in its source*, 2026-12-24), so
 | Copy the stream's link, playback information | Same, with what matters for debrid: codec, HDR, decoder, bitrate, dropped frames | 0.8.0 |
 | Skip intro, recap and credits (premium) | Same condition; chapters as well | 0.9.0 |
 | Media keys and Windows' media panel | To come, with phase 2's leftovers | |
-| Picture in picture | Phase 8, by Rinzai's word. The small player is ours already | |
+| Picture in picture | Same, with the episodes, the keys and *Skip intro* in it, and it's remembered where | 0.15.0 |
 | Clock in the player | To come, with Polish | |
 | Pause when minimized | In Settings, off by default. It goes on when the window is back | 0.13.0 |
 | Discord activity | No. Nobody asked, and it needs a program of theirs beside it | |
@@ -293,6 +320,7 @@ Read through in stremio-web's player (*confirmed in its source*, 2026-12-24), so
 | Enter | Take what's offered on the picture: skip the intro or recap, the next episode |
 | F, double click | Fullscreen |
 | Esc | Close what's open at the right, decline the next episode, leave fullscreen, then shrink the player to its corner: the first that applies |
+| W | Picture in picture, and back |
 | Ctrl+Space, Ctrl+Enter | Pause the small player, and go back to it, from any page |
 | Media keys | Through the Windows media session (to come) |
 
