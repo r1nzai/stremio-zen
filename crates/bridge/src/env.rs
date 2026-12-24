@@ -187,7 +187,7 @@ impl Shared {
         .await;
         let result = match answer {
             Ok((StatusCode::OK, body)) => Ok(body.to_vec()),
-            Ok((status, _)) => Err(format!("Unexpected HTTP status code {}", status.as_u16())),
+            Ok((status, _)) => Err(format!("It answered with error {}", status.as_u16())),
             Err(error) if error.is_timeout() => Err("It took too long to answer".to_owned()),
             Err(error) if error.is_connect() => Err("It can't be reached".to_owned()),
             Err(_) => Err("The connection broke".to_owned()),

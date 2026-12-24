@@ -4,7 +4,7 @@ use aiostreams::{Stream, play_best};
 use gpui::{AnyElement, Context, FontWeight, IntoElement, Pixels, Window, div, prelude::*, px};
 use zen::{
     ActiveTheme, Alert, Badge, BadgeVariant, EmptyState, Pill, Pills, PressableExt, ScrollArea,
-    Skeleton, TextSize, ZenTextExt, virtual_rows,
+    Skeleton, Spinner, TextSize, ZenTextExt, virtual_rows,
 };
 
 use crate::{
@@ -34,6 +34,7 @@ impl Root {
             return div().into_any_element();
         };
         let muted = cx.theme().tokens.muted_foreground.color(1.0);
+        let asked = self.still_asked(page.video());
         // Which episode's they are: the list they came from may be out of sight.
         let which = page.number().map(|number| match page.chosen() {
             Some(episode) => format!("{number}  ·  {}", episode.name),
@@ -59,7 +60,23 @@ impl Root {
                     .text(TextSize::Sm)
                     .text_color(muted)
                     .child(which)
-            }));
+            }))
+            .children(
+                (asked > 0 && matches!(page.streams, Streams::Ready(_))).then(|| {
+                    div()
+                        .flex_none()
+                        .flex()
+                        .items_center()
+                        .gap(px(6.0))
+                        .text(TextSize::Sm)
+                        .text_color(muted)
+                        .child(Spinner::new().size(px(12.0)))
+                        .child(match asked {
+                            1 => "One more addon".to_owned(),
+                            more => format!("{more} more addons"),
+                        })
+                }),
+            );
         let body = match &page.streams {
             Streams::None | Streams::Waiting => div()
                 .flex()
@@ -78,7 +95,7 @@ impl Root {
                 .into_any_element(),
             Streams::Ready(data) if data.results.is_empty() && data.errors.is_empty() => {
                 EmptyState::new("No releases yet")
-                    .description("AIOStreams found nothing for this one.")
+                    .description("None of your addons has this one.")
                     .into_any_element()
             }
             Streams::Ready(data) => self.release_list(page, data, room, alone, window, cx),
@@ -145,7 +162,7 @@ impl Root {
                 })
                 .collect();
             Alert::new()
-                .title("Some of its sources had trouble")
+                .title("Some sources had trouble")
                 .child(sources.join("\n"))
         });
         let foot = self.foot(window, cx);
@@ -225,7 +242,10 @@ fn release(
         None => "·".into(),
     };
     let made = match joined([&file.quality, &file.encode, &file.release_group]) {
-        made if made.is_empty() => stream.filename.clone().unwrap_or_default(),
+        made if made.is_empty() => {
+            let said = stream.filename.clone().or_else(|| stream.said.clone());
+            said.unwrap_or_default()
+        }
         made => made,
     };
     let sound = file
@@ -280,7 +300,9 @@ fn release(
         .bg(t.tint.color(0.04))
         .border_1()
         .border_color(t.tint.color(0.06))
-        .when(playable.is_err(), |row| row.opacity(0.45))
+        .when(playable.is_err() && stream.page().is_none(), |row| {
+            row.opacity(0.45)
+        })
         .hover(|s| s.bg(t.tint.color(0.08)).border_color(t.tint.color(0.16)))
         .child(
             div()

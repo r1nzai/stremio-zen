@@ -8,8 +8,9 @@ use stremio_core::{
         common::{Loadable, ResourceError},
         ctx::Ctx,
     },
+    runtime::EnvError,
     types::{
-        addon::ResourceRequest,
+        addon::{Descriptor, ResourceRequest},
         library::LibraryItem,
         resource::{MetaItem, MetaItemPreview, PosterShape},
     },
@@ -143,6 +144,16 @@ pub struct Addon {
     pub link: Url,
 }
 
+impl From<&Descriptor> for Addon {
+    fn from(addon: &Descriptor) -> Self {
+        Self {
+            id: addon.manifest.id.clone(),
+            name: addon.manifest.name.clone(),
+            link: addon.transport_url.clone(),
+        }
+    }
+}
+
 impl AppModel {
     pub fn board_rows(&self) -> Vec<Row> {
         rows(&self.board, &self.ctx)
@@ -200,16 +211,7 @@ impl AppModel {
     }
 
     pub fn addons(&self) -> Vec<Addon> {
-        self.ctx
-            .profile
-            .addons
-            .iter()
-            .map(|addon| Addon {
-                id: addon.manifest.id.clone(),
-                name: addon.manifest.name.clone(),
-                link: addon.transport_url.clone(),
-            })
-            .collect()
+        self.ctx.profile.addons.iter().map(Addon::from).collect()
     }
 
     pub fn email(&self) -> Option<&str> {
@@ -328,7 +330,15 @@ pub(crate) fn wrong(error: &ResourceError) -> String {
     match error {
         ResourceError::EmptyContent => "It has nothing for this.".into(),
         ResourceError::UnexpectedResponse(_) => "Its answer couldn't be read.".into(),
-        ResourceError::Env(error) => error.message(),
+        ResourceError::Env(error) => said(error),
+    }
+}
+
+pub(crate) fn said(error: &EnvError) -> String {
+    match error {
+        // By `DesktopEnv`, for people.
+        EnvError::Fetch(why) => format!("{why}."),
+        error => error.message(),
     }
 }
 

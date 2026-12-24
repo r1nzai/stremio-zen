@@ -3,14 +3,14 @@
 use aiostreams::Health;
 use gpui::{AnyElement, Context, IntoElement, SharedString, Window, div, prelude::*, px};
 use zen::{
-    ActiveTheme, Alert, Badge, BadgeVariant, Button, ButtonVariant, Card, Input, ScrollArea,
-    TextSize, Tone, ZenTextExt,
+    ActiveTheme, Alert, Badge, Button, ButtonVariant, Card, Input, ScrollArea, TextSize, Tone,
+    ZenTextExt,
 };
 
 use crate::{
     board::head,
     frame::{MARGIN, TOP},
-    root::Root,
+    root::{Page, Root},
 };
 
 #[derive(Default)]
@@ -187,11 +187,18 @@ impl Root {
                             .on_click(cx.listener(|this, _, _, cx| this.check_aiostreams(cx))),
                     )
             }));
-        let addons = self.addons.iter().map(|addon| {
-            Badge::new()
-                .variant(BadgeVariant::Outline)
-                .child(addon.name.clone())
-        });
+        let addons = Card::new()
+            .p(px(20.0))
+            .flex()
+            .items_center()
+            .justify_between()
+            .child(format!("{} installed", self.addons.len()))
+            .child(
+                Button::new("to-addons")
+                    .variant(ButtonVariant::Outline)
+                    .child("Open")
+                    .on_click(cx.listener(|this, _, window, cx| this.go(Page::Addons, window, cx))),
+            );
         ScrollArea::new("account")
             .size_full()
             .child(
@@ -203,19 +210,8 @@ impl Root {
                     .child(div().px(px(MARGIN)).pb(px(28.0)).child(account))
                     .child(head("AIOStreams", "", cx))
                     .child(div().px(px(MARGIN)).pb(px(28.0)).child(aiostreams))
-                    .child(head(
-                        "Addons",
-                        format!("{} installed", self.addons.len()),
-                        cx,
-                    ))
-                    .child(
-                        div()
-                            .px(px(MARGIN))
-                            .flex()
-                            .flex_wrap()
-                            .gap(px(8.0))
-                            .children(addons),
-                    ),
+                    .child(head("Addons", "", cx))
+                    .child(div().px(px(MARGIN)).child(addons)),
             )
             .into_any_element()
     }

@@ -5,8 +5,8 @@ use std::{
     time::{Duration, Instant},
 };
 
-use aiostreams::{Known, SearchData, Stream};
-use bridge::{Addon, Episode, Title, ToWatch};
+use aiostreams::{Known, Note, Said, SearchData, Stream, SubtitleFile};
+use bridge::{Addon, Episode, Leads, PlainStream, Title, ToWatch};
 use gpui::{AppContext, Context, Window};
 use player::Media;
 use url::Url;
@@ -30,10 +30,63 @@ pub enum Streams {
     Failed(String),
 }
 
-#[derive(Clone)]
+/// What the addons have of one film or episode, as far as they've answered.
 pub struct Found {
     at: Instant,
+    /// AIOStreams' own first, then the others' as they come: nothing that's there moves.
     data: Arc<SearchData>,
+    /// AIOStreams is still to answer.
+    first: bool,
+    /// How many are, with it.
+    waiting: usize,
+    /// Why AIOStreams has nothing.
+    trouble: Option<String>,
+    thens: Vec<Then>,
+}
+
+impl Found {
+    /// What there is to show. AIOStreams' answer is waited for, and all of them if none plays.
+    fn streams(&self) -> Streams {
+        let plays = self.data.results.iter().any(|one| one.playable().is_ok());
+        if self.waiting > 0 && (self.first || !plays) {
+            return Streams::Waiting;
+        }
+        match &self.trouble {
+            Some(why) if self.data.results.is_empty() => Streams::Failed(why.clone()),
+            _ => Streams::Ready(self.data.clone()),
+        }
+    }
+
+    /// AIOStreams' own. What others said already goes after it.
+    fn add_first(&mut self, answer: Result<SearchData, String>) {
+        self.first = false;
+        self.at = Instant::now();
+        self.trouble = answer.as_ref().err().cloned();
+        let others = std::mem::take(&mut self.data);
+        self.add("AIOStreams", answer);
+        self.add("", Ok(Arc::unwrap_or_clone(others)));
+    }
+
+    fn add(&mut self, addon: &str, answer: Result<SearchData, String>) {
+        let data = Arc::make_mut(&mut self.data);
+        match answer {
+            Ok(new) => {
+                // Some pass on what another has.
+                let had: Vec<_> = data
+                    .results
+                    .iter()
+                    .filter_map(|one| one.url.clone())
+                    .collect();
+                let is_new = |one: &Stream| one.url.as_ref().is_none_or(|url| !had.contains(url));
+                data.results.extend(new.results.into_iter().filter(is_new));
+                data.errors.extend(new.errors);
+            }
+            Err(why) => data.errors.push(Note {
+                title: addon.to_owned(),
+                description: why,
+            }),
+        }
+    }
 }
 
 /// What to do with what was found: [`Streams::Ready`] or [`Streams::Failed`].
@@ -63,6 +116,39 @@ fn is_aiostreams(addon: &Addon) -> bool {
     aiostreams::Account::from_manifest(&addon.link).is_some()
 }
 
+/// Another addon's stream, in the way AIOStreams has them.
+fn plain(stream: PlainStream, addon: &str, link: &Url) -> Stream {
+    let mut made = Stream {
+        addon: Some(addon.to_owned()),
+        from: Some(link.clone()),
+        filename: stream.filename.clone(),
+        video_hash: stream.video_hash,
+        size: stream.size.map(|size| size as f64),
+        binge_group: stream.binge_group,
+        request_headers: stream.headers,
+        subtitles: stream
+            .subtitles
+            .into_iter()
+            .map(|(url, lang)| SubtitleFile { url, lang })
+            .collect(),
+        ..Stream::default()
+    };
+    match stream.leads {
+        Leads::Video(url) => made.url = Some(url.into()),
+        Leads::Page(url) => made.external_url = Some(url.into()),
+        Leads::Torrent(hash) => made.info_hash = Some(hash),
+        Leads::Usenet => made.nzb_url = Some(String::new()),
+        Leads::Nowhere => {}
+    }
+    let said = Said {
+        name: &stream.name,
+        about: &stream.about,
+        filename: stream.filename.as_deref(),
+    };
+    said.tell(&mut made);
+    made
+}
+
 impl Root {
     /// Finds releases of `video` for the title's page, which shows them as they come.
     pub fn find_streams(&mut self, video: String, window: &mut Window, cx: &mut Context<Self>) {
@@ -89,7 +175,8 @@ impl Root {
         self.streams_for(&kind, video, then, window, cx);
     }
 
-    /// Asks AIOStreams for `video`, unless it was asked lately or is being asked.
+    /// Asks AIOStreams for `video` and every other addon that has streams, unless they were asked
+    /// lately or are being asked.
     pub fn streams_for(
         &mut self,
         kind: &str,
@@ -98,47 +185,115 @@ impl Root {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.found.retain(|_, found| found.at.elapsed() < FRESH);
-        if let Some(found) = self.found.get(&video) {
-            let found = Streams::Ready(found.data.clone());
-            return then(self, found, window, cx);
-        }
-        let Some(client) = self.aiostreams.clone() else {
-            let why = "Install the AIOStreams addon in your Stremio account to find streams.";
-            return then(self, Streams::Failed(why.into()), window, cx);
-        };
-        if let Some(waiting) = self.asking.get_mut(&video) {
-            waiting.push(then);
+        let lately = |found: &Found| found.waiting > 0 || found.at.elapsed() < FRESH;
+        self.found.retain(|_, found| lately(found));
+        if let Some(found) = self.found.get_mut(&video) {
+            match found.streams() {
+                Streams::Waiting => found.thens.push(then),
+                streams => then(self, streams, window, cx),
+            }
             return;
         }
-        self.asking.insert(video.clone(), vec![then]);
+        let mut others = self.bridge.read(|model| model.have_streams(kind, &video));
+        others.retain(|addon| !is_aiostreams(addon));
+        let client = self.aiostreams.clone();
+        if client.is_none() && others.is_empty() {
+            let why = "None of your addons has streams. Install one that does, like AIOStreams.";
+            return then(self, Streams::Failed(why.into()), window, cx);
+        }
+        let found = Found {
+            at: Instant::now(),
+            data: Arc::default(),
+            first: client.is_some(),
+            waiting: others.len() + usize::from(client.is_some()),
+            trouble: None,
+            thens: vec![then],
+        };
+        self.found.insert(video.clone(), found);
+        let tokio = self.bridge.tokio();
+        for addon in others {
+            let (name, link) = (addon.name.clone(), addon.link.clone());
+            let job = tokio.spawn(addon.streams(kind.to_owned(), video.clone()));
+            let video = video.clone();
+            cx.spawn_in(window, async move |this, cx| {
+                let answer = job.await.unwrap_or(Err("Asking it stopped.".into()));
+                let answer = answer.map(|streams| SearchData {
+                    results: streams
+                        .into_iter()
+                        .map(|stream| plain(stream, &name, &link))
+                        .collect(),
+                    ..SearchData::default()
+                });
+                let _ = this.update_in(cx, |this, window, cx| {
+                    this.came(&video, |found| found.add(&name, answer), window, cx);
+                });
+            })
+            .detach();
+        }
+        let Some(client) = client else { return };
         let asked = Instant::now();
-        let job = self.bridge.tokio().spawn({
+        let job = tokio.spawn({
             let (kind, video) = (kind.to_owned(), video.clone());
             async move { client.search(&kind, &video).await }
         });
         cx.spawn_in(window, async move |this, cx| {
-            let answer = job.await;
+            let answer = match job.await {
+                Ok(answer) => answer.map_err(|error| error.to_string()),
+                Err(_) => Err("The search stopped".into()),
+            };
             let _ = this.update_in(cx, |this, window, cx| {
-                let streams = match answer {
-                    Ok(Ok(data)) => {
-                        this.speed.searched(asked.elapsed());
-                        let found = Found {
-                            at: Instant::now(),
-                            data: Arc::new(data),
-                        };
-                        this.found.insert(video.clone(), found.clone());
-                        Streams::Ready(found.data)
-                    }
-                    Ok(Err(error)) => Streams::Failed(error.to_string()),
-                    Err(_) => Streams::Failed("The search stopped".into()),
-                };
-                for then in this.asking.remove(&video).unwrap_or_default() {
-                    then(this, streams.clone(), window, cx);
+                if answer.is_ok() {
+                    this.speed.searched(asked.elapsed());
                 }
+                this.came(&video, |found| found.add_first(answer), window, cx);
             });
         })
         .detach();
+    }
+
+    /// An addon has answered about `video`.
+    fn came(
+        &mut self,
+        video: &str,
+        add: impl FnOnce(&mut Found),
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(found) = self.found.get_mut(video) else {
+            return;
+        };
+        add(found);
+        found.waiting -= 1;
+        let streams = found.streams();
+        if matches!(streams, Streams::Waiting) {
+            return;
+        }
+        let thens = std::mem::take(&mut found.thens);
+        if matches!(streams, Streams::Failed(_)) {
+            // To be asked again the next time.
+            self.found.remove(video);
+        }
+        if thens.is_empty()
+            && let Some(page) = &mut self.title
+            && page.video().is_some_and(|own| own == video)
+        {
+            page.streams = streams.clone();
+        }
+        for then in thens {
+            then(self, streams.clone(), window, cx);
+        }
+        cx.notify();
+    }
+
+    /// How many addons are still being asked about `video`.
+    pub fn still_asked(&self, video: Option<&String>) -> usize {
+        let found = video.and_then(|video| self.found.get(video));
+        found.map_or(0, |found| found.waiting)
+    }
+
+    /// What's found now may be of addons that have gone, or lack those that came.
+    pub fn forget_found(&mut self) {
+        self.found.retain(|_, found| found.waiting > 0);
     }
 
     /// `asks` as `stream` has it, from its beginning. Or why it doesn't play.
@@ -154,10 +309,14 @@ impl Root {
             kind: title.kind.clone(),
             title: title.key().to_owned(),
             video,
-            addon: match self.addons.iter().find(|addon| is_aiostreams(addon)) {
-                Some(addon) => addon.link.clone(),
+            addon: match (
+                &stream.from,
+                self.addons.iter().find(|addon| is_aiostreams(addon)),
+            ) {
+                (Some(link), _) => link.clone(),
+                (None, Some(addon)) => addon.link.clone(),
                 // Only with the account that's for testing.
-                None => link.clone(),
+                (None, None) => link.clone(),
             },
             link: link.clone(),
             headers: stream.request_headers.clone(),
@@ -257,7 +416,7 @@ impl Root {
                             }
                             Ok(stream)
                         }
-                        None => Err("AIOStreams has no release of it that plays.".to_owned()),
+                        None => Err("There's no release of it that plays.".to_owned()),
                     }
                 }
                 Streams::Failed(why) => Err(why),
@@ -283,5 +442,89 @@ impl Root {
             }
         });
         self.streams_for(&title.kind, video, then, window, cx);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn some(links: &[&str]) -> Result<SearchData, String> {
+        let results = links.iter().map(|link| Stream {
+            url: link.starts_with("http").then(|| (*link).to_owned()),
+            info_hash: Some((*link).to_owned()),
+            ..Stream::default()
+        });
+        Ok(SearchData {
+            results: results.collect(),
+            ..SearchData::default()
+        })
+    }
+
+    fn asked(first: bool, waiting: usize) -> Found {
+        Found {
+            at: Instant::now(),
+            data: Arc::default(),
+            first,
+            waiting,
+            trouble: None,
+            thens: vec![],
+        }
+    }
+
+    fn shown(found: &Found) -> Option<Vec<String>> {
+        match found.streams() {
+            Streams::Ready(data) => {
+                let hashes = data.results.iter().filter_map(|one| one.info_hash.clone());
+                Some(hashes.collect())
+            }
+            _ => None,
+        }
+    }
+
+    #[test]
+    fn aiostreams_comes_first_and_nothing_moves_after_it() {
+        let mut found = asked(true, 3);
+        found.add("One", some(&["http://one/1"]));
+        found.waiting = 2;
+        assert_eq!(shown(&found), None);
+        found.add_first(some(&["http://aio/1", "http://aio/2"]));
+        found.waiting = 1;
+        let now = ["http://aio/1", "http://aio/2", "http://one/1"];
+        assert_eq!(shown(&found).unwrap(), now);
+        // What's there already isn't listed twice.
+        found.add("Two", some(&["http://aio/2", "http://two/1"]));
+        found.waiting = 0;
+        assert_eq!(shown(&found).unwrap()[..3], now);
+        assert_eq!(shown(&found).unwrap()[3..], ["http://two/1"]);
+    }
+
+    #[test]
+    fn waits_for_all_while_nothing_plays() {
+        let mut found = asked(true, 2);
+        found.add_first(some(&["a torrent"]));
+        found.waiting = 1;
+        assert_eq!(shown(&found), None);
+        found.add("One", Err("It took too long to answer.".into()));
+        found.waiting = 0;
+        assert_eq!(shown(&found).unwrap(), ["a torrent"]);
+    }
+
+    #[test]
+    fn says_why_only_when_theres_nothing() {
+        let mut found = asked(true, 2);
+        found.add_first(Err("It can't be reached".into()));
+        found.waiting = 1;
+        assert!(matches!(found.streams(), Streams::Waiting));
+        let mut none = asked(true, 1);
+        none.add_first(Err("It can't be reached".into()));
+        none.waiting = 0;
+        assert!(matches!(none.streams(), Streams::Failed(_)));
+        found.add("One", some(&["http://one/1"]));
+        found.waiting = 0;
+        let Streams::Ready(data) = found.streams() else {
+            panic!("there's one that plays");
+        };
+        assert_eq!(data.errors[0].title, "AIOStreams");
     }
 }

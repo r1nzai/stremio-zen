@@ -26,6 +26,12 @@ pub struct Looks {
     /// Which kind of title is shown in the library: a [`bridge::Title`]'s, or None for all.
     pub library_kind: Option<String>,
     pub library_which: Which,
+    /// The catalog last looked through in Discover.
+    pub discover: Option<bridge::Spot>,
+    /// How large posters are, in percent of the usual.
+    pub posters: Option<u32>,
+    /// One of Zen's presets.
+    pub colour: Option<String>,
 }
 
 /// Where the window is when it isn't maximized, and whether it is.

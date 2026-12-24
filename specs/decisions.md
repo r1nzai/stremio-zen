@@ -40,3 +40,6 @@ Newest last. Change one by adding a new entry that names the old.
 | 34 | 2026-12-24 | One running copy for each data folder | Two would write over each other's files, and a double click on a shortcut shouldn't open two |
 | 35 | 2026-12-24 | A release picked by hand is taken for the whole film or series from then on, before AIOStreams' best. What Play took by itself counts only while it's halfway | Rinzai: "it doesnt seem to remember which debrid i chose". See [aiostreams.md](aiostreams.md) |
 | 36 | 2026-12-24 | The app opens as it was left, but on Board and without what was typed | Rinzai: "does it remember which tab i chose in library?" See [design.md](design.md#whats-remembered) |
+| 37 | 2026-12-24 | Other addons' streams go after AIOStreams' as they come, and aren't sorted in among them | Its order is the user's own ranking, and nothing on screen should move. See [addons.md](addons.md) |
+| 38 | 2026-12-24 | `stremio://` links aren't taken over from the official app; a pasted one works | It would change how the PC opens them while both are installed |
+| 39 | 2026-12-24 | Addons have a page of their own, apart from the account and from Settings | It's where things are looked for in the official app too, and what's there is long |

@@ -2,15 +2,18 @@
 //! clock ([`DesktopEnv`]), starts it ([`Bridge`]), and turns its state into what the screens draw
 //! ([`Title`], [`Row`]). See `specs/architecture.md`.
 
+mod addons;
 mod cache;
 mod choices;
 mod env;
+mod explore;
 mod kept;
 mod library;
 mod marks;
 mod merge;
 mod model;
 mod offered;
+mod plain;
 mod runtime;
 mod settings;
 mod skip;
@@ -19,16 +22,19 @@ mod timing;
 mod views;
 mod watching;
 
+pub use addons::{Plugin, PluginList, addon_link, look_at};
 pub use choices::{ForRelease, ForTitle, Ours, Picked, Subtitles, Timing};
 pub use env::DesktopEnv;
+pub use explore::{Choice, Explore, Filling, Filter, Place, Spot};
 pub use kept::{Kept, Order, plain_name};
 pub use library::Standing;
 pub use marks::{Marks, Seen};
 pub use merge::{Merged, merge};
 pub use model::{AppModel, AppModelField as Field};
 pub use offered::{Offered, StremioSays};
+pub use plain::{Leads, PlainStream};
 pub use runtime::{Bridge, Change, StartError, error_text};
-pub use settings::{Autoplay, Tastes};
+pub use settings::{Autoplay, Playback, Tastes};
 pub use skip::SkipTimes;
 pub use stremio_core::runtime::msg::Event;
 pub use timing::HostTiming;

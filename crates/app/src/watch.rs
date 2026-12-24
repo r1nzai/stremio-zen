@@ -15,7 +15,7 @@ mod tracks;
 
 use std::time::{Duration, Instant};
 
-use bridge::{Autoplay, Bridge, Details, Moment, Ours, Title, ToWatch, Watching};
+use bridge::{Autoplay, Bridge, Details, Moment, Ours, Playback, Title, ToWatch, Watching};
 use futures::{StreamExt, channel::mpsc::unbounded};
 use gpui::{
     AnyElement, Bounds, Context, CursorStyle, DispatchPhase, Entity, EventEmitter, ExternalPaths,
@@ -40,6 +40,7 @@ use crate::{
     look::{OnPicture, round, round_card},
     mini::{Mini, Place},
     remembered::{change, looks},
+    tastes::HasTastes,
 };
 
 /// The controls go this long after the pointer stops.
@@ -52,9 +53,6 @@ const EACH_SMALL: Duration = Duration::from_millis(1000);
 const PATIENCE: Duration = Duration::from_millis(400);
 /// As tall as `PlayerBar` is with buttons in it.
 const BAR: f32 = 65.0;
-const STEP: f64 = 10.0;
-/// With Shift.
-const SHORT_STEP: f64 = 3.0;
 /// A seek that hasn't got there by now went somewhere else.
 const LOST: Duration = Duration::from_secs(20);
 /// Space held this long plays faster, and let go before that pauses.
@@ -132,6 +130,9 @@ pub struct Watch {
     /// The series it's of, once core has it.
     series: Option<Details>,
     autoplay: Autoplay,
+    playback: Playback,
+    /// Paused because the window was minimized.
+    out_of_sight: bool,
     tracks: Tracks,
     skips: Skips,
     ours: Ours,
@@ -271,6 +272,12 @@ impl Watch {
         }
         state.speed = tracks.title.speed.unwrap_or(1.0);
         player.set_speed(state.speed);
+        let playback = bridge.read(|model| model.playback());
+        player.set_decoding(playback.hardware, playback.passthrough);
+        cx.observe_window_visibility(window, |this, visibility, _, cx| {
+            this.seen(visibility.is_visible(), cx);
+        })
+        .detach();
         let this = Self {
             state,
             player: Some(player),
@@ -278,6 +285,8 @@ impl Watch {
             under: Some(under),
             kept: Some(bridge.watching(asked.keep.clone())),
             autoplay: bridge.read(|model| model.autoplay()),
+            playback,
+            out_of_sight: false,
             bridge,
             asked,
             series: None,
@@ -510,6 +519,16 @@ impl Watch {
         // Nobody left it in a corner to look at its last picture.
         if over && !goes_on && self.mini.is_some() {
             self.close(window, cx);
+        }
+    }
+
+    /// The window was minimized, or is back.
+    fn seen(&mut self, visible: bool, cx: &mut Context<Self>) {
+        let pauses = !visible && self.playback.pause_minimized && !self.state.paused;
+        let goes_on = visible && self.out_of_sight && self.state.paused;
+        self.out_of_sight = pauses;
+        if pauses || goes_on {
+            self.pause(cx);
         }
     }
 
@@ -923,8 +942,8 @@ impl Watch {
         if held.shift {
             match key {
                 "=" | "+" => self.size_by(10, cx),
-                "left" => self.seek(-SHORT_STEP, cx),
-                "right" => self.seek(SHORT_STEP, cx),
+                "left" => self.seek(-f64::from(self.playback.short_step), cx),
+                "right" => self.seek(f64::from(self.playback.short_step), cx),
                 "n" => self.go_next(cx),
                 "p" => self.go_back_one(cx),
                 _ => return,
@@ -934,8 +953,8 @@ impl Watch {
         match key {
             "space" => self.space_down(event.is_held, cx),
             "k" => self.pause(cx),
-            "left" | "j" => self.seek(-STEP, cx),
-            "right" | "l" => self.seek(STEP, cx),
+            "left" | "j" => self.seek(-f64::from(self.playback.step), cx),
+            "right" | "l" => self.seek(f64::from(self.playback.step), cx),
             "up" => self.volume_by(5.0, cx),
             "down" => self.volume_by(-5.0, cx),
             "m" => self.mute(cx),

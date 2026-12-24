@@ -1,16 +1,17 @@
 //! The bar under the picture.
 
-use gpui::{Context, IntoElement, Window, div, prelude::*, px, white};
+use gpui::{Context, IntoElement, SharedString, Window, div, prelude::*, px, white};
 use player::{LOUDEST, Phase};
 use subtitles::language;
 use zen::{Button, ButtonSize, ButtonVariant, Icon, IconName, PlayerBar, SeekBar, Slider, Tooltip};
 
-use super::{STEP, Watch, side::Side, tracks::sound_in_short};
+use super::{Watch, side::Side, tracks::sound_in_short};
 use crate::frame::hint;
 
 impl Watch {
     pub(super) fn bar(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let state = &self.state;
+        let step = self.playback.step;
         // Narrower, the seek bar keeps its room and the rest gives way: words first, then what
         // the arrows and the wheel do too.
         let width = window.viewport_size().width;
@@ -42,17 +43,17 @@ impl Watch {
             .when(width >= px(1000.0), |bar| {
                 bar.child(button(
                     "behind",
-                    "10 seconds back (←)",
+                    format!("{step} seconds back (←)"),
                     Icon::new(IconName::Backward),
                     cx,
-                    |this, _, cx| this.seek(-STEP, cx),
+                    |this, _, cx| this.seek(-f64::from(this.playback.step), cx),
                 ))
                 .child(button(
                     "ahead",
-                    "10 seconds on (→)",
+                    format!("{step} seconds on (→)"),
                     Icon::new(IconName::Forward),
                     cx,
-                    |this, _, cx| this.seek(STEP, cx),
+                    |this, _, cx| this.seek(f64::from(this.playback.step), cx),
                 ))
             })
             .child(
@@ -202,16 +203,17 @@ impl Watch {
 /// One of the bar's buttons, which say what they do when pointed at.
 fn button(
     id: &'static str,
-    says: &'static str,
+    says: impl Into<SharedString>,
     icon: Icon,
     cx: &mut Context<Watch>,
     does: impl Fn(&mut Watch, &mut Window, &mut Context<Watch>) + 'static,
 ) -> Tooltip {
+    let says = says.into();
     let button = Button::new(id)
         .variant(ButtonVariant::Ghost)
         .size(ButtonSize::Icon)
         .focusable(false)
-        .label(says)
+        .label(says.clone())
         .child(icon.size(px(22.0)))
         .on_click(cx.listener(move |this, _, window, cx| does(this, window, cx)));
     hint(id, says, button)

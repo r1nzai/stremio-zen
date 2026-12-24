@@ -10,8 +10,8 @@ use player::Look;
 use subtitles::language;
 use zen::{
     ActiveTheme, Badge, BadgeVariant, Button, ButtonSize, ButtonVariant, Icon, IconName,
-    PressableExt, ScrollArea, Segmented, SegmentedItem, Select, SelectItem, Slider, Spinner,
-    TextSize, Toggle, ZenTextExt, format_duration,
+    PressableExt, ScrollArea, Segmented, SegmentedItem, Select, Spinner, TextSize, ZenTextExt,
+    format_duration,
 };
 
 use super::{
@@ -21,6 +21,7 @@ use super::{
 };
 use crate::frame::TOP;
 use crate::look::{OnPicture, round, round_card};
+use crate::tastes::{self, HasTastes};
 
 /// With the space beside it.
 pub const PANEL: f32 = 420.0;
@@ -47,17 +48,26 @@ impl Side {
     }
 }
 
-const TEXTS: [(&str, &str); 4] = [
-    ("White", "#FFFFFFFF"),
-    ("Soft", "#D9D9D9FF"),
-    ("Yellow", "#FFE066FF"),
-    ("Green", "#9BE88FFF"),
-];
-const BEHIND: [(&str, &str); 3] = [
-    ("Nothing", "#00000000"),
-    ("Shade", "#00000099"),
-    ("Black", "#000000FF"),
-];
+impl HasTastes for Watch {
+    fn tastes(&self) -> &Tastes {
+        &self.tracks.tastes
+    }
+
+    fn taste(&mut self, cx: &mut Context<Self>, change: impl FnOnce(&mut Tastes)) {
+        change(&mut self.tracks.tastes);
+        self.bridge.set_tastes(self.tracks.tastes.clone());
+        self.look();
+        self.wake(cx);
+    }
+
+    fn list(&self, list: Select, cx: &mut Context<Self>) -> gpui::Div {
+        self.list(list, cx)
+    }
+
+    fn chosen(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.chosen(window, cx);
+    }
+}
 
 impl Watch {
     /// Opens it, or closes it when it's what is open.
@@ -646,207 +656,19 @@ impl Watch {
 
     /// How all subtitles look. The picture shows it at once.
     fn look_part(&self, cx: &mut Context<Self>) -> AnyElement {
-        let tastes = &self.tracks.tastes;
-        let slide = |id: &'static str,
-                     name: &'static str,
-                     value: u8,
-                     range: (f64, f64),
-                     set: fn(&mut Tastes, u8),
-                     cx: &mut Context<Self>| {
-            let this = cx.weak_entity();
-            field(
-                name,
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(12.0))
-                    .child(
-                        div().w(px(160.0)).child(
-                            Slider::new(id)
-                                .label(name)
-                                .range(range.0, range.1)
-                                .step(1.0)
-                                .value(f64::from(value))
-                                .on_change(move |to, _, cx| {
-                                    let _ = this.update(cx, |this, cx| {
-                                        this.taste(cx, |tastes| set(tastes, to as u8));
-                                    });
-                                }),
-                        ),
-                    )
-                    .child(
-                        div()
-                            .w(px(40.0))
-                            .text_right()
-                            .text(TextSize::Sm)
-                            .tabular_nums()
-                            .child(format!("{value}%")),
-                    ),
-            )
-        };
-        let one_of = |id: &'static str,
-                      name: &'static str,
-                      all: &[(&'static str, &'static str)],
-                      now: &str,
-                      set: fn(&mut Tastes, String),
-                      cx: &mut Context<Self>| {
-            let this = cx.weak_entity();
-            let now = all
-                .iter()
-                .find(|(_, colour)| colour.eq_ignore_ascii_case(now));
-            field(
-                name,
-                Segmented::new(
-                    id,
-                    all.iter()
-                        .map(|(name, colour)| SegmentedItem::new(*colour).child(*name))
-                        .collect::<Vec<_>>(),
-                )
-                .aria_label(name)
-                .value(now.map(|(_, colour)| *colour))
-                .on_change(move |to, _, cx| {
-                    let to = to.to_string();
-                    let _ = this.update(cx, |this, cx| this.taste(cx, |tastes| set(tastes, to)));
-                }),
-            )
-        };
-        let part = section("Look", cx)
-            .child(slide(
-                "size",
-                "Size",
-                tastes.size,
-                (50.0, 250.0),
-                |t, to| t.size = to,
-                cx,
-            ))
-            .child(slide(
-                "height",
-                "Height",
-                tastes.up,
-                (0.0, 90.0),
-                |t, to| t.up = to,
-                cx,
-            ))
-            .child(one_of(
-                "colour",
-                "Colour",
-                &TEXTS,
-                &tastes.text,
-                |t, to| t.text = to,
-                cx,
-            ))
-            .child(one_of(
-                "behind",
-                "Behind",
-                &BEHIND,
-                &tastes.behind,
-                |t, to| t.behind = to,
-                cx,
-            ))
-            .child(self.switch("bold", "Bold", tastes.bold, |t, on| t.bold = on, cx))
-            .child(self.switch(
-                "over-theirs",
-                "Apply to styled subtitles too",
-                tastes.over_theirs,
-                |t, on| t.over_theirs = on,
-                cx,
-            ));
-        part.into_any_element()
-    }
-
-    fn switch(
-        &self,
-        id: &'static str,
-        name: &'static str,
-        on: bool,
-        set: fn(&mut Tastes, bool),
-        cx: &mut Context<Self>,
-    ) -> gpui::Div {
-        let this = cx.weak_entity();
-        field(
-            name,
-            Toggle::new(id)
-                .checked(on)
-                .label(name)
-                .on_change(move |on, _, cx| {
-                    let _ = this.update(cx, |this, cx| this.taste(cx, |tastes| set(tastes, on)));
-                }),
-        )
+        let settings = tastes::look(self, cx).into_iter();
+        let part = section("Look", cx);
+        part.children(settings.map(|one| field(one.name, one.control)))
+            .into_any_element()
     }
 
     /// The languages to choose by themselves, in every film.
     pub(super) fn wanted_languages(&self, subtitles: bool, cx: &mut Context<Self>) -> AnyElement {
-        let tastes = &self.tracks.tastes;
-        let now = if subtitles {
-            &tastes.subtitles
-        } else {
-            &tastes.audio
-        };
-        let choose = |place: usize, cx: &mut Context<Self>| {
-            let this = cx.weak_entity();
-            let none = match (subtitles, place) {
-                (false, 0) => "The film's own",
-                _ => "None",
-            };
-            let value = now[place]
-                .as_deref()
-                .map(language::code)
-                .unwrap_or_default();
-            let names = language::all();
-            let id = match (subtitles, place) {
-                (true, 0) => "subtitles-first",
-                (true, _) => "subtitles-second",
-                (false, 0) => "sound-first",
-                _ => "sound-second",
-            };
-            let list = Select::new(id)
-                .value(Some(value))
-                .item(SelectItem::new("", none))
-                .items(
-                    names
-                        .into_iter()
-                        .map(|(code, name)| SelectItem::new(code, name)),
-                )
-                .on_change(move |to: &SharedString, window, cx| {
-                    let to = (!to.is_empty()).then(|| to.to_string());
-                    let _ = this.update(cx, |this, cx| {
-                        this.chosen(window, cx);
-                        this.taste(cx, |tastes| {
-                            let all = if subtitles {
-                                &mut tastes.subtitles
-                            } else {
-                                &mut tastes.audio
-                            };
-                            all[place] = to;
-                        });
-                    });
-                })
-                .w(px(190.0));
-            self.list(list, cx)
-        };
-        let part = section("Default languages", cx);
-        let part = if subtitles {
-            part.child(self.switch(
-                "show-subtitles",
-                "Turn on automatically",
-                tastes.show_subtitles,
-                |t, on| t.show_subtitles = on,
-                cx,
-            ))
-        } else {
-            part
-        };
-        part.child(field("First choice", choose(0, cx)))
-            .child(field("Second choice", choose(1, cx)))
+        let settings = tastes::languages(self, subtitles, cx).into_iter();
+        section("Default languages", cx)
+            .children(settings.map(|one| field(one.name, one.control)))
             .child(note("A choice made above is kept for the whole series.", cx).px_0())
             .into_any_element()
-    }
-
-    pub(super) fn taste(&mut self, cx: &mut Context<Self>, change: impl FnOnce(&mut Tastes)) {
-        change(&mut self.tracks.tastes);
-        self.bridge.set_tastes(self.tracks.tastes.clone());
-        self.look();
-        self.wake(cx);
     }
 
     /// Hands mpv the look, clear of the bar while that shows.

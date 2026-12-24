@@ -360,6 +360,10 @@ impl Root {
                 .show(window, cx);
             return;
         };
+        if let Some(page) = stream.page() {
+            cx.open_url(page.as_str());
+            return;
+        }
         let mut asked = match self.ask(page.asks(), stream) {
             Ok(asked) => asked,
             Err(why) => {

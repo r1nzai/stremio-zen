@@ -4,13 +4,16 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod account;
+mod addons;
 mod art;
 mod board;
 mod card;
 mod crashes;
 mod desktop;
+mod discover;
 mod frame;
 mod grid;
+mod keys;
 mod library;
 mod look;
 mod measure;
@@ -20,9 +23,11 @@ mod releases;
 mod remembered;
 mod root;
 mod search;
+mod settings;
 mod shelf;
 mod speed;
 mod streams;
+mod tastes;
 mod title;
 mod update;
 mod watch;
@@ -51,15 +56,18 @@ macro_rules! assets {
 }
 
 assets!(
+    "compass.svg",
     "fullscreen.svg",
     "gauge.svg",
     "home.svg",
     "link.svg",
     "maximize.svg",
     "minimize.svg",
+    "addons.svg",
     "bookmark.svg",
     "person.svg",
     "restore.svg",
+    "settings.svg",
     "next.svg",
     "previous.svg",
     "subtitles.svg",
@@ -126,7 +134,9 @@ fn main() {
         .with_assets(Assets)
         .run(move |cx: &mut App| {
             zen::init(cx);
-            let place = remembered::looks(&bridge).window;
+            let looks = remembered::looks(&bridge);
+            settings::wear(&looks, cx);
+            let place = looks.window;
             let (window_bounds, display_id) = remembered::window(place, cx);
             let options = WindowOptions {
                 window_bounds: Some(window_bounds),

@@ -257,13 +257,13 @@ Read through in stremio-web's player (*confirmed in its source*, 2026-12-24), so
 | Media keys and Windows' media panel | To come, with phase 2's leftovers | |
 | Picture in picture | Phase 8, by Rinzai's word. The small player is ours already | |
 | Clock in the player | To come, with Polish | |
-| Pause when minimized | To come, as a setting, with Settings | |
+| Pause when minimized | In Settings, off by default. It goes on when the window is back | 0.13.0 |
 | Discord activity | No. Nobody asked, and it needs a program of theirs beside it | |
 | Open in another player, download, cast to a device or a TV | No. This is the player; ask for it and it's a row here again | |
 | Magnet link, torrent statistics | No. Links only, there are no torrents (decision 5) | |
 | Live TV guide | No, until an addon of Rinzai's has live channels | |
 | Gamepad, landscape lock | No. A PC with a keyboard and a mouse | |
-| List of shortcuts, Ctrl+/ | Hints on the buttons name their keys; the list comes with Settings | |
+| List of shortcuts, Ctrl+/ | In Settings, and at the end of the Playback tab | 0.13.0 |
 
 ## Playing something
 
@@ -278,7 +278,7 @@ Read through in stremio-web's player (*confirmed in its source*, 2026-12-24), so
 | Key | Does |
 | --- | --- |
 | Space, K | Play or pause. Space held: twice the speed until it's let go |
-| Left, Right, J, L | 10 s back or on; with Shift, the arrows go 3 s |
+| Left, Right, J, L | 10 s back or on; with Shift, the arrows go 3 s. Settings has other steps |
 | Up, Down, the wheel | Volume, to 200% |
 | M | Mute |
 | S, A, D | Subtitles, sound, playback |

@@ -5,13 +5,13 @@ What each screen does. How it looks is in [design.md](design.md); what it's judg
 | Screen | Core model | Must do |
 | --- | --- | --- |
 | Board | `continue_watching_preview`, `board` (`CatalogsWithExtra`) | Continue Watching first, then Trakt rows, then catalogs. `LoadRange` for rows in view and ahead. Next page as a row reaches its end |
-| Discover | `discover` (`CatalogWithFilters`) | Type, catalog and genre; endless poster grid |
+| Discover | `discover` (`CatalogWithFilters`) | Type, catalog and genre; endless poster grid. Built in 0.13.0, [below](#discover) |
 | Details | `meta_details` | Film or series, seasons and episodes, one main button, streams from the AIOStreams API with other addons' after them |
 | Search | `search` (`CatalogsWithExtra` with a search extra) | As you type, merged best matches, then by addon |
 | Library | Core's library as it is, not its `LibraryWithFilters` ([design.md](design.md#library)) | By kind, by how far it's watched, by name, five orders. Built in 0.12.0 |
 | Calendar | `calendar` | Episodes by day. Phase 8 |
-| Addons | `installed_addons`, `remote_addons`, `addon_details` | See [addons.md](addons.md) |
-| Settings | `ctx.profile.settings` and ours | Accounts, playback, subtitles, appearance |
+| Addons | The account's addons as they are; their `addon_catalog`s | See [addons.md](addons.md). Built in 0.13.0 |
+| Settings | `ctx.profile.settings` and ours | Playback, sound, subtitles, look, keys. Built in 0.13.0, [below](#settings). The account has a page of its own |
 
 **Images.** GPUI's `img` can load from a URL but keeps nothing on disk. We add a cache: memory for what's on screen, disk for the rest. Decode off the main thread at the size drawn. Cancel what scrolls away. A failed poster shows the title on a plain card.
 
@@ -48,3 +48,36 @@ Rinzai, 2026-12-24: "i dont have a way to remove or hide something from my conti
 - [x] It stays in the library, and an addon's own id finds the record kept under the IMDb one.
 - [x] Tab, Enter, Shift+F10 and the arrows reach all of it.
 - [ ] *PC:* the official app and Trakt show what's expected.
+
+## Discover
+
+Any catalog of any addon: the kind, the catalog under its addon's name, and what the addon lets it be narrowed by (genre, year). Posters in the same grid as the library's, page after page: the next one is asked for some lines before the end is in view. **See all** at a row of Board goes there. Changing the kind keeps the catalog and the genre where the addon has them for that kind too.
+
+- If a page fails, what's there stays, and *Try again* asks for all of it again behind it.
+- Three pages in a row without anything new are the end: some addons answer every page with the first (*inferred*, from the protocol: nothing says that a page is the last).
+- The kind and the catalog are remembered for the next start, by the addon's id and not its link, which can hold a password.
+
+## Settings
+
+From the menu at the right, or Ctrl+comma. Sections at the left, over the page in a narrow window. Everything takes effect at once, also in the small player.
+
+| Section | Has |
+| --- | --- |
+| Playback | The next episode by itself, and how long before the end it's announced. Skipping intros without asking. How far the arrows go, also with Shift. Pause when minimized. Decoding on the graphics card |
+| Sound | Two languages to choose by themselves. Dolby and DTS as they are, for a receiver |
+| Subtitles | On by themselves, two languages, and how they look, with a line to see it on |
+| Look | The posters' size (80, 100, 120 or 135%), and the colour: Zen's presets |
+| Keys | All of them; Ctrl+/ opens it, and the player's Playback tab has its own |
+| About | The version and commit, Updates, Speed, the log, the data's folder, the licences |
+
+What core has a setting for is kept there (`crates/bridge/src/settings.rs`). Those stay on this PC: core doesn't send settings to the account (*confirmed* in its source). The controls for sound and subtitles are the same code as the player's panel (`crates/app/src/tastes.rs`), so the two can't differ.
+
+Settings of the official app that aren't here: the streaming server's and external players (there is no server), the interface language, profiles, Discord and the gamepad. Blurring what isn't watched yet, and a rotating spotlight, which we don't want ([design.md](design.md)).
+
+**Escape** closes a list or a dialog that's open, and only then leaves the page.
+
+**Checks** (Linux and Wine, on a made-up account, 2026-12-24):
+- [x] Each control changes what it says, and it's there after a restart.
+- [x] The arrow keys go as far as chosen, in what's already playing. A hidden window pauses it and goes on when it's back.
+- [x] Narrow and wide windows.
+- [ ] *PC:* Dolby and DTS to a receiver; decoding with and without the graphics card; minimizing.

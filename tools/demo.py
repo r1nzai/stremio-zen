@@ -42,6 +42,7 @@ FIRST = "Silent Paper Hollow Amber Winter Glass Second Northern Velvet Broken Di
 LAST = "Harbour Kingdom Letters Orchard Signal Garden Machine River Lantern Meridian".split()
 FILMS = [f"{a} {b}" for a in FIRST for b in LAST]
 random.Random(7).shuffle(FILMS)
+GENRES = ["Mystery", "Comedy", "Drama", "Science fiction"]
 
 ADDONS = {
     # name, delay in seconds, catalogs
@@ -125,6 +126,32 @@ def releases():
             stream.update(url=None, infoHash="0" * 40, cached=None)
         found.append(stream)
     return found
+
+
+def plain_streams():
+    """As most addons say it: in words, with the file's name in the middle."""
+    return [
+        {"name": "[RD+] Plain\n4k DV", "title": "A.Film.2160p.WEB-DL.DDP5.1.DV.H.265-PLAIN.mkv\n👤 12 💾 17.4 GB ⚙️ Site\n🇬🇧 / 🇮🇳",
+         "url": f"{BASE}/video.mkv?plain", "behaviorHints": {"filename": "A.Film.2160p.WEB-DL.DDP5.1.DV.H.265-PLAIN.mkv", "bingeGroup": "plain|4k"}},
+        {"name": "[RD download] Plain\n1080p", "title": "A.Film.1080p.BluRay.x264-PLAIN.mkv\n💾 9.8 GB", "url": f"{BASE}/video.mkv?plain2"},
+        {"name": "Plain\n720p", "title": "A film, from a server", "infoHash": "1" * 40},
+        {"name": "Plain", "title": "A film without any details", "url": f"{BASE}/video.mkv?plain3"},
+    ]
+
+
+def others():
+    """Addons that aren't installed yet. The first has streams, the second only leads to a shop."""
+    def one(path, id, name, about, resources, **hints):
+        return {"transportUrl": f"{BASE}/{path}/manifest.json", "flags": {"official": path == "shop"}, "manifest": {
+            "id": id, "name": name, "version": "1.2.3", "description": about, "types": ["movie", "series"],
+            "resources": resources, "catalogs": [], "idPrefixes": ["tt"], "behaviorHints": hints,
+            "logo": f"{BASE}/poster/{len(name)}.png"}}
+    return [
+        one("plain", "plain", "Plain Streams", "Streams as most addons say them.", ["stream"], configurable=True),
+        one("shop", "shop", "Shop Window", "Where a film can be rented.\nIt opens in a browser.", ["stream"]),
+        one("unset", "unset", "Needs a Key", "Nothing until it has been set up.", ["stream"], configurable=True, configurationRequired=True),
+    ] + [one(f"extra{n}", f"extra{n}", f"{FILMS[n]} Addon", "One more of a long list, with a description that goes on for "
+             "longer than there's room for in one line of the list.", ["catalog", "meta"]) for n in range(60)]
 
 
 def captions(video):
@@ -216,6 +243,20 @@ class Server(BaseHTTPRequestHandler):
                     for s in (1, 2) for e in range(1, 9)
                 ]
             return self.send({"meta": meta})
+        if parts[-1] == "manifest.json":
+            found = [a["manifest"] for a in ACCOUNT if a["transportUrl"].endswith("/" + "/".join(parts))]
+            found += [a["manifest"] for a in others() if a["transportUrl"].endswith("/" + "/".join(parts))]
+            time.sleep(0.6)
+            return self.send(found[0]) if found else self.send({"error": "not here"}, status=404)
+        if parts[-1] == "configure":
+            return self.send(b"<h1>Set it up here</h1>", "text/html")
+        if parts[0] == "one" and parts[1] == "addon_catalog":
+            time.sleep(0.8)
+            return self.send({"addons": [a for a in others() if parts[3] == "community.json" or a["flags"]["official"]]})
+        if parts[0] in ("plain", "shop") and "stream" in parts:
+            time.sleep(3 if parts[0] == "plain" else 0.4)
+            return self.send({"streams": plain_streams() if parts[0] == "plain" else [
+                {"name": "Shop", "title": "Rent it", "externalUrl": f"{BASE}/shop/page"}]})
         self.send({"error": "not here"}, status=404)
 
     def catalog(self, addon, rest):
@@ -228,6 +269,14 @@ class Server(BaseHTTPRequestHandler):
         if "search" in extra:
             words = extra["search"].lower().split()
             wanted = [n for n in wanted if all(w in FILMS[n].lower() for w in words)]
+        elif addon == "one":
+            # Pages of 30, by genre; the third page of Mystery never comes.
+            genre, skip = extra.get("genre"), int(extra.get("skip", 0))
+            if genre in GENRES[1:]:
+                wanted = [n for n in wanted if n % 3 == GENRES.index(genre) - 1]
+            if genre == "Mystery" and skip >= 60:
+                return self.send(b"<html>", "text/html", 502)
+            return self.send({"metas": [film(n, addon) for n in wanted[skip:skip + 30]]})
         else:
             offset = {"one": 0, "two": 11, "three": 30}[addon] + len(rest[1])
             wanted = wanted[offset:] + wanted[:offset]
@@ -279,7 +328,11 @@ class Stremio(BaseHTTPRequestHandler):
         elif what == "getUser":
             result = user()
         elif what == "addonCollectionGet":
-            result = {"addons": profile(), "lastModified": "2026-12-01T00:00:00.000Z"}
+            result = {"addons": ACCOUNT, "lastModified": "2026-12-01T00:00:00.000Z"}
+        elif what == "addonCollectionSet":
+            ACCOUNT[:] = asked["addons"]
+            print("the account's addons:", [a["manifest"]["name"] for a in ACCOUNT], flush=True)
+            result = {"success": True}
         elif what in ("datastoreMeta", "datastoreGet"):
             result = []
         else:
@@ -313,12 +366,22 @@ def stremio(folder):
     threading.Thread(target=server.serve_forever, daemon=True).start()
 
 
+# What the account has. It changes as addons are installed and removed.
+ACCOUNT = []
+
+
 def profile():
     def manifest(id, name, catalogs, resources):
         return {
             "id": id, "name": name, "version": "1.0.0", "types": ["movie", "series"], "resources": resources,
             "idPrefixes": ["tt"],
-            "catalogs": [{"type": t, "id": i, "name": n, "extra": [{"name": "search"}]} for t, i, n in catalogs],
+            "catalogs": [
+                {"type": t, "id": i, "name": n, "extra": [{"name": "search"}] + (
+                    [{"name": "skip"}, {"name": "genre", "options": GENRES}] if id == "one" else [])}
+                for t, i, n in catalogs
+            ],
+            "addonCatalogs": [{"type": t, "id": i, "name": i.capitalize()} for i in ("official", "community")
+                              for t in ("movie", "all")] if id == "one" else [],
         }
 
     addons = [
@@ -403,11 +466,12 @@ def library():
 
 def main():
     folder = sys.argv[1]
+    ACCOUNT[:] = profile()
     Server.video = sys.argv[2] if len(sys.argv) > 2 else None
     core = os.path.join(folder, "core")
     os.makedirs(core, exist_ok=True)
     files = {
-        "profile": {"auth": STREMIO and {"key": "made-up", "user": user()}, "addons": profile(), "settings": SETTINGS},
+        "profile": {"auth": STREMIO and {"key": "made-up", "user": user()}, "addons": ACCOUNT, "settings": SETTINGS},
         "library_recent": library(),
         "notifications": {
             "uid": "made-up" if STREMIO else None, "created": "2026-12-01T00:00:00Z", "lastUpdated": None,

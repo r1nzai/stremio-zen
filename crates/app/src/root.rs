@@ -10,7 +10,7 @@ use std::{
 use bridge::{Addon, Bridge, Change, Event, Field, Marks, Title};
 use futures::{StreamExt, channel::mpsc::UnboundedReceiver};
 use gpui::{
-    AppContext, Context, Entity, FocusHandle, IntoElement, KeyDownEvent, MouseButton,
+    AppContext, Context, Entity, FocusHandle, IntoElement, KeyDownEvent, Keystroke, MouseButton,
     NavigationDirection, ParentElement, Render, SharedString, Styled, Task, WeakEntity, Window,
     WindowBackgroundAppearance, div, prelude::*, px,
 };
@@ -18,16 +18,19 @@ use zen::{ActiveTheme, Backdrop, PageTransition, Toast, Toaster, Tone};
 
 use crate::{
     account::AccountForm,
+    addons::Addons,
     art::Art,
     board::Board,
+    discover::Discover,
     frame::{MARGIN, place},
     library::Library,
     menus::Later,
     mini::with_hole,
     remembered::looks,
     search::Search,
+    settings::{Section, Settings},
     speed::Speed,
-    streams::{Found, Then},
+    streams::Found,
     title::TitlePage,
     update::Updates,
     watch::{Asked, Happened, Watch},
@@ -42,12 +45,15 @@ const SETTLE: Duration = Duration::from_millis(500);
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Page {
     Board,
+    Discover,
     Library,
     Search,
     Title,
     Speed,
     Updates,
     Account,
+    Addons,
+    Settings,
 }
 
 impl Page {
@@ -55,7 +61,12 @@ impl Page {
     pub fn has_a_way_back(self) -> bool {
         matches!(
             self,
-            Self::Title | Self::Speed | Self::Updates | Self::Account
+            Self::Title
+                | Self::Speed
+                | Self::Updates
+                | Self::Account
+                | Self::Addons
+                | Self::Settings
         )
     }
 
@@ -75,6 +86,7 @@ pub struct Root {
     pub focus: FocusHandle,
     pub board: Board,
     pub search: Search,
+    pub discover: Discover,
     pub library: Library,
     /// Goes up as its search box is to be emptied.
     pub library_typed: usize,
@@ -82,13 +94,14 @@ pub struct Root {
     /// Streams found lately, by film or episode.
     pub found: HashMap<String, Found>,
     /// Being searched for, and what waits for it.
-    pub asking: HashMap<String, Vec<Then>>,
     pub addons: Vec<Addon>,
     pub email: Option<String>,
     /// From the installed AIOStreams addon.
     pub aiostreams: Option<aiostreams::Client>,
     pub account: AccountForm,
     pub speed: Speed,
+    pub settings: Settings,
+    pub addon_page: Addons,
     pub updates: Updates,
     pub later: Later,
     /// How posters are marked, by title, until something changes.
@@ -99,6 +112,8 @@ pub struct Root {
     refresh: Option<Task<()>>,
     /// Until the window has stopped being moved.
     pub moved: Option<Task<()>>,
+    /// Escape is Zen's for now.
+    passes_escape: bool,
     _changes: Task<()>,
 }
 
@@ -131,16 +146,18 @@ impl Root {
             focus,
             board: Board::default(),
             search: Search::new(cx),
+            discover: Discover::default(),
             library: Library::new(bridge.ours().library, looks(&bridge)),
             library_typed: 0,
             title: None,
             found: HashMap::new(),
-            asking: HashMap::new(),
             addons: vec![],
             email: None,
             aiostreams: None,
             account: AccountForm::default(),
             speed: Speed::new(started),
+            settings: Settings::new(&bridge, &folder),
+            addon_page: Addons::default(),
             updates: Updates::new(&folder),
             later: Later::default(),
             marks: RefCell::default(),
@@ -148,6 +165,7 @@ impl Root {
             next: None,
             refresh: None,
             moved: None,
+            passes_escape: false,
             _changes: Self::listen(changes, window, cx),
             bridge,
         };
@@ -210,8 +228,18 @@ impl Root {
         if fields.contains(&Field::Board) || fields.contains(&Field::ContinueWatching) {
             self.read_board(cx);
         }
-        if fields.contains(&Field::Ctx) && self.page == Page::Library {
-            self.read_library();
+        if fields.contains(&Field::Ctx) {
+            match self.page {
+                Page::Library => self.read_library(),
+                Page::Addons => self.read_addons(),
+                Page::Settings => self.read_settings(),
+                _ => {}
+            }
+        }
+        if self.page == Page::Discover
+            && (fields.contains(&Field::Discover) || fields.contains(&Field::Ctx))
+        {
+            self.read_discover();
         }
         if fields.contains(&Field::Search) {
             self.read_search();
@@ -236,6 +264,14 @@ impl Root {
                 }
             }
             Event::AddonsPulledFromAPI { .. } => self.refresh_soon(window, cx),
+            Event::AddonInstalled { id, .. } | Event::AddonUpgraded { id, .. } => {
+                self.told_of_addon(&id, true, window, cx);
+                self.refresh_soon(window, cx);
+            }
+            Event::AddonUninstalled { id, .. } => {
+                self.told_of_addon(&id, false, window, cx);
+                self.refresh_soon(window, cx);
+            }
             Event::Error { error, .. } => {
                 let text = bridge::error_text(&error);
                 tracing::warn!("core: {text}");
@@ -268,12 +304,12 @@ impl Root {
             .bridge
             .read(|model| (model.addons(), model.email().map(str::to_owned)));
         if addons != self.addons {
+            self.forget_found();
             let account = addons
                 .iter()
                 .find_map(|addon| aiostreams::Account::from_manifest(&addon.link))
                 .or_else(from_environment);
             if account.as_ref() != self.aiostreams.as_ref().map(|client| client.account()) {
-                self.found.clear();
                 self.aiostreams = account.and_then(|account| aiostreams::Client::new(account).ok());
             }
         }
@@ -282,6 +318,7 @@ impl Root {
 
     pub fn busy(&self) -> bool {
         self.page == Page::Board && self.board.loading()
+            || self.page == Page::Discover && self.discover.loading()
             || self.page == Page::Search && self.search.waiting() > 0
     }
 
@@ -298,10 +335,19 @@ impl Root {
             self.focus.focus(window, cx);
         }
         self.page = page;
-        if page == Page::Library {
-            self.read_library();
-        }
+        self.read_page();
         cx.notify();
+    }
+
+    /// These two are read only while they're looked at.
+    fn read_page(&mut self) {
+        match self.page {
+            Page::Discover => self.read_discover(),
+            Page::Library => self.read_library(),
+            Page::Settings => self.read_settings(),
+            Page::Addons => self.read_addons(),
+            _ => {}
+        }
     }
 
     pub fn back(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -313,12 +359,11 @@ impl Root {
             self.title = None;
         }
         self.page = page;
-        if page == Page::Library {
-            self.read_library();
-        }
+        self.read_page();
         self.focus.focus(window, cx);
         // To the poster it was opened from.
         match page {
+            Page::Discover => self.discover.grid.come_back(window, cx),
             Page::Library => self.library.grid.come_back(window, cx),
             Page::Search => self.search.grid.come_back(window, cx),
             _ => {}
@@ -432,10 +477,30 @@ impl Root {
         }
     }
 
+    /// An open list or dialog is closed by Escape, and nothing else is. Zen does that with a key
+    /// that nobody has taken, and only then says whether there was one: so it's asked first.
+    fn escape(this: &WeakEntity<Self>, key: Keystroke, window: &mut Window, cx: &mut gpui::App) {
+        let pass = |on: bool, cx: &mut gpui::App| {
+            let _ = this.update(cx, |this, _| this.passes_escape = on);
+        };
+        pass(true, cx);
+        let taken = window.dispatch_keystroke(key, cx);
+        pass(false, cx);
+        if !taken {
+            let _ = this.update(cx, |this, cx| this.back(window, cx));
+        }
+    }
+
     fn key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let key = &event.keystroke;
         match key.key.as_str() {
-            "escape" if self.page.has_a_way_back() => self.back(window, cx),
+            "escape" if self.page.has_a_way_back() => {
+                if self.passes_escape {
+                    return;
+                }
+                let (this, key) = (cx.weak_entity(), key.clone());
+                window.defer(cx, move |window, cx| Self::escape(&this, key, window, cx));
+            }
             "left" if key.modifiers.alt => self.back(window, cx),
             "f" | "k" | "l" if key.modifiers.control => self.search.focus.focus(window, cx),
             "space" | "enter" if key.modifiers.control => {
@@ -451,9 +516,14 @@ impl Root {
                 self.focus.focus(window, cx);
                 self.go(place(digit).unwrap_or(self.page), window, cx);
             }
+            "," if key.modifiers.control => self.open_settings(None, window, cx),
+            "/" if key.modifiers.control => {
+                self.open_settings(Some(Section::Keys), window, cx);
+            }
             "f11" => window.toggle_fullscreen(),
             "down" if !key.modifiers.modified() => {
                 let grid = match self.page {
+                    Page::Discover => &self.discover.grid,
                     Page::Library => &self.library.grid,
                     Page::Search => &self.search.grid,
                     _ => return,
@@ -479,6 +549,10 @@ impl Render for Root {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.speed.drawn(&self.board);
         tracing::trace!("drawing {:?}", self.page);
+        // What had it may have gone, and the keys would go nowhere.
+        if window.focused(cx).is_none() && self.watch.is_none() {
+            self.focus.focus(window, cx);
+        }
         let t = cx.theme().tokens;
         let whole = div()
             .relative()
@@ -498,12 +572,15 @@ impl Render for Root {
             .and_then(|watch| watch.read(cx).hole(window));
         let page = match self.page {
             Page::Board => self.board_page(window, cx),
+            Page::Discover => self.discover_page(window, cx),
             Page::Library => self.library_page(window, cx),
             Page::Search => self.search_page(window, cx),
             Page::Title => self.title_page(window, cx),
             Page::Speed => self.speed_page(window, cx),
             Page::Updates => self.updates_page(window, cx),
             Page::Account => self.account_page(window, cx),
+            Page::Addons => self.addons_page(window, cx),
+            Page::Settings => self.settings_page(window, cx),
         };
         let which = match (&self.page, &self.title) {
             (Page::Title, Some(title)) => format!("title {}", title.title.id),

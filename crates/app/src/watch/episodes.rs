@@ -76,7 +76,20 @@ impl Watch {
             (self.series, self.autoplay) = (series, autoplay);
             cx.notify();
         }
+        self.read_settings();
         self.read_tracks(cx);
+    }
+
+    /// What was changed on the Settings page, while this plays in its corner.
+    fn read_settings(&mut self) {
+        self.ours = self.bridge.ours();
+        let playback = self.bridge.read(|model| model.playback());
+        if playback != self.playback {
+            self.playback = playback;
+            if let Some(player) = &self.player {
+                player.set_decoding(playback.hardware, playback.passthrough);
+            }
+        }
     }
 
     fn episodes(&self) -> &[Episode] {

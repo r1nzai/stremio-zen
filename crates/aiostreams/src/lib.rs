@@ -3,8 +3,10 @@
 
 mod client;
 mod pick;
+mod plain;
 mod types;
 
 pub use client::{Account, Client, Error, Health};
 pub use pick::{Again, Choice, Known, play_best};
-pub use types::{MediaTrack, Note, ParsedFile, SearchData, Stream, Unplayable};
+pub use plain::Said;
+pub use types::{MediaTrack, Note, ParsedFile, SearchData, Stream, SubtitleFile, Unplayable};

@@ -28,7 +28,7 @@ Decide at the end: keep the two-window player, or go for `NativeView` in the for
 
 ## 3. Browse (2 to 3 weeks)
 
-- [ ] Board, Discover, Details, Search, Library, Addons, Settings.
+- [x] Board, Discover, Details, Search, Library, Addons, Settings. *Seen on Linux and under Wine; the PC has seen Board, Details and Search.*
 - [ ] Board painted from the last snapshot: M1, M2, M3.
 - [ ] Everything reachable by keyboard; position kept on going back.
 - [ ] Library changes show up in the official app on another device.

@@ -186,6 +186,7 @@ impl Root {
             "search-page",
             search.results.len(),
             (head, 44.0),
+            None,
             foot,
             |at, size, focus, window, cx| {
                 let title = &search.results[at].title;

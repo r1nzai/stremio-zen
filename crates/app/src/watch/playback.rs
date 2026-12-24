@@ -7,6 +7,8 @@ use zen::{
     TextSize, Toggle, ZenTextExt, format_duration,
 };
 
+use crate::keys;
+
 use super::{
     Watch,
     side::{field, note, pick_row, section},
@@ -208,6 +210,12 @@ impl Watch {
             parts.push(part.into_any_element());
         }
         parts.push(info.into_any_element());
+        parts.push(
+            section("Keys", cx)
+                .gap(px(2.0))
+                .children(keys::PLAYER.iter().map(keys::line))
+                .into_any_element(),
+        );
         self.scrolls(parts)
     }
 

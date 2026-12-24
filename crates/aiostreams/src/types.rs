@@ -78,6 +78,12 @@ pub struct Stream {
 
     #[serde(deserialize_with = "null_default")]
     pub request_headers: HashMap<String, String>,
+    /// How an addon other than AIOStreams describes it, in its own words.
+    #[serde(skip)]
+    pub said: Option<String>,
+    /// And that addon's link: a credential like the stream's own.
+    #[serde(skip)]
+    pub from: Option<Url>,
     #[serde(deserialize_with = "null_default")]
     pub parsed_file: ParsedFile,
 }
@@ -173,6 +179,13 @@ impl Stream {
         })
     }
 
+    /// The page it opens in a browser, if that's what it does.
+    pub fn page(&self) -> Option<Url> {
+        let url = Url::parse(self.external_url.as_deref()?).ok()?;
+        (self.playable() == Err(Unplayable::External) && matches!(url.scheme(), "http" | "https"))
+            .then_some(url)
+    }
+
     /// The size as people say it: `18.2 GB`.
     pub fn size_label(&self) -> Option<String> {
         let bytes = self.size.filter(|size| *size > 0.0)?;
@@ -209,7 +222,7 @@ impl Stream {
                 .map(|cached| if cached { "cached" } else { "not cached" }.to_owned()),
         );
         if parts.is_empty() {
-            parts.extend(self.filename.clone());
+            parts.extend(self.filename.clone().or_else(|| self.said.clone()));
         }
         parts.join(" · ")
     }

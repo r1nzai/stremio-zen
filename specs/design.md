@@ -22,9 +22,9 @@ Built from Zen v0.57.0 for GPUI, in Zen's own look: dark glass, hairline borders
 
 **Everything is in the title bar.** There was a side bar of 72 px too, with four icons in it. Rinzai, 2026-12-24: "isnt the sidebar really a waste of space here since we already have things to show up top?" It was: 5% of a 1320 px window for one page to go to and three that are opened now and then. Since 0.10.0 the posters have it. In code: `app/src/frame.rs`.
 
-- **Left: the places**, in the order of Ctrl+1, 2, 3. Board and Library now; Discover stands between them once it exists, and never before.
+- **Left: the places**, in the order of Ctrl+1, 2, 3. Board, Discover, Library. Only the one that shows is named where the window is narrower than 1060 px.
 - **Middle: the search box**, on every page, and Ctrl+K. No Search among the places: a second way in was one too many ("search is redundant here").
-- **Right: the account**, its first letter in a circle, or a figure when signed out. Its menu says who is signed in and holds Account and addons, Updates and Speed, and Settings once built. A dot on the circle says there's a new version, and so does a badge on Updates in the menu.
+- **Right: the account**, its first letter in a circle, or a figure when signed out. Its menu says who is signed in and holds Account, Addons, Settings, Updates and Speed. A dot on the circle says there's a new version, and so does a badge on Updates in the menu.
 - **Then the window's buttons**, as wide as Windows', with its snap layouts. What's empty between all these drags the window.
 - **A page with a name of its own** (a title, Account, Updates, Speed) has Back and the name after the places, which shrink to their icons and stay where they were. Back, Esc, Alt+Left and the mouse's back button leave it for the page it was opened from: from a title to Account and back is the same title, where it was.
 - **Narrow**, under 972 px, the search box steps aside for a name, as an icon; pressing that or Ctrl+K brings it back. The smallest window, 720 px, has room for three places as icons, Back, a name, the icon and the account.
@@ -56,7 +56,7 @@ Where it still differs, and why:
 
 The part seen most, so it gets the most care.
 
-- 2:3, 168 px wide by default, setting from 132 to 220. Zen's card radius, hairline border.
+- 2:3, 168 px wide by default; Settings has 134, 202 and 227 beside it. Zen's card radius, hairline border.
 - At rest: artwork, and what the account knows of it ([below](#marks-on-a-poster)).
 - Hover or focus: lifts 2%, border lights, title and year appear on glass at the bottom with a round **Play** and a **⋯** menu (watchlist, library, mark watched, details). Neighbours don't move.
 - No poster: the title set in the card on a muted ground.
@@ -166,7 +166,9 @@ Rinzai, 2026-12-24: "does it remember which tab i chose in library?" It didn't, 
 | The release, sound, subtitles and speed chosen for a title | The season looked at. A series opens at what's next to watch |
 | The volume, up to 100% | A louder one, which was for one title's sound; and mute, or the next film would seem broken |
 | The window's place, its size, and whether it was maximized | Fullscreen: that was for a film |
-| The small player's corner and size | Filters of Discover, once it's there: only the kind and the catalog |
+| The small player's corner and size | Discover's genre and other filters |
+| Discover: the kind and the catalog | |
+| The posters' size and the colour, from Settings | |
 
 If the display that the window was on is gone, it opens in the middle of the main one. All of it is in one file of our own, `core/stremio_zen_choices.json`; in code `app/src/remembered.rs` and `bridge/src/choices.rs`.
 

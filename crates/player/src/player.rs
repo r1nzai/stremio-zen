@@ -380,6 +380,19 @@ impl Player {
         self.mpv.set("audio-delay", &format!("{seconds:.3}"));
     }
 
+    /// Whether the graphics card decodes, where it can, and whether the sound goes to the receiver
+    /// as it's in the file.
+    pub fn set_decoding(&self, hardware: bool, passthrough: bool) {
+        let hwdec = if hardware { "auto-safe" } else { "no" };
+        self.mpv.set("hwdec", hwdec);
+        let codecs = if passthrough {
+            "ac3,eac3,truehd,dts,dts-hd"
+        } else {
+            ""
+        };
+        self.mpv.set("audio-spdif", codecs);
+    }
+
     pub fn set_look(&self, look: &Look) {
         let see_through = look.behind.len() == 9 && look.behind.ends_with("00");
         let border = if see_through {

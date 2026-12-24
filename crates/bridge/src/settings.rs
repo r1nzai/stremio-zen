@@ -12,6 +12,21 @@ pub struct Autoplay {
     pub notice: f64,
 }
 
+/// How everything plays.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Playback {
+    /// Seconds before the end at which the next episode is announced.
+    pub notice: u32,
+    /// Seconds that an arrow key goes on or back, and with Shift.
+    pub step: u32,
+    pub short_step: u32,
+    pub pause_minimized: bool,
+    /// The graphics card decodes, where it can.
+    pub hardware: bool,
+    /// Dolby and DTS go to the receiver as they are.
+    pub passthrough: bool,
+}
+
 /// Which languages, and how subtitles look: the same for everything that's watched.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Tastes {
@@ -53,6 +68,18 @@ impl AppModel {
         }
     }
 
+    pub fn playback(&self) -> Playback {
+        let settings = &self.ctx.profile.settings;
+        Playback {
+            notice: settings.next_video_notification_duration / 1000,
+            step: settings.seek_time_duration / 1000,
+            short_step: settings.seek_short_time_duration / 1000,
+            pause_minimized: settings.pause_on_minimize,
+            hardware: settings.hardware_decoding,
+            passthrough: settings.audio_passthrough,
+        }
+    }
+
     pub fn autoplay(&self) -> Autoplay {
         let settings = &self.ctx.profile.settings;
         Autoplay {
@@ -65,6 +92,17 @@ impl AppModel {
 impl Bridge {
     pub fn set_autoplay(&self, on: bool) {
         self.change_settings(|settings| settings.binge_watching = on);
+    }
+
+    pub fn set_playback(&self, playback: Playback) {
+        self.change_settings(|settings| {
+            settings.next_video_notification_duration = playback.notice * 1000;
+            settings.seek_time_duration = playback.step * 1000;
+            settings.seek_short_time_duration = playback.short_step * 1000;
+            settings.pause_on_minimize = playback.pause_minimized;
+            settings.hardware_decoding = playback.hardware;
+            settings.audio_passthrough = playback.passthrough;
+        });
     }
 
     pub fn set_tastes(&self, tastes: Tastes) {

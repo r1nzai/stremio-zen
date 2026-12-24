@@ -13,11 +13,12 @@ use gpui::{
     AnyElement, App, Div, FocusHandle, IntoElement, KeyDownEvent, Pixels, ScrollHandle,
     SharedString, Window, div, point, prelude::*, px,
 };
-use zen::{ScrollArea, virtual_rows};
+use zen::{ScrollArea, Skeleton, virtual_rows};
 
 use crate::{
     card,
     frame::{MARGIN, TOP},
+    look::round,
     shelf::GAP,
 };
 
@@ -74,13 +75,14 @@ fn onward(key: &str, at: usize, columns: usize, count: usize) -> Option<usize> {
 
 impl Grid {
     /// `count` posters under `head`, which is `head_height` tall; `poster` makes the one at a place,
-    /// of a size, with the focus it's to take. Also says which were drawn.
+    /// of a size, with the focus it's to take; `tail` follows the last. Also says which were drawn.
     #[allow(clippy::too_many_arguments)]
     pub fn draw(
         &self,
         id: &'static str,
         count: usize,
         (head, head_height): (Div, f32),
+        tail: Option<AnyElement>,
         foot: Pixels,
         mut poster: impl FnMut(usize, (f32, f32), FocusHandle, &mut Window, &mut App) -> AnyElement,
         window: &mut Window,
@@ -146,10 +148,57 @@ impl Grid {
                             .child(div().h(shown.before))
                             .children(lines)
                             .child(div().h(shown.after)),
-                    ),
+                    )
+                    .children(tail),
             )
             .into_any_element();
         (whole, drawn)
+    }
+
+    /// The same page while its posters are on their way.
+    pub fn waiting(
+        &self,
+        id: &'static str,
+        (head, head_height): (Div, f32),
+        window: &Window,
+        cx: &App,
+    ) -> AnyElement {
+        let room = window.viewport_size();
+        let (columns, w, h) = lay(f32::from(room.width) - 2.0 * MARGIN);
+        let lines = (f32::from(room.height) / (h + UNDER)).ceil() as usize;
+        let poster = |line: usize| {
+            move |at: usize| {
+                Skeleton::new(SharedString::from(format!("{id}-{line}-{at}")))
+                    .flex_none()
+                    .w(px(w))
+                    .h(px(h))
+                    .rounded(round(cx))
+            }
+        };
+        let line = |at: usize| {
+            div()
+                .flex_none()
+                .h(px(h + UNDER))
+                .flex()
+                .gap(px(GAP))
+                .children((0..columns).map(poster(at)))
+        };
+        let inside = div()
+            .px(px(MARGIN))
+            .pt(px(TOP + ABOVE))
+            .child(head.h(px(head_height)))
+            .children((0..lines).map(line));
+        // In the same place as with posters, or what's in the head would lose the focus and what
+        // it keeps.
+        div()
+            .size_full()
+            .overflow_hidden()
+            .child(
+                ScrollArea::new(SharedString::from(id))
+                    .size_full()
+                    .child(inside),
+            )
+            .into_any_element()
     }
 
     fn handle(&self, at: usize, cx: &App) -> FocusHandle {
@@ -218,6 +267,25 @@ impl Grid {
         self.focus.borrow_mut().clear();
         self.had.take();
     }
+}
+
+/// `page`, which has no posters, with why in the middle of it. What's chosen stays in reach.
+pub fn over(page: AnyElement, why: impl IntoElement) -> AnyElement {
+    div()
+        .relative()
+        .size_full()
+        .child(page)
+        .child(
+            div()
+                .absolute()
+                .left_0()
+                .right_0()
+                .top(px(300.0))
+                .flex()
+                .justify_center()
+                .child(why),
+        )
+        .into_any_element()
 }
 
 #[cfg(test)]

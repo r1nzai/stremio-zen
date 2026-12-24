@@ -1,7 +1,7 @@
 //! What's round every page: the title bar, which is the app's own and holds all the ways round it.
 
 use gpui::{
-    AnyElement, App, Context, CursorStyle, FontWeight, Hsla, IntoElement, MouseButton,
+    AnyElement, App, Context, CursorStyle, FontWeight, Hsla, IntoElement, MouseButton, Pixels,
     SharedString, Window, WindowControlArea, div, prelude::*, px, rgb, white,
 };
 use zen::{
@@ -20,9 +20,12 @@ pub const TOP: f32 = 56.0;
 pub const MARGIN: f32 = 32.0;
 /// Narrower than this, a page's name and the search box take turns.
 const TIGHT: f32 = 972.0;
+/// Narrower than this, only the page that's shown has its name beside its icon.
+const ROOMY: f32 = 1060.0;
 /// The pages the title bar leads to, each with its key: Ctrl and its place in the row.
-const PLACES: [(Page, &str, &str); 2] = [
+const PLACES: [(Page, &str, &str); 3] = [
     (Page::Board, "Board", "home.svg"),
+    (Page::Discover, "Discover", "compass.svg"),
     (Page::Library, "Library", "bookmark.svg"),
 ];
 
@@ -35,11 +38,12 @@ pub fn place(key: &str) -> Option<Page> {
 impl Root {
     /// Where to go, at the left. With their names on the pages they lead to; on one that has a
     /// name of its own to say, the icons alone, in the same place.
-    fn places(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let named = !self.page.has_a_way_back();
+    fn places(&self, room: Pixels, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let full = room >= px(ROOMY);
         let mut row = div().flex_none().flex().items_center().gap(px(4.0));
         for (at, (page, name, icon)) in PLACES.into_iter().enumerate() {
             let here = self.page == page;
+            let named = here || full && !self.page.has_a_way_back();
             let button = Button::new(name)
                 .variant(if here {
                     ButtonVariant::Secondary
@@ -134,13 +138,15 @@ impl Root {
             .separator()
             .item(item(
                 if self.email.is_some() {
-                    "Account and addons"
+                    "Account"
                 } else {
                     "Sign in"
                 },
                 Icon::path("person.svg"),
                 Page::Account,
             ))
+            .item(item("Addons", Icon::path("addons.svg"), Page::Addons))
+            .item(item("Settings", Icon::path("settings.svg"), Page::Settings))
             .item(
                 item("Updates", Icon::new(IconName::ArrowPath), Page::Updates)
                     .children(new.then(|| Badge::new().child("New version"))),
@@ -152,14 +158,17 @@ impl Root {
         let t = cx.theme().tokens;
         let name = match self.page {
             // Lit in the row of places, and said by the box.
-            Page::Board | Page::Library | Page::Search | Page::Title => "",
+            Page::Board | Page::Discover | Page::Library | Page::Search | Page::Title => "",
             Page::Speed => "Speed",
             Page::Updates => "Updates",
             Page::Account => "Account",
+            Page::Addons => "Addons",
+            Page::Settings => "Settings",
         };
         // A title's name and facts, once they've left the page.
         let title = self.title.as_ref().filter(|_| self.page == Page::Title);
         let shown = title.map_or(0.0, |title| title.in_header(window.viewport_size()));
+        let says = shown > 0.0 || !name.is_empty();
         let name = match title {
             Some(title) if shown > 0.0 => {
                 let facts: Vec<_> = title.number().into_iter().chain(title.facts()).collect();
@@ -190,7 +199,7 @@ impl Root {
         };
         // Where the name and the search box don't both fit, the box waits behind its icon.
         let room = window.viewport_size().width;
-        let small = room < px(TIGHT) && shown > 0.0 && !self.search.focus.is_focused(window);
+        let small = room < px(TIGHT) && says && !self.search.focus.is_focused(window);
         let back = self.page.has_a_way_back().then(|| {
             icon_button("back", "Back", Icon::new(IconName::ArrowLeft))
                 .on_click(cx.listener(|this, _, window, cx| this.back(window, cx)))
@@ -242,7 +251,7 @@ impl Root {
                     .flex()
                     .items_center()
                     .gap(px(8.0))
-                    .child(self.places(cx))
+                    .child(self.places(room, cx))
                     .children(back)
                     .child(
                         div()

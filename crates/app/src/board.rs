@@ -9,7 +9,8 @@ use gpui::{
 };
 use url::Url;
 use zen::{
-    ActiveTheme, Button, EmptyState, Icon, ScrollArea, Skeleton, TextSize, ZenTextExt, virtual_rows,
+    ActiveTheme, Button, ButtonSize, ButtonVariant, EmptyState, Icon, ScrollArea, Skeleton,
+    TextSize, ZenTextExt, virtual_rows,
 };
 
 use crate::{
@@ -22,7 +23,9 @@ use crate::{
 };
 
 const HEAD: f32 = 44.0;
-const ROW: f32 = HEAD + card::HEIGHT + 32.0;
+fn row_height() -> f32 {
+    HEAD + card::height() + 32.0
+}
 /// Rows asked for beyond those in view, so that scrolling down finds them filled.
 const AHEAD: usize = 5;
 /// Rows asked for at the start.
@@ -128,7 +131,7 @@ impl Root {
                 .into_any_element();
         }
         let resumes = self.resume_row(window, cx);
-        let rows = virtual_rows(&self.board.scroll, shown.len(), px(ROW), window);
+        let rows = virtual_rows(&self.board.scroll, shown.len(), px(row_height()), window);
         if let Some(&last) = shown.get(rows.range.end.saturating_sub(1))
             && last > self.board.seen_to
         {
@@ -218,6 +221,7 @@ impl Root {
             .or_default()
             .clone();
         let row = &self.board.rows[at];
+        let key = row.key.clone();
         let body = match &row.state {
             RowState::Ready(titles) => {
                 let shape = titles.first().map(|title| title.shape).unwrap_or_default();
@@ -226,7 +230,7 @@ impl Root {
                     .draw(
                         format!("row-{at}"),
                         titles.len(),
-                        (card::width(shape), card::HEIGHT),
+                        (card::width(shape), card::height()),
                         MARGIN,
                         |n, window, cx| {
                             let title = &titles[n];
@@ -261,8 +265,21 @@ impl Root {
             RowState::Waiting | RowState::Loading => waiting(&format!("wait-{at}"), cx),
         };
         div()
-            .h(px(ROW))
-            .child(head(row.name.clone(), row.addon.clone(), cx))
+            .h(px(row_height()))
+            .child(
+                head(row.name.clone(), row.addon.clone(), cx).child(
+                    div().flex_1().flex().justify_end().child(
+                        Button::new(("see-all", at))
+                            .variant(ButtonVariant::Ghost)
+                            .size(ButtonSize::Sm)
+                            .label(format!("See all of {}", row.name))
+                            .child("See all")
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                this.see_all(&key, window, cx);
+                            })),
+                    ),
+                ),
+            )
             .child(body)
             .into_any_element()
     }
@@ -298,7 +315,7 @@ pub fn waiting(id: &str, cx: &gpui::App) -> AnyElement {
             Skeleton::new(SharedString::from(format!("{id}-{n}")))
                 .flex_none()
                 .w(px(168.0))
-                .h(px(card::HEIGHT))
+                .h(px(card::height()))
                 .rounded(round(cx))
         }))
         .into_any_element()

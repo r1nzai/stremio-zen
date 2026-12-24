@@ -5,7 +5,10 @@ use gpui::{
     AnyElement, App, Entity, FocusHandle, FontWeight, IntoElement, Pixels, SharedString, Size,
     Window, black, div, img, linear_color_stop, linear_gradient, prelude::*, px, size, white,
 };
-use std::time::Duration;
+use std::{
+    sync::atomic::{AtomicU32, Ordering},
+    time::Duration,
+};
 use url::Url;
 use zen::{ActiveTheme, Badge, Icon, IconName, PressableExt, TextSize, ZenTextExt, ease};
 
@@ -15,14 +18,28 @@ use crate::{
     look::{round, round_inside},
 };
 
-pub const HEIGHT: f32 = 252.0;
+/// In percent of the usual, everywhere posters are.
+static SCALE: AtomicU32 = AtomicU32::new(100);
+
+pub fn set_scale(percent: u32) {
+    SCALE.store(percent, Ordering::Relaxed);
+}
+
+/// Of whole pixels, or the posters' edges would blur.
+fn scaled(usual: f32) -> f32 {
+    (usual * SCALE.load(Ordering::Relaxed) as f32 / 100.0).round()
+}
+
+pub fn height() -> f32 {
+    scaled(252.0)
+}
 
 pub fn width(shape: Shape) -> f32 {
-    match shape {
+    scaled(match shape {
         Shape::Poster => 168.0,
         Shape::Landscape => 448.0,
-        Shape::Square => HEIGHT,
-    }
+        Shape::Square => 252.0,
+    })
 }
 
 pub struct Card<'a> {
@@ -51,7 +68,7 @@ impl<'a> Card<'a> {
         Self {
             id: id.into(),
             title,
-            size: (width(shape), HEIGHT),
+            size: (width(shape), height()),
             picture: None,
             marks: Marks::default(),
             progress: None,

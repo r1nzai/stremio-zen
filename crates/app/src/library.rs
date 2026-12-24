@@ -12,7 +12,7 @@ use zen::{
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    grid::Grid,
+    grid::{Grid, over},
     menus::What,
     remembered::{Looks, change},
     root::{Page, Root},
@@ -176,6 +176,7 @@ impl Root {
             "library",
             library.shown.len(),
             (head, if wide { 100.0 } else { 152.0 }),
+            None,
             foot,
             |at, size, focus, window, cx| {
                 let title = &library.all[library.shown[at]].title;
@@ -190,41 +191,26 @@ impl Root {
         if !library.shown.is_empty() {
             return page;
         }
-        // What's chosen stays in reach, over the empty space.
-        div()
-            .relative()
-            .size_full()
-            .child(page)
-            .child(
-                div()
-                    .absolute()
-                    .left_0()
-                    .right_0()
-                    .top(px(300.0))
-                    .flex()
-                    .justify_center()
-                    .child(
-                        EmptyState::new("Nothing like that in your library").child(
-                            Button::new("show-all")
-                                .variant(ButtonVariant::Outline)
-                                .child("Show everything")
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.library.show(|library| {
-                                        library.kind = None;
-                                        library.which = Which::Any;
-                                        library.looked_for.clear();
-                                    });
-                                    change(&this.bridge, |looks| {
-                                        looks.library_kind = None;
-                                        looks.library_which = Which::Any;
-                                    });
-                                    this.library_typed += 1;
-                                    cx.notify();
-                                })),
-                        ),
-                    ),
-            )
-            .into_any_element()
+        let everything = Button::new("show-all")
+            .variant(ButtonVariant::Outline)
+            .child("Show everything")
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.library.show(|library| {
+                    library.kind = None;
+                    library.which = Which::Any;
+                    library.looked_for.clear();
+                });
+                change(&this.bridge, |looks| {
+                    looks.library_kind = None;
+                    looks.library_which = Which::Any;
+                });
+                this.library_typed += 1;
+                cx.notify();
+            }));
+        over(
+            page,
+            EmptyState::new("Nothing like that in your library").child(everything),
+        )
     }
 
     /// What's shown and in which order: in one line, or in two where there isn't the room.
