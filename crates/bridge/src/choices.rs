@@ -3,6 +3,7 @@
 //!
 //! Core has a place for this too, but only finds it again for a stream with the same link, and a
 //! debrid service gives a new one each time. So it's a file of our own, on this machine alone.
+//! What was seen of a series that core can't say later ([`crate::marks`]) is in it too.
 
 use std::sync::{Arc, Mutex};
 
@@ -80,10 +81,19 @@ pub struct Ours {
     pub skips: bool,
 }
 
+/// Whether a series had anything left to watch when its episodes were last seen here.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub(crate) struct Finished {
+    /// Core's record of its episodes then. With another it says nothing any more.
+    pub when: String,
+    pub all: bool,
+}
+
 #[derive(Default, Serialize, Deserialize)]
 #[serde(default)]
 pub(crate) struct Choices {
     ours: Ours,
+    finished: Vec<(String, Finished)>,
     /// The last one changed is last.
     titles: Vec<(String, ForTitle)>,
     releases: Vec<(String, ForRelease)>,
@@ -122,6 +132,15 @@ impl Bridge {
 
     pub fn set_release(&self, release: &str, choice: ForRelease) {
         self.change_choices(|all| put(&mut all.releases, release, choice, RELEASES));
+    }
+
+    /// By the id in the library.
+    pub(crate) fn finished_for(&self, series: &str) -> Finished {
+        find(&self.choices.lock().expect("choices").finished, series)
+    }
+
+    pub(crate) fn set_finished(&self, series: &str, finished: Finished) {
+        self.change_choices(|all| put(&mut all.finished, series, finished, TITLES));
     }
 
     pub fn ours(&self) -> Ours {

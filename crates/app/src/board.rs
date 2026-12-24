@@ -68,6 +68,7 @@ pub fn still(title: &Title) -> Option<Url> {
 
 impl Root {
     pub fn read_board(&mut self, cx: &mut Context<Self>) {
+        self.marks.borrow_mut().clear();
         let (rows, resumes) = self
             .bridge
             .read(|model| (model.board_rows(), model.resumes()));
@@ -230,7 +231,9 @@ impl Root {
                             let title = &titles[n];
                             let (this, opens) = (this.clone(), title.clone());
                             let menu = title_menu(&this, title, None);
-                            let card = Card::poster(format!("{at}-{n}"), title, shape).draw(
+                            let mut card = Card::poster(format!("{at}-{n}"), title, shape);
+                            card.marks = self.marks(title);
+                            let card = card.draw(
                                 &art,
                                 move |window, cx| {
                                     let _ = this.update(cx, |this, cx| {

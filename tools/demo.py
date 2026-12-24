@@ -18,6 +18,7 @@ their names: `anything.eng.srt`. Without any it makes some up. The addons answer
 the second and third have titles of the first under other ids, as real ones do.
 """
 
+import base64
 import colorsys
 import json
 import os
@@ -77,6 +78,8 @@ def picture(n, width, height):
     hue = n * 0.137 % 1
     top = colorsys.hsv_to_rgb(hue, 0.65, 0.55)
     bottom = colorsys.hsv_to_rgb((hue + 0.12) % 1, 0.8, 0.12)
+    if n % 9 == 4:  # some are nearly white
+        top, bottom = (0.96, 0.94, 0.9), (0.9, 0.92, 0.95)
     x0, y0, r = width * (0.3 + n % 5 / 10), height * (0.25 + n % 3 / 8), min(width, height) * 0.24
     rows = []
     for y in range(height):
@@ -346,8 +349,16 @@ SETTINGS = {
 }
 
 
+def seen(id, episodes):
+    """Core's record of which episodes of a first season were watched."""
+    bits = bytearray(-(-max(episodes) // 8))
+    for episode in episodes:
+        bits[(episode - 1) // 8] |= 1 << (episode - 1) % 8
+    return f"{id}:1:{max(episodes)}:{max(episodes)}:{base64.b64encode(zlib.compress(bytes(bits))).decode()}"
+
+
 def library():
-    """Six titles left halfway."""
+    """Six titles left halfway, and some of every other kind."""
     items = {}
     for i, n in enumerate((3, 0, 7, 2, 11, 5)):
         about = film(n)
@@ -363,6 +374,30 @@ def library():
             },
             "behaviorHints": {},
         }
+    for n, removed, state in (
+        (10, True, {"timesWatched": 1}),
+        (12, False, {}),
+        (13, False, {"timesWatched": 1}),
+        (14, True, {"timeOffset": 3000000, "duration": 6720000}),
+        (39, False, {"timesWatched": 3, "video_id": "tt9000039:1:3", "watched": seen("tt9000039", [1, 2, 3])}),
+        (43, True, {"timesWatched": 2, "video_id": "tt9000043:1:3", "watched": seen("tt9000043", [1, 2])}),
+        (47, False, {}),
+        (51, False, {
+            "timesWatched": 2, "video_id": "tt9000051:1:3", "watched": seen("tt9000051", [1, 2]),
+            "timeOffset": 2000000, "duration": 6720000,
+        }),
+        (55, True, {"timesWatched": 1}),
+    ):
+        about, day = film(n), "2026-11-20T20:00:00Z"
+        items[about["id"]] = {
+            "_id": about["id"], "name": about["name"], "type": about["type"], "poster": about["poster"],
+            "posterShape": "poster", "removed": removed, "temp": removed, "_ctime": day, "_mtime": day,
+            "state": {
+                "lastWatched": day, "timeWatched": 0, "timeOffset": 0, "overallTimeWatched": 0, "timesWatched": 0,
+                "flaggedWatched": 0, "duration": 0, "video_id": None, "watched": None, "noNotif": False, **state,
+            },
+            "behaviorHints": {},
+        }
     return {"uid": "made-up" if STREMIO else None, "items": items}
 
 
@@ -374,6 +409,12 @@ def main():
     files = {
         "profile": {"auth": STREMIO and {"key": "made-up", "user": user()}, "addons": profile(), "settings": SETTINGS},
         "library_recent": library(),
+        "notifications": {
+            "uid": "made-up" if STREMIO else None, "created": "2026-12-01T00:00:00Z", "lastUpdated": None,
+            "items": {"tt9000039": {f"tt9000039:1:{n}": {
+                "metaId": "tt9000039", "videoId": f"tt9000039:1:{n}", "videoReleased": "2026-12-10T00:00:00Z",
+            } for n in (4, 5)}},
+        },
         "schema_version": 31,  # stremio-core's SCHEMA_VERSION
     }
     for name, content in files.items():

@@ -1,6 +1,6 @@
 //! A title as a poster, or as a wide still with how far it's watched.
 
-use bridge::{Shape, Title};
+use bridge::{Marks, Seen, Shape, Title};
 use gpui::{
     AnyElement, App, Entity, FontWeight, IntoElement, SharedString, Size, Window, black, div, img,
     linear_color_stop, linear_gradient, prelude::*, px, size, white,
@@ -9,7 +9,10 @@ use std::time::Duration;
 use url::Url;
 use zen::{ActiveTheme, Icon, IconName, PressableExt, TextSize, ZenTextExt, ease};
 
-use crate::art::{Art, Look};
+use crate::{
+    art::{Art, Look},
+    board::episode,
+};
 
 pub const HEIGHT: f32 = 252.0;
 pub const RADIUS: f32 = 10.0;
@@ -28,6 +31,8 @@ pub struct Card<'a> {
     pub size: (f32, f32),
     /// In place of the title's own poster.
     pub picture: Option<Url>,
+    /// What the account knows of it, in its corners.
+    pub marks: Marks,
     /// 0 to 1, for something left halfway.
     pub progress: Option<f32>,
     /// Whether its name shows without pointing at it.
@@ -46,6 +51,7 @@ impl<'a> Card<'a> {
             title,
             size: (width(shape), HEIGHT),
             picture: None,
+            marks: Marks::default(),
             progress: None,
             named: false,
             note: None,
@@ -75,6 +81,13 @@ impl<'a> Card<'a> {
         let note = self
             .note
             .or_else(|| self.title.year.map(|year| year.to_string()));
+        // In words too, for whoever points at it or has it read out.
+        let words = in_words(&self.marks);
+        let said = words.clone().into_iter().filter(|_| !self.named);
+        let note = Some(note.into_iter().chain(said).collect::<Vec<_>>())
+            .filter(|parts| !parts.is_empty())
+            .map(|parts| parts.join(" · "));
+        let spoken = [vec![name.to_string()], words].concat().join(", ");
         let always = self.named;
         let group = SharedString::from(format!("{}-card", self.id));
         let remove = self.remove.map(|remove| {
@@ -105,7 +118,7 @@ impl<'a> Card<'a> {
         });
         div()
             .id(self.id)
-            .pressable(name.clone(), cx)
+            .pressable(spoken, cx)
             .group(group.clone())
             .relative()
             .w(px(w))
@@ -142,7 +155,13 @@ impl<'a> Card<'a> {
                         .bottom_0()
                         .pt(px(40.0))
                         .px(px(12.0))
-                        .pb(px(if self.progress.is_some() { 16.0 } else { 12.0 }))
+                        .pb(px(if self.progress.is_some() {
+                            16.0
+                        } else if halfway(&self.marks).is_some() {
+                            20.0
+                        } else {
+                            12.0
+                        }))
                         .rounded_b(px(RADIUS))
                         .bg(linear_gradient(
                             180.0,
@@ -171,6 +190,7 @@ impl<'a> Card<'a> {
                 )
             })
             .children(self.progress.map(|done| progress(done, 12.0, cx)))
+            .children(marks(&self.marks, cx))
             // The hairline is on top, so it shows on any picture.
             .child(
                 div()
@@ -185,6 +205,106 @@ impl<'a> Card<'a> {
             .on_click(move |_, window, cx| open(window, cx))
             .into_any_element()
     }
+}
+
+fn halfway(marks: &Marks) -> Option<f32> {
+    match marks.seen {
+        Seen::Begun { done, .. } if done >= 0.01 => Some(done),
+        _ => None,
+    }
+}
+
+fn numbered(id: Option<&String>) -> Option<String> {
+    let (season, number) = episode(id?)?;
+    Some(format!("S{season} E{number}"))
+}
+
+fn in_words(marks: &Marks) -> Vec<String> {
+    let seen = match &marks.seen {
+        Seen::Not => None,
+        Seen::Begun { episode, done } => Some(match numbered(episode.as_ref()) {
+            Some(number) => format!("Up to {number}"),
+            None if *done > 0.0 => format!("{:.0}% watched", (done * 100.0).max(1.0)),
+            None => "Begun".into(),
+        }),
+        Seen::New(1) => Some("1 new episode".into()),
+        Seen::New(n) => Some(format!("{n} new episodes")),
+        Seen::All => Some("Watched".into()),
+    };
+    let kept = marks.in_library.then(|| "In library".to_owned());
+    seen.into_iter().chain(kept).collect()
+}
+
+/// The marks on a poster at rest. White on nearly black glass with a light edge, so they stand on
+/// any picture, and each has a shape or words of its own: a tick for watched, an episode's number
+/// and a bar for begun, a ribbon for the library.
+fn marks(marks: &Marks, cx: &App) -> Vec<AnyElement> {
+    let glass = || {
+        div()
+            .absolute()
+            .top(px(8.0))
+            .h(px(24.0))
+            .min_w(px(24.0))
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded_full()
+            .bg(black().opacity(0.76))
+            .border_1()
+            .border_color(white().opacity(0.2))
+            .text_color(white())
+    };
+    let words = |text: String| {
+        glass()
+            .left(px(8.0))
+            .px(px(8.0))
+            .text(TextSize::Xs)
+            .font_weight(FontWeight::SEMIBOLD)
+            .child(text)
+    };
+    let seen = match &marks.seen {
+        Seen::Not => None,
+        Seen::All => Some(
+            glass()
+                .left(px(8.0))
+                .child(Icon::new(IconName::CheckMicro).size(px(16.0))),
+        ),
+        Seen::New(n) => Some(words(format!("{n} new"))),
+        Seen::Begun { episode, .. } => match numbered(episode.as_ref()) {
+            Some(number) => Some(words(number)),
+            // The bar says it.
+            None if halfway(marks).is_some() => None,
+            None => Some(words("Begun".into())),
+        },
+    };
+    let bar = halfway(marks).map(|done| {
+        div()
+            .absolute()
+            .left(px(8.0))
+            .right(px(8.0))
+            .bottom(px(8.0))
+            .h(px(8.0))
+            .p(px(2.0))
+            .rounded_full()
+            .bg(black().opacity(0.76))
+            .child(
+                div()
+                    .h_full()
+                    .w(gpui::relative(done.clamp(0.04, 1.0)))
+                    .rounded_full()
+                    .bg(cx.theme().tokens.primary.color(1.0)),
+            )
+    });
+    let kept = marks.in_library.then(|| {
+        glass()
+            .right(px(8.0))
+            .child(Icon::path("bookmark.svg").size(px(13.0)))
+    });
+    seen.into_iter()
+        .chain(bar)
+        .chain(kept)
+        .map(IntoElement::into_any_element)
+        .collect()
 }
 
 /// How far it's watched, along the bottom of its picture.

@@ -42,10 +42,32 @@ Checked on Linux at 720, 960 and 1320 px, on every page, signed in and out. *PC:
 The part seen most, so it gets the most care.
 
 - 2:3, 168 px wide by default, setting from 132 to 220. 10 px radius, hairline border.
-- At rest: artwork only. A thin progress bar if started, a small check if watched.
+- At rest: artwork, and what the account knows of it ([below](#marks-on-a-poster)).
 - Hover or focus: lifts 2%, border lights, title and year appear on glass at the bottom with a round **Play** and a **⋯** menu (watchlist, library, mark watched, details). Neighbours don't move.
 - No poster: the title set in the card on a muted ground.
 - Landscape and square shapes keep the same height in a row.
+
+### Marks on a poster
+
+Rinzai, 2026-12-24: "also are we not showing watched and in library markers in the home screen posters?" On every poster, on Board and in Search. Built in 0.11.0. In code: `app/src/card.rs`, and what they say in `bridge/src/marks.rs`.
+
+| Mark | Where | Says |
+| --- | --- | --- |
+| A tick in a circle | Top left | Watched. For a series, nothing is left to watch |
+| "S2 E5" | Top left | A series begun, and the episode it's at. "Begun" where that isn't known |
+| "2 new" | Top left | A series watched to its end, and so many episodes have come since. Core looks for those only for what's in the library |
+| A bar | Bottom | How far into the film, or into that episode |
+| A ribbon in a circle | Top right | In the library |
+
+- **White on nearly black glass with a light edge**, so they stand on a white poster and on a black one. Each has a shape or words of its own: nothing is said by colour alone.
+- Pointing at the poster says the same in words after the year, and so does a screen reader.
+- They change at once: after the menu, its Undo, an episode's tick, and while something plays in the corner.
+- Worked out once after each change and kept, not with every frame, so scrolling costs no more than before.
+- Continue watching has none: its cards say more already.
+
+**A series isn't ticked after one episode.** The official app does that: core counts episodes, and it reads any count as watched (*confirmed in core*, `LibraryItem::watched`). Core's record of the episodes doesn't say how many there are. So the tick is given when its page or the player showed here that every episode that's out was watched, which is remembered until the record changes; or, for a series never opened here, when core has stopped on the last episode it saw watched and has gone on to none, or when it was marked watched as a whole. *What can be missed:* a series ticked episode by episode in the official app shows its episode until its page is opened here once.
+
+Checked on Linux: every mark, on dark, coloured and white posters; the menu, Undo and playback. The rules for a series: `bridge/src/marks.rs` and `bridge/tests/watching.rs`.
 
 ## Board
 

@@ -34,3 +34,4 @@ Newest last. Change one by adding a new entry that names the old.
 | 28 | 2026-12-24 | What's picked while watching is kept in our own file, by series and by release | Core keeps it by link, and debrid links change |
 | 29 | 2026-12-24 | Skipping without asking is off to begin with, and happens once per episode | Stremio's times are what others skipped, not a fact. A wrong one that nobody asked for would lose a scene |
 | 30 | 2026-12-24 | No side bar: places at the left of the title bar, search in the middle, the account and what's seldom opened behind one button at the right | Rinzai: "isnt the sidebar really a waste of space here since we already have things to show up top?" |
+| 31 | 2026-12-24 | A series is marked watched only when nothing is left of it, unlike the official app | One tick for one episode of forty says nothing. See [design.md](design.md) |

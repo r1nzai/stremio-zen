@@ -51,6 +51,7 @@ assets!(
     "link.svg",
     "maximize.svg",
     "minimize.svg",
+    "bookmark.svg",
     "person.svg",
     "restore.svg",
     "next.svg",

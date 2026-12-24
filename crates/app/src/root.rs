@@ -1,12 +1,13 @@
 //! The window: which page shows, and what the pages know.
 
 use std::{
+    cell::RefCell,
     collections::HashMap,
     path::PathBuf,
     time::{Duration, Instant},
 };
 
-use bridge::{Addon, Bridge, Change, Event, Field, Title};
+use bridge::{Addon, Bridge, Change, Event, Field, Marks, Title};
 use futures::{StreamExt, channel::mpsc::UnboundedReceiver};
 use gpui::{
     AppContext, Context, Entity, FocusHandle, IntoElement, KeyDownEvent, MouseButton,
@@ -82,6 +83,8 @@ pub struct Root {
     pub speed: Speed,
     pub updates: Updates,
     pub later: Later,
+    /// How posters are marked, by title, until something changes.
+    pub marks: RefCell<HashMap<String, Marks>>,
     pub watch: Option<Entity<Watch>>,
     /// To play as soon as the one before has let go.
     pub next: Option<Asked>,
@@ -126,6 +129,7 @@ impl Root {
             speed: Speed::new(started),
             updates: Updates::new(&folder),
             later: Later::default(),
+            marks: RefCell::default(),
             watch: None,
             next: None,
             refresh: None,
@@ -181,6 +185,8 @@ impl Root {
         if !events && fields.iter().all(|field| *field == Field::Player) {
             return;
         }
+        self.bridge.note_finished();
+        self.marks.borrow_mut().clear();
         if fields.contains(&Field::Ctx) {
             self.read_profile();
         }

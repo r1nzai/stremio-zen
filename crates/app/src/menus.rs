@@ -5,7 +5,7 @@
 
 use std::time::Duration;
 
-use bridge::{Episode, Standing, Title};
+use bridge::{Episode, Marks, Seen, Standing, Title};
 use gpui::{
     AnyElement, App, ClipboardItem, Context, ElementId, IntoElement, SharedString, WeakEntity,
     Window, div, prelude::*, px,
@@ -290,6 +290,23 @@ impl Root {
     pub fn standing(&self, title: &Title) -> Standing {
         let stands = self.bridge.read(|model| model.standing(title));
         self.later.over(title, stands)
+    }
+
+    /// How a title's poster is marked, with what's waiting to be done as if it were. Worked out once
+    /// after each change: a page asks for every poster in view with every frame.
+    pub fn marks(&self, title: &Title) -> Marks {
+        if let Some(known) = self.marks.borrow().get(title.key()) {
+            return known.clone();
+        }
+        let stopped = self.later.has(What::StopResuming, title);
+        let mut marks = self.bridge.marks(title, stopped);
+        marks.in_library &= !self.later.has(What::LeaveLibrary, title);
+        if self.later.has(What::MarkWatched, title) {
+            marks.seen = Seen::All;
+        }
+        let key = title.key().to_owned();
+        self.marks.borrow_mut().insert(key, marks.clone());
+        marks
     }
 
     /// Shows a change at once and makes it once it can't be undone any more.

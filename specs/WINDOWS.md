@@ -102,6 +102,7 @@ Each line is something only the PC can tell. Write what you see beside it, or ju
 - [ ] Watch five minutes, press Back until it closes: Continue watching has it, with the time left. Play it again: it goes on from there.
 - [ ] The official app has the same time. Watch on there, start this app again: it goes on from there too.
 - [ ] End the app in Task Manager while something plays. Start it: it's at most 5 seconds behind.
+- [ ] Board's posters: a tick on films and series you've finished, an episode's number on series you're in, a ribbon on what's in your library. Tell me of one that's wrong.
 - [ ] Start an episode of a well-known series: *Skip intro* comes with the titles and ends where they end. If it never comes, the log says whether Stremio answered.
 - [ ] Skip to the last minute of an episode you did watch, and let it end: it has a tick, and Continue watching has the next one.
 

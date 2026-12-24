@@ -192,6 +192,7 @@ impl Root {
                         );
                         card.size = (w, h);
                         card.named = true;
+                        card.marks = self.marks(&found.title);
                         let kind = if title.kind == "movie" {
                             "Film"
                         } else {

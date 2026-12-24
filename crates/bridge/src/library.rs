@@ -45,7 +45,7 @@ impl AppModel {
     }
 
     /// The account's own record of it, under the id it's opened with or the addon's own.
-    fn kept(&self, title: &Title) -> Option<&LibraryItem> {
+    pub(crate) fn kept(&self, title: &Title) -> Option<&LibraryItem> {
         let items = &self.ctx.library.items;
         let item = items.get(title.key()).or_else(|| items.get(&title.id))?;
         Some(self.live(item))

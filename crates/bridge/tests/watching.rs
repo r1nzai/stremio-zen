@@ -11,7 +11,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use bridge::{Bridge, Moment, Title, ToWatch, Watching};
+use bridge::{Bridge, Moment, Seen, Title, ToWatch, Watching};
 use serde_json::{Value, json};
 
 const FILM: f64 = 6000.0;
@@ -173,6 +173,11 @@ fn saves_where_it_was_left_and_what_was_watched() {
     };
     let left = |title: &Title| bridge.read(|model| model.left(title));
     let stands = |title: &Title| bridge.read(|model| model.standing(title));
+    // As the app does after core's news, and before it draws a poster.
+    let marks = |title: &Title| {
+        bridge.note_finished();
+        bridge.marks(title, false)
+    };
     let film_entry = |at: f64| ("tt0000001".to_owned(), "tt0000001".to_owned(), at);
     let crashed = ("tt0000003".to_owned(), "tt0000003".to_owned(), 1500.0);
     assert_eq!(resuming(), std::slice::from_ref(&crashed));
@@ -221,6 +226,7 @@ fn saves_where_it_was_left_and_what_was_watched() {
     }
     drop(play);
     assert!(stands(&film).watched);
+    assert_eq!(marks(&film).seen, Seen::All);
     assert_eq!(left(&film).unwrap().at, 0.0);
     assert_eq!(resuming(), std::slice::from_ref(&crashed));
 
@@ -245,6 +251,11 @@ fn saves_where_it_was_left_and_what_was_watched() {
     assert_eq!(next.video, "tt0000002:1:2");
     assert!(next.at < 0.01, "{next:?}");
     assert_eq!(resuming()[0].1, "tt0000002:1:2");
+    let at = |seen: Seen| match seen {
+        Seen::Begun { episode, .. } => episode,
+        _ => None,
+    };
+    assert_eq!(at(marks(&series).seen).as_deref(), Some("tt0000002:1:2"));
 
     // Another episode, straight after: the first keeps its tick, and this one is where it was left.
     let mut play = Playback::begin(&bridge, &base, &series, "tt0000002:1:3");
@@ -264,6 +275,14 @@ fn saves_where_it_was_left_and_what_was_watched() {
     let state = &library["items"]["tt0000002"]["state"];
     assert_eq!(state["timeOffset"], json!(700_000));
     assert_eq!(on_disk("stremio_zen_left"), None);
+
+    // The others ticked by hand: nothing is left of it, until one is unticked.
+    bridge.set_episode_watched("tt0000002:1:2", true);
+    bridge.set_episode_watched("tt0000002:1:3", true);
+    assert_eq!(watched(), [true; 3]);
+    assert_eq!(marks(&series).seen, Seen::All);
+    bridge.set_episode_watched("tt0000002:1:2", false);
+    assert!(matches!(marks(&series).seen, Seen::Begun { .. }));
 
     let asked = asked.lock().unwrap();
     let heard = |event: &str| asked.iter().any(|path| path.contains(event));
