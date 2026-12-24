@@ -7,12 +7,12 @@ use gpui::{
 };
 use std::time::Duration;
 use url::Url;
-use zen::{ActiveTheme, PressableExt, TextSize, ZenTextExt, ease};
+use zen::{ActiveTheme, Icon, IconName, PressableExt, TextSize, ZenTextExt, ease};
 
 use crate::art::{Art, Look};
 
 pub const HEIGHT: f32 = 252.0;
-const RADIUS: f32 = 10.0;
+pub const RADIUS: f32 = 10.0;
 
 pub fn width(shape: Shape) -> f32 {
     match shape {
@@ -33,7 +33,11 @@ pub struct Card<'a> {
     /// Whether its name shows without pointing at it.
     pub named: bool,
     pub note: Option<String>,
+    /// Takes it away from here: a button on it, for the pointer over it and for Tab.
+    pub remove: Option<OnRemove>,
 }
+
+type OnRemove = Box<dyn Fn(&mut Window, &mut App)>;
 
 impl<'a> Card<'a> {
     pub fn poster(id: impl Into<SharedString>, title: &'a Title, shape: Shape) -> Self {
@@ -45,6 +49,7 @@ impl<'a> Card<'a> {
             progress: None,
             named: false,
             note: None,
+            remove: None,
         }
     }
 
@@ -72,6 +77,32 @@ impl<'a> Card<'a> {
             .or_else(|| self.title.year.map(|year| year.to_string()));
         let always = self.named;
         let group = SharedString::from(format!("{}-card", self.id));
+        let remove = self.remove.map(|remove| {
+            div()
+                .id(SharedString::from(format!("{}-remove", self.id)))
+                .pressable(format!("Remove {name}"), cx)
+                .absolute()
+                .top(px(8.0))
+                .right(px(8.0))
+                .size(px(28.0))
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded_full()
+                .bg(black().opacity(0.7))
+                .text_color(white())
+                .opacity(0.0)
+                .group_hover(group.clone(), |s| s.opacity(1.0))
+                .focus_visible(|s| s.opacity(1.0).border_2().border_color(white()))
+                .hover(|s| s.bg(black().opacity(0.9)))
+                .child(Icon::new(IconName::XMarkMicro).size(px(16.0)))
+                // Not the card's as well.
+                .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .on_click(move |_, window, cx| {
+                    cx.stop_propagation();
+                    remove(window, cx);
+                })
+        });
         div()
             .id(self.id)
             .pressable(name.clone(), cx)
@@ -166,6 +197,7 @@ impl<'a> Card<'a> {
                     .border_color(t.tint.color(0.08))
                     .group_hover(group, |s| s.border_color(t.tint.color(0.32))),
             )
+            .children(remove)
             .on_click(move |_, window, cx| open(window, cx))
             .into_any_element()
     }

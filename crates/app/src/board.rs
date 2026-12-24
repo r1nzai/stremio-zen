@@ -15,6 +15,7 @@ use zen::{
 use crate::{
     card::{self, Card},
     frame::{MARGIN, TOP},
+    menus::{What, title_menu, with_menu},
     root::{Page, Root},
     shelf::{GAP, Shelf},
 };
@@ -71,7 +72,10 @@ impl Root {
             .bridge
             .read(|model| (model.board_rows(), model.resumes()));
         self.board.rows = keep_ready(&self.board.rows, rows);
-        self.board.resumes = resumes;
+        self.board.resumes = resumes
+            .into_iter()
+            .filter(|resume| !self.later.hides(&resume.title))
+            .collect();
         tracing::debug!(
             "read Board: {} of {} rows are ready",
             self.board
@@ -173,7 +177,14 @@ impl Root {
                 card.note = Some(left(resume)).filter(|note| !note.is_empty());
                 let (this, title) = (this.clone(), resume.title.clone());
                 let from = Some((resume.video.clone(), resume.at));
-                card.draw(
+                let menu = title_menu(&this, &title, from.clone());
+                let (gone, removed) = (this.clone(), title.clone());
+                card.remove = Some(Box::new(move |window, cx| {
+                    let _ = gone.update(cx, |this, cx| {
+                        this.change_later(What::StopResuming, removed.clone(), window, cx);
+                    });
+                }));
+                let card = card.draw(
                     &art,
                     move |window, cx| {
                         let _ = this.update(cx, |this, cx| {
@@ -182,7 +193,8 @@ impl Root {
                     },
                     window,
                     cx,
-                )
+                );
+                with_menu(("resume-menu", at), card::RADIUS, false, card, menu, cx)
             },
             window,
             cx,
@@ -217,7 +229,8 @@ impl Root {
                         |n, window, cx| {
                             let title = &titles[n];
                             let (this, opens) = (this.clone(), title.clone());
-                            Card::poster(format!("{at}-{n}"), title, shape).draw(
+                            let menu = title_menu(&this, title, None);
+                            let card = Card::poster(format!("{at}-{n}"), title, shape).draw(
                                 &art,
                                 move |window, cx| {
                                     let _ = this.update(cx, |this, cx| {
@@ -226,7 +239,9 @@ impl Root {
                                 },
                                 window,
                                 cx,
-                            )
+                            );
+                            let id = SharedString::from(format!("menu {at}-{n}"));
+                            with_menu(id, card::RADIUS, false, card, menu, cx)
                         },
                         window,
                         cx,

@@ -18,6 +18,7 @@ use crate::{
     account::AccountForm,
     art::Art,
     board::Board,
+    menus::Later,
     search::Search,
     speed::Speed,
     title::{Found, TitlePage},
@@ -59,6 +60,7 @@ pub struct Root {
     pub account: AccountForm,
     pub speed: Speed,
     pub updates: Updates,
+    pub later: Later,
     pub watch: Option<Entity<Watch>>,
     refresh: Option<Task<()>>,
     _changes: Task<()>,
@@ -76,6 +78,7 @@ impl Root {
         let art = cx.new(|_| Art::new(folder.join("art"), bridge.tokio()));
         cx.observe(&art, |_, _, cx| cx.notify()).detach();
         cx.on_app_quit(|this, _| {
+            this.change_all_now();
             this.bridge.finish();
             async {}
         })
@@ -97,6 +100,7 @@ impl Root {
             account: AccountForm::default(),
             speed: Speed::new(started),
             updates: Updates::new(&folder),
+            later: Later::default(),
             watch: None,
             refresh: None,
             _changes: Self::listen(changes, window, cx),
@@ -267,6 +271,18 @@ impl Root {
             self.find_streams(video, window, cx);
         }
         self.read_title(window, cx);
+    }
+
+    /// Opens a title and plays it as soon as there's something to play.
+    pub fn open_and_play(
+        &mut self,
+        title: Title,
+        from: Option<(String, f64)>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.open(title, from, window, cx);
+        self.play(None, window, cx);
     }
 
     /// Shows `watch` in place of the pages, which wait behind it.

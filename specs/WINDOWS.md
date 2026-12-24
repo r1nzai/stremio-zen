@@ -48,6 +48,12 @@ Each line is something only the PC can tell. Write what you see beside it, or ju
 **Search (B2)**
 - [ ] Ten searches. No title shows twice, and no two different ones became one.
 
+**Right click and Continue watching** (0.4.0). This writes to your real account, and to your other devices with it.
+- [ ] Right-click a poster, a Continue watching card, an episode and a release: each has its menu, at the pointer.
+- [ ] The cross on a Continue watching card removes it. Press *Undo*: it's back in its place with the same time left.
+- [ ] Remove one for good and wait a minute: the official app doesn't have it in Continue watching any more, and still has it in the library.
+- [ ] Mark an episode as watched: it gets a tick, and Trakt has it if the Trakt addon is installed.
+
 **A title's page** (0.3.0)
 - [ ] Maximized: episodes left, releases right, each with its own scrolling. Picking an episode changes the releases beside it.
 - [ ] Scroll the left side: the name, episode, year and rating come into the title bar, and the picture goes dark.

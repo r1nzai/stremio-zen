@@ -97,6 +97,7 @@ pub struct Episode {
     pub about: Option<String>,
     pub still: Option<Url>,
     pub released: Option<chrono::DateTime<chrono::Utc>>,
+    pub watched: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -128,7 +129,12 @@ impl AppModel {
     pub fn details(&self) -> Option<Result<Details, String>> {
         let answers = &self.meta_details.meta_items;
         let ready = |answer: &'_ _| match answer {
-            Some(Loadable::Ready(item)) => Some(details(item)),
+            Some(Loadable::Ready(item)) => {
+                let watched = self.meta_details.watched.as_ref();
+                Some(details(item, |id| {
+                    watched.is_some_and(|watched| watched.get_video(id))
+                }))
+            }
             _ => None,
         };
         if let Some(found) = answers.iter().find_map(|answer| ready(&answer.content)) {
@@ -304,7 +310,7 @@ fn title(item: &MetaItemPreview) -> Title {
     }
 }
 
-fn details(item: &MetaItem) -> Details {
+fn details(item: &MetaItem, watched: impl Fn(&str) -> bool) -> Details {
     let about = &item.preview;
     let mut episodes: Vec<_> = item
         .videos
@@ -322,6 +328,7 @@ fn details(item: &MetaItem) -> Details {
                     .as_deref()
                     .and_then(|link| link.parse().ok()),
                 released: video.released,
+                watched: watched(&video.id),
             })
         })
         .collect();

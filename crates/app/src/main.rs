@@ -9,6 +9,7 @@ mod board;
 mod card;
 mod frame;
 mod measure;
+mod menus;
 mod releases;
 mod root;
 mod search;
@@ -45,12 +46,14 @@ assets!(
     "fullscreen.svg",
     "gauge.svg",
     "home.svg",
+    "link.svg",
     "maximize.svg",
     "minimize.svg",
     "person.svg",
     "restore.svg",
     "subtitles.svg",
     "topo.svg",
+    "undone.svg",
     "windowed.svg",
 );
 

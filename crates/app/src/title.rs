@@ -21,6 +21,7 @@ use crate::{
     board::{episode, still},
     card::{look, picture},
     frame::{MARGIN, SIDE, TOP},
+    menus::{What, episode_menu, with_menu},
     root::Root,
     watch::{Watch, WatchError},
 };
@@ -187,7 +188,11 @@ impl Root {
         {
             let (id, season) = (first.id.clone(), first.season);
             page.season = season;
+            let play_soon = page.play_soon;
             self.choose(id, window, cx);
+            if play_soon {
+                self.play(None, window, cx);
+            }
         }
     }
 
@@ -209,6 +214,11 @@ impl Root {
         if !self.title.as_ref().is_some_and(already) {
             self.choose(video, window, cx);
         }
+    }
+
+    pub fn play_episode(&mut self, video: String, window: &mut Window, cx: &mut Context<Self>) {
+        self.choose(video, window, cx);
+        self.play(None, window, cx);
     }
 
     fn show_releases(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -303,7 +313,12 @@ impl Root {
                 cx.notify();
                 return;
             }
-            Streams::None | Streams::Failed(_) => return,
+            // A series whose episodes aren't known yet: the first one starts when they are.
+            Streams::None => {
+                page.play_soon = true;
+                return;
+            }
+            Streams::Failed(_) => return,
         };
         let at = chosen.or_else(|| play_best(&data.results, None).map(|choice| choice.index));
         let Some(stream) = at.and_then(|at| data.results.get(at)) else {
@@ -328,6 +343,8 @@ impl Root {
             ..Media::default()
         };
         let (name, about) = (page.name(), stream.summary());
+        // It's being watched again, so it stays where it was going to be taken from.
+        self.later.drop_for(What::StopResuming, &page.title);
         self.watch_media(media, name, about, window, cx);
     }
 
@@ -652,6 +669,7 @@ impl Root {
             }))
             .w(px(180.0));
         let now = chrono::Utc::now();
+        let this = cx.weak_entity();
         let episodes: Vec<_> = page
             .episodes()
             .iter()
@@ -668,13 +686,11 @@ impl Root {
                 let when = at
                     .released
                     .map(|released| released.format("%b %-d, %Y").to_string());
-                div()
+                let row = div()
                     .id(SharedString::from(format!("episode {}", at.id)))
                     .pressable(at.name.clone(), cx)
                     .h(height)
                     .p(px(8.0))
-                    // The still's edge lines up with the words above it.
-                    .mx(px(-8.0))
                     .flex()
                     .items_center()
                     .gap(px(16.0))
@@ -690,7 +706,21 @@ impl Root {
                             .h(still_size.height)
                             .rounded(px(8.0))
                             .bg(t.muted.color(0.5))
-                            .children(still),
+                            .children(still)
+                            .children(at.watched.then(|| {
+                                div()
+                                    .absolute()
+                                    .top(px(6.0))
+                                    .right(px(6.0))
+                                    .size(px(20.0))
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .rounded_full()
+                                    .bg(gpui::black().opacity(0.7))
+                                    .text_color(gpui::white())
+                                    .child(Icon::new(IconName::CheckMicro).size(px(14.0)))
+                            })),
                     )
                     .child(
                         div()
@@ -727,7 +757,19 @@ impl Root {
                                 this.play(None, window, cx);
                             }
                         }),
-                    )
+                    );
+                let left = page
+                    .left
+                    .as_ref()
+                    .is_some_and(|(video, seconds)| *video == at.id && *seconds > 0.0);
+                with_menu(
+                    SharedString::from(format!("episode-menu {}", at.id)),
+                    12.0,
+                    true,
+                    row.into_any_element(),
+                    episode_menu(&this, at, left),
+                    cx,
+                )
             })
             .collect();
         Some(inset(
@@ -736,7 +778,8 @@ impl Root {
                 .flex_col()
                 .gap(px(12.0))
                 .child(choose)
-                .child(div().children(episodes))
+                // The stills' edge lines up with the words above them.
+                .child(div().mx(px(-8.0)).children(episodes))
                 .into_any_element(),
         ))
     }

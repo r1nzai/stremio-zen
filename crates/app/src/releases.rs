@@ -8,6 +8,7 @@ use zen::{
 };
 
 use crate::{
+    menus::{release_menu, with_menu},
     root::Root,
     title::{Showing, Streams, TitlePage},
 };
@@ -241,74 +242,81 @@ fn release(
         (_, Some(false)) => div().child("Not cached"),
         (_, None) => div(),
     };
-    div().h(px(RELEASE)).child(
-        div()
-            .id(("release", at))
-            .pressable(format!("Play {}", stream.summary()), cx)
-            .h(px(RELEASE - 6.0))
-            .px(px(16.0))
-            .flex()
-            .items_center()
-            .gap(px(12.0))
-            .rounded(px(12.0))
-            .bg(t.tint.color(0.04))
-            .border_1()
-            .border_color(t.tint.color(0.06))
-            .when(playable.is_err(), |row| row.opacity(0.45))
-            .hover(|s| s.bg(t.tint.color(0.08)).border_color(t.tint.color(0.16)))
-            .child(
-                div()
-                    .flex_none()
-                    .w(px(60.0))
-                    .text(TextSize::Lg)
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child(resolution),
-            )
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .child(
-                        div()
-                            .h(px(22.0))
-                            .flex()
-                            .items_center()
-                            .gap(px(6.0))
-                            .children(
-                                (best == Some(at)).then(|| Badge::new().flex_none().child("Best")),
-                            )
-                            .children(
-                                file.visual_tags
-                                    .iter()
-                                    .cloned()
-                                    .map(|tag| badge(tag).flex_none()),
-                            )
-                            .child(div().min_w_0().truncate().child(made)),
-                    )
-                    .child(line(under)),
-            )
-            .children(columns.then(|| {
-                div()
-                    .flex_none()
-                    .w(px(170.0))
-                    .child(div().h(px(22.0)).truncate().child(sound))
-                    .child(line(spoken))
-            }))
-            .child(
-                div()
-                    .flex_none()
-                    .w(px(if playable.is_ok() { 92.0 } else { 134.0 }))
-                    .text_right()
-                    .child(div().h(px(22.0)).children(stream.size_label()))
-                    .child(state.text(TextSize::Xs).text_color(muted)),
-            )
-            // The second click of a pair was meant for the episode that stood here.
-            .on_click(
-                cx.listener(move |this, event: &gpui::ClickEvent, window, cx| {
-                    if event.click_count() < 2 {
-                        this.play(Some(at), window, cx);
-                    }
-                }),
-            ),
-    )
+    let link = playable.as_ref().ok().map(|link| link.to_string().into());
+    let row = div()
+        .id(("release", at))
+        .pressable(format!("Play {}", stream.summary()), cx)
+        .h(px(RELEASE - 6.0))
+        .px(px(16.0))
+        .flex()
+        .items_center()
+        .gap(px(12.0))
+        .rounded(px(12.0))
+        .bg(t.tint.color(0.04))
+        .border_1()
+        .border_color(t.tint.color(0.06))
+        .when(playable.is_err(), |row| row.opacity(0.45))
+        .hover(|s| s.bg(t.tint.color(0.08)).border_color(t.tint.color(0.16)))
+        .child(
+            div()
+                .flex_none()
+                .w(px(60.0))
+                .text(TextSize::Lg)
+                .font_weight(FontWeight::SEMIBOLD)
+                .child(resolution),
+        )
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .child(
+                    div()
+                        .h(px(22.0))
+                        .flex()
+                        .items_center()
+                        .gap(px(6.0))
+                        .children(
+                            (best == Some(at)).then(|| Badge::new().flex_none().child("Best")),
+                        )
+                        .children(
+                            file.visual_tags
+                                .iter()
+                                .cloned()
+                                .map(|tag| badge(tag).flex_none()),
+                        )
+                        .child(div().min_w_0().truncate().child(made)),
+                )
+                .child(line(under)),
+        )
+        .children(columns.then(|| {
+            div()
+                .flex_none()
+                .w(px(170.0))
+                .child(div().h(px(22.0)).truncate().child(sound))
+                .child(line(spoken))
+        }))
+        .child(
+            div()
+                .flex_none()
+                .w(px(if playable.is_ok() { 92.0 } else { 134.0 }))
+                .text_right()
+                .child(div().h(px(22.0)).children(stream.size_label()))
+                .child(state.text(TextSize::Xs).text_color(muted)),
+        )
+        // The second click of a pair was meant for the episode that stood here.
+        .on_click(
+            cx.listener(move |this, event: &gpui::ClickEvent, window, cx| {
+                if event.click_count() < 2 {
+                    this.play(Some(at), window, cx);
+                }
+            }),
+        );
+    div().h(px(RELEASE)).child(with_menu(
+        ("release-menu", at),
+        12.0,
+        true,
+        row.into_any_element(),
+        release_menu(&cx.weak_entity(), at, link),
+        cx,
+    ))
 }

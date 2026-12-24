@@ -14,6 +14,7 @@ use crate::{
     board::waiting,
     card::{self, Card},
     frame::{MARGIN, SIDE, TOP},
+    menus::{title_menu, with_menu},
     root::{Page, Root},
     shelf::GAP,
 };
@@ -200,7 +201,10 @@ impl Root {
                             Some(year) => format!("{kind} · {year}"),
                             None => kind.into(),
                         });
-                        card.draw(
+                        let menu = title_menu(&this, &title, None);
+                        let id =
+                            gpui::SharedString::from(format!("menu {}-{}", title.kind, title.id));
+                        let card = card.draw(
                             &art,
                             move |window, cx| {
                                 let _ = this.update(cx, |this, cx| {
@@ -209,7 +213,8 @@ impl Root {
                             },
                             window,
                             cx,
-                        )
+                        );
+                        with_menu(id, card::RADIUS, false, card, menu, cx)
                     })
                     .collect();
                 div().h(px(line)).flex().gap(px(GAP)).children(cards)

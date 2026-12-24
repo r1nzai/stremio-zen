@@ -1,6 +1,6 @@
 # Progress
 
-**Phase 1, the spike.** Version 0.3.0. Last updated 2026-12-24.
+**Phase 1, the spike.** Version 0.4.0. Last updated 2026-12-24.
 
 The spike runs on Rinzai's PC. Seen there in screenshots on 2026-12-24: the window with its own title bar, Board with real addons and posters, Continue Watching, a series with its episodes, and 26 releases from their own AIOStreams. **Not seen yet: playback**, and everything else in [WINDOWS.md](WINDOWS.md).
 
@@ -13,6 +13,7 @@ Seen working on Linux, with the made-up addons of `tools/demo.py`, unless it say
 - **Board.** Continue Watching and a row per catalog, five rows ahead of what's in view. A slow or broken addon holds nothing up.
 - **Search.** Each title once, whatever id an addon gives it. Late answers add titles and move none.
 - **Title page.** Episodes on the left and the picked one's releases on the right, each scrolling by itself; one at a time in a narrow window. One Play button that takes AIOStreams' first cached result, and the full list in its order, with All, Cached and 4K. Looked at from 800 to 2489 px wide.
+- **Right-click menus**, and the account's side of them: library, watched, Continue Watching, tested on a made-up account.
 - **AIOStreams.** Its account is read from the installed addon. Results are kept for 10 minutes. Tested against a made-up server.
 - **Player.** Play, pause, seek, volume, audio and subtitle tracks, fullscreen, keys, controls that fade. It says why something won't play.
 - **The two windows.** mpv's lies under the app's and stays exactly there. Tested under Wine, without GPUI in it.
@@ -33,7 +34,8 @@ Seen working on Linux, with the made-up addons of `tools/demo.py`, unless it say
 | "the header here should say the name and basic details while im scrolled down": it does | 0.3.0 |
 | "are you sure stacking the episode and sources list verically is the best move?": no. Side by side now, and why in [design.md](design.md) | 0.3.0 |
 | Seen in the same screenshot: a release named its source twice, rows ran across the whole window, episodes were read off a bright picture | 0.3.0 |
-| A right-click menu; removing from Continue Watching | next |
+| "i dont have a way to remove or hide something from my continue watching list": a cross on the card, with Undo ([browse.md](browse.md)) | 0.4.0 |
+| "lets see if we can do a right click menu": posters, Continue Watching, episodes and releases have one | 0.4.0 |
 | A floating mini player | next |
 
 ## Next
@@ -77,7 +79,7 @@ General parts the app needs that Zen for GPUI v0.57.0 doesn't export. They're ma
 - A row that scrolls sideways with arrows, draws only what's in view and doesn't snap. `Carousel` draws every slide. Here: `shelf.rs`.
 - Window buttons for an app that draws its own title bar. Here: `frame.rs`.
 - `Tooltip` has no padding of its own, so every use sets the same three styles; Zen's showcase leaves them out too. A default would do.
-- Icons: home, window minimize, maximize and restore, fullscreen, subtitles, person.
+- Icons: link, a circled minus for *Mark as unwatched*, home, window minimize, maximize and restore, fullscreen, subtitles, person.
 - `Side` has Below and Beside; a player bar would like its menus Above by choice (they do flip up by themselves).
 
 In GPUI: no way to hide the pointer until it moves, which the player needs.

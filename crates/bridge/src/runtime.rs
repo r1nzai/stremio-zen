@@ -189,11 +189,11 @@ impl Bridge {
         );
     }
 
-    fn act(&self, action: ActionCtx) {
+    pub(crate) fn act(&self, action: ActionCtx) {
         self.dispatch(None, Action::Ctx(action));
     }
 
-    fn dispatch(&self, field: Option<Field>, action: Action) {
+    pub(crate) fn dispatch(&self, field: Option<Field>, action: Action) {
         self.runtime.dispatch(RuntimeAction { field, action });
     }
 }

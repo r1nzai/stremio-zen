@@ -4,6 +4,7 @@
 
 mod cache;
 mod env;
+mod library;
 mod merge;
 mod model;
 mod runtime;
@@ -12,6 +13,7 @@ mod timing;
 mod views;
 
 pub use env::DesktopEnv;
+pub use library::Standing;
 pub use merge::{Merged, merge};
 pub use model::{AppModel, AppModelField as Field};
 pub use runtime::{Bridge, Change, StartError, error_text};

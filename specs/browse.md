@@ -20,3 +20,31 @@ What each screen does. How it looks is in [design.md](design.md); what it's judg
 **Offline.** Core's storage has the library, so Library and Continue Watching always open. Rows that can't load say so once, with Retry.
 
 **Keyboard.** Arrows move between posters and rows, Enter opens, Space plays, Ctrl+K opens the command palette, `/` searches, Esc or Alt+Left goes back.
+
+## Right click
+
+Rinzai, 2026-12-24: "i dont have a way to remove or hide something from my continue watching list" and "lets see if we can do a right click menu or something like that". One menu, Zen's `ContextMenu`, everywhere there's something to act on. It opens at the pointer, and from the menu key or Shift+F10 on whatever has the focus. A ring shows what it's for. Only what works now is in it.
+
+| On | Offers |
+| --- | --- |
+| A poster, on Board or in Search | Play, Open details, Add to or Remove from library, for a film Mark as watched or unwatched, and Remove from Continue watching if it's there |
+| A card in Continue Watching | The same, with Resume for Play |
+| An episode | Play or Resume, Mark as watched or unwatched. A watched one has a tick on its still |
+| A release | Play, Copy link |
+
+**No "Mark as watched" for a whole series**: it would add the series as watched in Trakt's history in one press. Its episodes have it each.
+
+**Remove from Continue watching** is also a cross on the card, shown under the pointer and when Tab reaches it.
+
+- It does what the official web app does (*confirmed* in its source: `RewindLibraryItem`, then `DismissNotificationItem`): the saved position goes to 0 and its news of new episodes is read. It stays in the library, and no addon is told, so Trakt isn't either. The account's other devices follow.
+- Playing it again brings it back.
+
+**Undo.** Core has no way to put a position back, so nothing is sent while Undo can still be pressed. The title goes from the screen at once, the toast offers Undo for 10 seconds, longer while it's pointed at, and after 30 seconds the change goes to the account. Closing the app sends what waits; if the app is killed first, nothing has changed. Undo then restores everything exactly, since nothing was touched. Removing from the library and marking a film watched work the same way. Adding, unmarking and marking an episode are done at once: the same menu takes them back.
+
+**Checks** (Linux, on a made-up account that is signed out, 2026-12-24):
+- [x] The cross and the menu remove a title; the others keep their places and positions.
+- [x] Undo brings it back in its place with its time left.
+- [x] Closing right after removing still writes it, and it's gone after a restart.
+- [x] It stays in the library, and an addon's own id finds the record kept under the IMDb one.
+- [x] Tab, Enter, Shift+F10 and the arrows reach all of it.
+- [ ] *PC:* the official app and Trakt show what's expected.
