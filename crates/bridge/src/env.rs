@@ -108,7 +108,7 @@ impl Shared {
             return self.send(method, url, headers, body).await;
         }
         if let Some(kept) = self.cache.get(url.as_str()) {
-            self.timings.from_disk(url.host_str().unwrap_or_default());
+            self.timings.kept(url.host_str().unwrap_or_default());
             if !kept.fresh && self.cache.begin(url.as_str()) {
                 self.tokio.spawn(async move {
                     if let Ok(body) = self.send(method, url.clone(), headers, None).await

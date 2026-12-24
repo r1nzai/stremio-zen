@@ -38,7 +38,7 @@ impl Shelf {
             .map_or(self.scroll.offset().x, |glide| glide.to);
         let items = (self.scroll.bounds().size.width / item).floor().max(1.0);
         let to = now + item * if ahead { -items } else { items };
-        let to = item * f32::from(to / item).round();
+        let to = item * (to / item).round();
         self.glide.set(Some(Glide {
             from: self.scroll.offset().x,
             to: to.clamp(-self.scroll.max_offset().x, px(0.0)),

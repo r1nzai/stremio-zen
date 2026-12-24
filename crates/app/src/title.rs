@@ -36,6 +36,8 @@ pub struct TitlePage {
     details: Option<Result<Details, String>>,
     /// The film, or the episode chosen.
     video: Option<String>,
+    /// What was left halfway, and at which second.
+    left: Option<(String, f64)>,
     season: u32,
     streams: Streams,
     /// Play was pressed before there was anything to play.
@@ -65,7 +67,7 @@ enum Showing {
 }
 
 impl TitlePage {
-    pub fn new(title: Title, video: Option<String>) -> Self {
+    pub fn new(title: Title, video: Option<String>, left: Option<(String, f64)>) -> Self {
         Self {
             season: video
                 .as_deref()
@@ -74,6 +76,7 @@ impl TitlePage {
             title,
             details: None,
             video,
+            left,
             streams: Streams::None,
             play_soon: false,
             showing: Showing::All,
@@ -95,6 +98,14 @@ impl TitlePage {
     fn chosen(&self) -> Option<&Episode> {
         let video = self.video.as_ref()?;
         self.episodes().iter().find(|episode| &episode.id == video)
+    }
+
+    /// The second to start at.
+    fn start(&self) -> f64 {
+        match &self.left {
+            Some((video, at)) if self.video.as_ref() == Some(video) => *at,
+            _ => 0.0,
+        }
     }
 
     fn name(&self) -> String {
@@ -226,6 +237,7 @@ impl Root {
         let media = Media {
             url: link.into(),
             headers: stream.request_headers.clone(),
+            start: page.start(),
             ..Media::default()
         };
         let (name, about) = (page.name(), stream.summary());
@@ -373,9 +385,10 @@ impl Root {
             return div().into_any_element();
         };
         let muted = cx.theme().tokens.muted_foreground.color(1.0);
+        let does = if page.start() > 0.0 { "Resume" } else { "Play" };
         let label = match page.video.as_deref().and_then(episode) {
-            Some((season, number)) => format!("Play S{season} E{number}"),
-            None => "Play".into(),
+            Some((season, number)) => format!("{does} S{season} E{number}"),
+            None => does.into(),
         };
         let (what, able) = match &page.streams {
             Streams::None => (String::new(), false),

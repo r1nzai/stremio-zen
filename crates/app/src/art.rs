@@ -235,7 +235,7 @@ fn decode(bytes: &[u8], width: u32, height: u32) -> Option<ImageFrame> {
         image::imageops::FilterType::CatmullRom,
     );
     let mut pixels = picture.into_rgba8();
-    for pixel in pixels.chunks_exact_mut(4) {
+    for pixel in pixels.as_chunks_mut::<4>().0 {
         pixel.swap(0, 2);
     }
     let (width, height) = pixels.dimensions();

@@ -99,7 +99,6 @@ impl Root {
             bridge,
         };
         this.read_profile();
-        this.bridge.open_board();
         this.read_board(cx);
         this.bridge.sync();
         this
@@ -238,11 +237,11 @@ impl Root {
         cx.notify();
     }
 
-    /// Opens a title's page, on `video` if it's known which episode.
+    /// Opens a title's page, on the episode and at the second in `from` if it was left halfway.
     pub fn open(
         &mut self,
         title: Title,
-        video: Option<String>,
+        from: Option<(String, f64)>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -250,8 +249,11 @@ impl Root {
         let id = title.imdb.clone().unwrap_or_else(|| title.id.clone());
         self.bridge.open_title(&title.kind, &id);
         let film = title.kind == "movie";
-        let video = video.or_else(|| film.then_some(id));
-        self.title = Some(TitlePage::new(title, video.clone()));
+        let video = from
+            .as_ref()
+            .map(|(video, _)| video.clone())
+            .or_else(|| film.then_some(id));
+        self.title = Some(TitlePage::new(title, video.clone(), from));
         self.go(Page::Title, window, cx);
         if let Some(video) = video {
             self.find_streams(video, window, cx);
@@ -300,6 +302,7 @@ fn from_environment() -> Option<aiostreams::Account> {
 impl Render for Root {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.speed.drawn(&self.board);
+        tracing::trace!("drawing {:?}", self.page);
         let t = cx.theme().tokens;
         let whole = div()
             .relative()

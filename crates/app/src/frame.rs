@@ -39,7 +39,7 @@ impl Root {
                 .hover(|s| s.bg(t.tint.color(0.07)).text_color(t.foreground.color(1.0)))
                 .child(icon.size(px(22.0)))
                 .on_click(cx.listener(move |this, _, window, cx| {
-                    this.go(page.clone(), window, cx);
+                    this.go(page, window, cx);
                 }));
             Tooltip::new((id, 1usize))
                 .side(Side::Beside)

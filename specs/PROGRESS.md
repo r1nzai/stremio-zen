@@ -1,32 +1,71 @@
 # Progress
 
-**Phase 1, the spike.** Version 0.0.0. Last updated 2026-12-24.
+**Phase 1, the spike.** Version 0.1.0. Last updated 2026-12-24.
+
+The spike is written and works on Linux. It compiles for Windows, and nothing has run there yet: that's the next step, in [WINDOWS.md](WINDOWS.md).
 
 ## Done
 
-- Specs written.
+Seen working on Linux, with the made-up addons of `tools/demo.py`, unless it says otherwise.
+
+- **The window.** Zen draws all of it, title bar included. Pages: Board, Search, a title's own, Speed, Account.
+- **Core.** Upstream stremio-core runs on our DesktopEnv. Addon answers are kept on disk, shown at once and refreshed behind. Tested against a local addon.
+- **Board.** Continue Watching and a row per catalog, five rows ahead of what's in view. A slow or broken addon holds nothing up.
+- **Search.** Each title once, whatever id an addon gives it. Late answers add titles and move none.
+- **Title page.** Backdrop, facts, seasons and episodes. One Play button that takes AIOStreams' first cached result, and the full list in its order, with All, Cached and 4K.
+- **AIOStreams.** Its account is read from the installed addon. Results are kept for 10 minutes. Tested against a made-up server.
+- **Player.** Play, pause, seek, volume, audio and subtitle tracks, fullscreen, keys, controls that fade. It says why something won't play.
+- **The two windows.** mpv's lies under the app's and stays exactly there. Tested under Wine, without GPUI in it.
+- **Pictures.** Decoded at the size shown; 64 MB in memory at most, 300 MB on disk.
+- **Speed page.** Memory, start, addon times, AIOStreams' time and the time to a picture.
+- `tools/measure.ps1` for both apps. *Never run: there's no PowerShell here.*
 
 ## Next
 
-1. Cargo workspace on the pinned Zen and GPUI.
-2. `aiostreams` crate with tests against recorded shapes.
-3. `bridge` crate: DesktopEnv, model, runtime.
-4. `player` crate and the two windows.
-5. `app`: sign-in, Board, AIOStreams search page.
-6. WINDOWS.md, then Rinzai tries it on the PC.
+1. Rinzai tries it on the PC and measures both apps ([WINDOWS.md](WINDOWS.md)).
+2. From that: keep the two windows, or the one-line change in the GPUI fork ([player.md](player.md)); and tighten the targets in [00-bar.md](00-bar.md).
+3. Phase 2.
+
+## First measurements
+
+The finished build on the Linux machine it was written on, with the made-up addons (0.15 to 2.5 s late on purpose) and no graphics card, so drawing is slower and takes more memory than it should on the PC. A baseline for later builds, not to be compared with the official app.
+
+| What | Took |
+| --- | --- |
+| Start to the first frame, Board's rows already in it, addons answered before | 0.22 s |
+| The same with nothing on disk: first row, first three rows | 0.26 s, 0.83 s |
+| Memory, idle on Board | 136 MB |
+| Memory, after scrolling Board to the end and back, twice | 135 MB |
+| Memory, playing a small 720p file, picture not drawn | 254 MB |
+
+After playing, Linux's allocator keeps what mpv gave back, so the figure stays up until it's told to let go; with that done it was 179 MB. What Windows does is M18's to say.
+
+## Not there yet
+
+- Watching here doesn't save where you stopped. What the official app saved is resumed from. Phase 5.
+- Streams come from AIOStreams only. Other stream addons: phase 3.
+- Discover, Library, Settings, installing addons, Trakt: phases 3 and 6.
+- Subtitle addons, choosing languages before playing, next episode: phase 5.
 
 ## Unverified
 
-- stremio-core 0.72.0 compiles for Linux with `env-future-send` on Rust 1.100 (confirmed). Running it natively is untested.
+- Anything on Windows but the test above under Wine.
+- Signing in to Stremio, and real addons, Cinemeta included: this was built without a network that reaches them.
+- A real AIOStreams. The client is written from its source.
+- mpv's picture through the GPU, HDR and hardware decoding.
 - Everything marked *inferred* or *PC* in the specs.
 
 ## Zen gaps
 
-General parts the app needs that Zen for GPUI v0.57.0 doesn't export:
+General parts the app needs that Zen for GPUI v0.57.0 doesn't export. They're made here for now.
 
-- A remote image with a disk cache, a placeholder and a fallback (the Compose library has one).
+- A remote image with a disk cache, a placeholder and a fallback (the Compose library has one). Here: `art.rs`.
+- A row that scrolls sideways with arrows, draws only what's in view and doesn't snap. `Carousel` draws every slide. Here: `shelf.rs`.
+- Window buttons for an app that draws its own title bar. Here: `frame.rs`.
+- Icons: home, window minimize, maximize and restore, fullscreen, subtitles, person.
+- `Side` has Below and Beside; a player bar would like its menus Above by choice (they do flip up by themselves).
 
-ConfirmDialog, missing at 0.30.1, is there now.
+In GPUI: no way to hide the pointer until it moves, which the player needs.
 
 ## Changes since the feasibility study
 

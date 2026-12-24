@@ -106,7 +106,7 @@ pub fn merge(query: &str, rows: &[Vec<Title>]) -> Vec<Merged> {
             )
         })
         .collect();
-    merged.sort_by(|(a, _), (b, _)| a.cmp(b));
+    merged.sort_by_key(|(order, _)| *order);
     merged.into_iter().map(|(_, merged)| merged).collect()
 }
 

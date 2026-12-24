@@ -41,7 +41,7 @@ impl Timings {
         entry.failed += usize::from(!ok);
     }
 
-    pub fn from_disk(&self, host: &str) {
+    pub fn kept(&self, host: &str) {
         let mut hosts = self.0.lock().expect("timings");
         hosts.entry(host.to_owned()).or_default().from_disk += 1;
     }

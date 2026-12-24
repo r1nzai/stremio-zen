@@ -12,8 +12,9 @@ Written so that someone with none of the earlier conversations can pick the work
 | [trakt.md](trakt.md) | The direct Trakt module |
 | [addons.md](addons.md) | Stremio addon compatibility |
 | [browse.md](browse.md) | Board, Discover, Details, Search, Library, Calendar, Settings |
-| [player.md](player.md) | mpv, the two windows, controls, tracks, next episode |
+| [player.md](player.md) | mpv, its window under the app's, controls, tracks, next episode |
 | [phases.md](phases.md) | Build order, with acceptance checks |
+| [WINDOWS.md](WINDOWS.md) | Building, trying and measuring on the PC |
 | [decisions.md](decisions.md) | What was decided and why |
 
 **Marks.** *Confirmed* means seen in source at the commit named, or in a test that ran. *Inferred* means read from docs or reasoned, and still to be tested. *PC* means only the Windows PC can settle it.

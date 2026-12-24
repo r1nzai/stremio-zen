@@ -92,6 +92,10 @@ fn main() {
         }
     };
 
+    // While the window opens, Board is read from disk: its first frame then has posters.
+    bridge.open_board();
+    bridge.load_rows(bridge::Field::Board, 0..board::FIRST);
+
     gpui_platform::application()
         .with_assets(Assets)
         .run(move |cx: &mut App| {

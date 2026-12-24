@@ -67,6 +67,8 @@ pub struct Resume {
     /// 0 to 1.
     pub progress: f32,
     pub minutes_left: u32,
+    /// Seconds in, where it was left.
+    pub at: f64,
 }
 
 /// What a title's own page shows.
@@ -296,6 +298,7 @@ fn resume(item: &LibraryItem) -> Resume {
     Resume {
         video: state.video_id.clone().unwrap_or_else(|| item.id.clone()),
         progress: (item.progress() / 100.0) as f32,
+        at: state.time_offset as f64 / 1000.0,
         minutes_left: (state.duration.saturating_sub(state.time_offset) / 60_000) as u32,
         title: Title {
             id: item.id.clone(),

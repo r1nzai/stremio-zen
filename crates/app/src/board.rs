@@ -23,6 +23,8 @@ const HEAD: f32 = 44.0;
 const ROW: f32 = HEAD + card::HEIGHT + 32.0;
 /// Rows asked for beyond those in view, so that scrolling down finds them filled.
 const AHEAD: usize = 5;
+/// Rows asked for at the start.
+pub const FIRST: usize = 2 + AHEAD;
 const STILL: (f32, f32) = (320.0, 180.0);
 
 #[derive(Default)]
@@ -70,6 +72,15 @@ impl Root {
             .read(|model| (model.board_rows(), model.resumes()));
         self.board.rows = keep_ready(&self.board.rows, rows);
         self.board.resumes = resumes;
+        tracing::debug!(
+            "read Board: {} of {} rows are ready",
+            self.board
+                .rows
+                .iter()
+                .filter(|row| matches!(row.state, RowState::Ready(_)))
+                .count(),
+            self.board.rows.len(),
+        );
         self.fill_board(cx);
     }
 
@@ -160,13 +171,13 @@ impl Root {
                     }
                     None => format!("{} min left", resume.minutes_left),
                 });
-                let (this, title, video) =
-                    (this.clone(), resume.title.clone(), resume.video.clone());
+                let (this, title) = (this.clone(), resume.title.clone());
+                let from = Some((resume.video.clone(), resume.at));
                 card.draw(
                     &art,
                     move |window, cx| {
                         let _ = this.update(cx, |this, cx| {
-                            this.open(title.clone(), Some(video.clone()), window, cx);
+                            this.open(title.clone(), from.clone(), window, cx);
                         });
                     },
                     window,

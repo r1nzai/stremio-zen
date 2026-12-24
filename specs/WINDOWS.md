@@ -1,0 +1,97 @@
+# On the Windows PC
+
+Nothing here has run on Windows yet. It compiles for Windows, and the test of the two windows passes under Wine; the rest is for these steps to find out.
+
+## Build
+
+You need Rust through rustup, and Visual Studio's *Desktop development with C++* with a Windows SDK, as for any GPUI app here. The SDK's `fxc.exe` compiles GPUI's shaders. Rustup fetches Rust 1.100 by itself.
+
+```powershell
+git clone https://github.com/r1nzai/stremio-zen
+cd stremio-zen
+cargo run --release
+```
+
+The first build takes a while. If Cargo can't fetch Zen or GPUI, let it use your own git: `$env:CARGO_NET_GIT_FETCH_WITH_CLI = "true"`.
+
+**mpv.** Playing needs `libmpv-2.dll`. The app looks for it in this order: the file that `STREMIO_ZEN_MPV` names, beside `stremio-zen.exe`, then in the official Stremio's folder (`%LOCALAPPDATA%\Programs\Stremio`, `%ProgramFiles%\Stremio`). With Stremio installed there's nothing to do. *Its place there is confirmed in shell-ng's installer, not on a PC.*
+
+**Where things are.** `%LOCALAPPDATA%\stremio-zen`: core's state, addon answers, posters, and `log.txt`. The log has no addresses and no passwords in it. Delete the folder to start afresh.
+
+## Try it
+
+Sign in under Account, bottom left. Your addons and library come with the account, and AIOStreams is set up from the addon itself; there's nothing to type in.
+
+Each line is something only the PC can tell. Write what you see beside it, or just what's wrong.
+
+**The window (B4)**
+- [ ] It opens with its own title bar and no second one.
+- [ ] Drag it by the top, double click the top, Win + arrows.
+- [ ] Rest the pointer on the maximize button: Windows 11's layouts show.
+- [ ] Maximized, no edge is cut off.
+
+**Board and addons (B1)**
+- [ ] Your addons' rows show with posters. Quit and start again: they're there at once.
+- [ ] Speed, bottom left, shows how long each addon takes.
+
+**Search (B2)**
+- [ ] Ten searches. No title shows twice, and no two different ones became one.
+
+**Playing: the riskiest part**
+- [ ] Open a film. Its releases show with resolution, HDR, audio, size and cached, in AIOStreams' order.
+- [ ] Play. The picture shows, with the controls over it.
+- [ ] Drag the window, resize it, maximize it, press F for fullscreen and Esc to leave. The picture and the controls never come apart, and nothing flashes.
+- [ ] Move it to another monitor, if there is one.
+- [ ] Alt + Tab shows one window. Minimize and restore bring both back.
+- [ ] The controls and the pointer go after 2.5 seconds and come back when the pointer moves.
+- [ ] HDR looks as it does in the official app.
+- [ ] `log.txt` says `decoded by d3d11va` after playing something.
+- [ ] Back returns to the title, and closing the window ends the program.
+
+If the picture is black, or shows beside the window rather than in it, stop there: `log.txt` and one screenshot say most of what's needed.
+
+## Measure
+
+Both apps, the same account, the same network. Open them, do the same in each, then:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File tools\measure.ps1 "idle on Board"
+```
+
+It prints memory and CPU for each app with all its processes, and adds them to `target\measurements.csv`. Five moments, a few minutes in all:
+
+| Say | Do first |
+| --- | --- |
+| `"idle on Board"` | Start both, wait a minute |
+| `"after scrolling"` | Scroll Board to the end and back, twice |
+| `"playing 4K"` | The same 4K release, 30 seconds in. One app at a time |
+| `"after playing"` | Back on Board for a minute |
+| `"after an hour"` | Leave both open |
+
+Three things to time by hand in the official app, with a phone's stopwatch, five times each and the middle one kept: from starting it to posters on Board; from opening a title to its streams; from picking a stream to the picture. In this app Speed shows the same figures, and *Copy these figures* copies them.
+
+They go into the last column of the table in [00-bar.md](00-bar.md).
+
+## Without an account
+
+`tools/demo.py` serves made-up addons on the same machine:
+
+```powershell
+python tools\demo.py demo-data C:\path\to\any-video.mkv
+```
+
+and in another window:
+
+```powershell
+$env:STREMIO_ZEN_DATA = "demo-data"; cargo run --release
+```
+
+## Settings for testing
+
+| Variable | Does |
+| --- | --- |
+| `STREMIO_ZEN_DATA` | Another folder for everything it keeps |
+| `STREMIO_ZEN_MPV` | A `libmpv-2.dll` to use |
+| `STREMIO_ZEN_MPV_OPTIONS` | mpv options, as `hwdec=no vo=gpu` |
+| `STREMIO_ZEN_AIOSTREAMS` | An AIOStreams addon link, when the addon isn't installed. It holds a password: set it for one session, never in a file |
+| `STREMIO_ZEN_LOG` | What to log, as `debug` |
