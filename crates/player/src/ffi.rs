@@ -169,6 +169,8 @@ impl Library {
         // SAFETY: it's libmpv, and leaking it keeps it loaded.
         let functions = Arc::new(unsafe { Functions::find(library)? });
         // SAFETY: takes nothing and only returns a number.
+        // A C long: as wide as this on Windows, and wider elsewhere.
+        #[allow(clippy::unnecessary_cast)]
         let version = unsafe { (functions.client_api_version)() } as u32;
         tracing::info!("libmpv, client API {}.{}", version >> 16, version & 0xffff);
         Ok(Self {

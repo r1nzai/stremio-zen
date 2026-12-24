@@ -145,7 +145,7 @@ impl Root {
             .child(
                 div()
                     .pt(px(TOP + 24.0))
-                    .pb(px(MARGIN))
+                    .pb(self.foot(window, cx))
                     .children(resumes)
                     .child(div().h(rows.before))
                     .children(drawn)

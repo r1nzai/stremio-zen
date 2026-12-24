@@ -3,32 +3,39 @@
 //! On Windows the picture is in a window of its own right under this one, which is see-through
 //! while something plays (see `player::window`). Elsewhere, where this is only developed, mpv
 //! opens its own.
+//!
+//! Going back while something plays puts it in a corner of the pages, where it plays on (`mini`).
 
 use std::time::{Duration, Instant};
 
 use futures::{StreamExt, channel::mpsc::unbounded};
 use gpui::{
-    Context, Entity, EventEmitter, FocusHandle, FontWeight, IntoElement, KeyDownEvent, Render,
-    Task, Window, WindowBackgroundAppearance, WindowControlArea, black, div, linear_color_stop,
-    linear_gradient, prelude::*, px, white,
+    AnyElement, Bounds, Context, CursorStyle, DispatchPhase, Entity, EventEmitter, FocusHandle,
+    FontWeight, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent,
+    MouseUpEvent, Pixels, Render, Role, Task, Window, WindowBackgroundAppearance,
+    WindowControlArea, black, canvas, div, linear_color_stop, linear_gradient, prelude::*, px,
+    white,
 };
 use player::{Library, Media, Options, Phase, Player, State, Track, TrackKind};
 use url::Url;
 use zen::{
-    Button, ButtonSize, ButtonVariant, Icon, IconName, Menu, MenuEntry, MenuRadioGroup, PlayerBar,
-    SeekBar, Slider, Spinner, TextSize, ZenTextExt,
+    ActiveTheme, Button, ButtonSize, ButtonVariant, Icon, IconName, Menu, MenuEntry,
+    MenuRadioGroup, PlayerBar, SeekBar, Slider, Spinner, TextSize, ZenTextExt,
 };
 
 use crate::{
     art::Art,
     card::{look, picture},
     frame::{TOP, icon_button, window_buttons},
+    mini::{self, Mini, Place},
 };
 
 /// The controls go this long after the pointer stops.
 const LINGER: Duration = Duration::from_millis(2500);
 /// How often a changing time is worth drawing: the seek bar moves by itself in between.
 const EACH: Duration = Duration::from_millis(200);
+/// And in the corner, where it's a thin line and the whole page is drawn with it.
+const EACH_SMALL: Duration = Duration::from_millis(1000);
 /// Waiting shorter than this isn't worth a spinner.
 const PATIENCE: Duration = Duration::from_millis(400);
 /// As tall as `PlayerBar` is with buttons in it.
@@ -36,8 +43,25 @@ const BAR: f32 = 65.0;
 const STEP: f64 = 10.0;
 const FADE: Duration = Duration::from_millis(180);
 
-/// Nothing is watched any more, and mpv has let go of its window.
-pub struct Closed;
+pub enum Happened {
+    /// It went into its corner, and the pages show.
+    Shrunk,
+    /// It has the whole window again.
+    Grown,
+    /// Nothing is watched any more, and mpv has let go of its window.
+    Closed,
+}
+
+/// What to watch, and what it's called.
+#[derive(Clone)]
+pub struct Asked {
+    pub media: Media,
+    /// The film's or the episode's id.
+    pub video: Option<String>,
+    pub name: String,
+    pub about: String,
+    pub backdrop: Option<Url>,
+}
 
 pub struct WatchError(pub String);
 
@@ -54,9 +78,13 @@ pub struct Watch {
     #[cfg(windows)]
     under: Option<player::window::VideoWindow>,
     state: State,
-    name: String,
-    about: String,
-    backdrop: Option<Url>,
+    asked: Asked,
+    /// Small, in a corner of the pages. None when it has the window.
+    mini: Option<Mini>,
+    /// Where it was the last time it was small.
+    place: Place,
+    pointed_at: bool,
+    mini_focus: FocusHandle,
     art: Entity<Art>,
     focus: FocusHandle,
     controls: bool,
@@ -68,7 +96,7 @@ pub struct Watch {
     _changes: Task<()>,
 }
 
-impl EventEmitter<Closed> for Watch {}
+impl EventEmitter<Happened> for Watch {}
 
 impl Watch {
     /// Starts mpv on `media`. Apart from [`Watch::new`], so that what goes wrong can be told.
@@ -109,9 +137,7 @@ impl Watch {
 
     pub fn new(
         playing: Playing,
-        name: String,
-        about: String,
-        backdrop: Option<Url>,
+        asked: Asked,
         art: Entity<Art>,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -134,13 +160,21 @@ impl Watch {
             under,
             mut changes,
         } = playing;
-        let listen = cx.spawn(async move |this, cx| {
+        let listen = cx.spawn_in(window, async move |this, cx| {
             while changes.next().await.is_some() {
                 while changes.try_recv().is_ok() {}
-                if this.update(cx, |this, cx| this.changed(cx)).is_err() {
+                let went = this.update_in(cx, |this, window, cx| {
+                    this.changed(window, cx);
+                    if this.mini.is_some() {
+                        EACH_SMALL
+                    } else {
+                        EACH
+                    }
+                });
+                let Ok(rest) = went else {
                     return;
-                }
-                cx.background_executor().timer(EACH).await;
+                };
+                cx.background_executor().timer(rest).await;
             }
         });
         Self {
@@ -148,9 +182,11 @@ impl Watch {
             player: Some(player),
             #[cfg(windows)]
             under: Some(under),
-            name,
-            about,
-            backdrop,
+            asked,
+            mini: None,
+            place: Place::default(),
+            pointed_at: false,
+            mini_focus: cx.focus_handle(),
             art,
             focus,
             controls: true,
@@ -168,7 +204,115 @@ impl Watch {
         self.first_picture
     }
 
-    fn changed(&mut self, cx: &mut Context<Self>) {
+    /// The film or episode it's on, unless it's on its way out.
+    pub fn video(&self) -> Option<&str> {
+        self.player.as_ref()?;
+        self.asked.video.as_deref()
+    }
+
+    pub fn time(&self) -> f64 {
+        self.state.time
+    }
+
+    pub fn is_closing(&self) -> bool {
+        self.player.is_none()
+    }
+
+    /// Whether the pages show, with this in a corner or on its way out of one.
+    pub fn is_small(&self) -> bool {
+        self.mini.is_some()
+    }
+
+    /// How much of the bottom of a page the small one covers.
+    pub fn covers(&self, window: &Window) -> Pixels {
+        self.mini.as_ref().map_or(px(0.0), |mini| {
+            mini.place.covers(window.viewport_size(), self.aspect())
+        })
+    }
+
+    /// Plays something else in the same place, with the same mpv.
+    pub fn play_instead(&mut self, asked: Asked, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(player) = &self.player else {
+            return;
+        };
+        player.load(&asked.media);
+        self.state = player.state();
+        self.asked = asked;
+        self.first_picture = None;
+        self.waiting_since = Some(Instant::now());
+        self.grow(window, cx);
+    }
+
+    /// What Back does. What's playing plays on in a corner; what isn't, goes.
+    fn leave(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.player.is_none() || self.mini.is_some() {
+            return;
+        }
+        // mpv doesn't always call a seek to the very end the end.
+        let over = |whole| self.state.time > whole - 1.0;
+        if self.state.phase != Phase::Showing || self.state.duration.is_some_and(over) {
+            return self.close(window, cx);
+        }
+        self.leave_fullscreen(window);
+        self.mini = Some(Mini::at(self.place));
+        self.hide = None;
+        self.pointed_at = false;
+        #[cfg(windows)]
+        if let Some(under) = &self.under {
+            under.hide_pointer(false);
+        }
+        cx.emit(Happened::Shrunk);
+        cx.notify();
+    }
+
+    /// Gives it the whole window again.
+    pub fn grow(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.player.is_none() {
+            return;
+        }
+        if let Some(mini) = self.mini.take() {
+            self.place = mini.place;
+            self.was_fullscreen = window.is_fullscreen();
+        }
+        self.controls = true;
+        self.focus.focus(window, cx);
+        self.linger(cx);
+        cx.emit(Happened::Grown);
+        cx.notify();
+    }
+
+    fn leave_fullscreen(&self, window: &Window) {
+        if window.is_fullscreen() && !self.was_fullscreen {
+            window.toggle_fullscreen();
+        }
+    }
+
+    fn aspect(&self) -> f32 {
+        match self.state.size {
+            Some((width, height)) if width > 0 && height > 0 => width as f32 / height as f32,
+            _ => 16.0 / 9.0,
+        }
+    }
+
+    /// Where the pages mustn't be drawn, and puts the picture there.
+    pub fn hole(&self, window: &Window) -> Option<Bounds<Pixels>> {
+        self.player.as_ref()?;
+        let at = self.mini.as_ref()?.now(self.aspect(), window);
+        #[cfg(windows)]
+        if let Some(under) = &self.under {
+            let device =
+                |length: Pixels| (f32::from(length) * window.scale_factor()).round() as i32;
+            under.place(Some(player::window::Part {
+                x: device(at.left()),
+                y: device(at.top()),
+                width: device(at.size.width),
+                height: device(at.size.height),
+            }));
+        }
+        Some(at)
+    }
+
+    fn changed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(player) = &self.player else {
             return;
         };
@@ -192,8 +336,13 @@ impl Watch {
             );
             self.linger(cx);
         }
+        let over = state.phase == Phase::Ended;
         self.state = state;
         cx.notify();
+        // Nobody left it in a corner to look at its last picture.
+        if over && self.mini.is_some() {
+            self.close(window, cx);
+        }
     }
 
     /// Changes something and shows it at once, without waiting to hear it back.
@@ -222,7 +371,7 @@ impl Watch {
             cx.background_executor().timer(LINGER).await;
             let _ = this.update(cx, |this, cx| {
                 let still = this.state.phase == Phase::Showing && !this.state.paused;
-                if still && !this.menu_open {
+                if still && !this.menu_open && this.mini.is_none() {
                     this.controls = false;
                     #[cfg(windows)]
                     if let Some(under) = &this.under {
@@ -234,7 +383,7 @@ impl Watch {
         }));
     }
 
-    fn pause(&mut self, cx: &mut Context<Self>) {
+    pub fn pause(&mut self, cx: &mut Context<Self>) {
         self.with(cx, |player, state| {
             if state.phase == Phase::Ended {
                 player.seek_to(0.0);
@@ -275,8 +424,8 @@ impl Watch {
         let Some(player) = self.player.take() else {
             return;
         };
-        if window.is_fullscreen() && !self.was_fullscreen {
-            window.toggle_fullscreen();
+        if self.mini.is_none() {
+            self.leave_fullscreen(window);
         }
         cx.notify();
         // mpv ends on another thread: it waits for its own window, whose parent is this thread's.
@@ -288,7 +437,7 @@ impl Watch {
                 drop(this.under.take());
                 #[cfg(not(windows))]
                 let _ = this;
-                cx.emit(Closed);
+                cx.emit(Happened::Closed);
             });
         })
         .detach();
@@ -308,7 +457,7 @@ impl Watch {
             "m" => self.mute(cx),
             "f" | "f11" => window.toggle_fullscreen(),
             "escape" if window.is_fullscreen() => window.toggle_fullscreen(),
-            "escape" | "backspace" => self.close(window, cx),
+            "escape" | "backspace" => self.leave(window, cx),
             _ => return,
         }
         cx.stop_propagation();
@@ -484,6 +633,13 @@ impl Watch {
 
 impl Render for Watch {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if self.mini.is_some() {
+            return self.small(window, cx);
+        }
+        #[cfg(windows)]
+        if let Some(under) = &self.under {
+            under.place(None);
+        }
         let view = window.viewport_size();
         let state = &self.state;
         // Until there's a picture, the title's own; once there is, nothing in front of it.
@@ -493,7 +649,7 @@ impl Render for Watch {
             _ => None,
         };
         let still = (covered || failed.is_some())
-            .then_some(self.backdrop.as_ref())
+            .then_some(self.asked.backdrop.as_ref())
             .flatten()
             .map(|link| look(&self.art, link, view, window, cx))
             .and_then(|look| picture(look, view, 0.0));
@@ -536,7 +692,7 @@ impl Render for Watch {
                     .window_control_area(WindowControlArea::Drag)
                     .child(
                         icon_button("leave", "Back", Icon::new(IconName::ArrowLeft), cx)
-                            .on_click(cx.listener(|this, _, window, cx| this.close(window, cx))),
+                            .on_click(cx.listener(|this, _, window, cx| this.leave(window, cx))),
                     )
                     .child(
                         div()
@@ -546,14 +702,14 @@ impl Render for Watch {
                                 div()
                                     .truncate()
                                     .font_weight(FontWeight::SEMIBOLD)
-                                    .child(self.name.clone()),
+                                    .child(self.asked.name.clone()),
                             )
                             .child(
                                 div()
                                     .truncate()
                                     .text(TextSize::Xs)
                                     .text_color(white().opacity(0.66))
-                                    .child(self.about.clone()),
+                                    .child(self.asked.about.clone()),
                             ),
                     )
                     .child(window_buttons(white(), window, cx)),
@@ -622,6 +778,259 @@ impl Render for Watch {
                     )
                 },
             )
+            .into_any_element()
+    }
+}
+
+impl Watch {
+    /// In its corner: the picture, and over it a few buttons while it's pointed at.
+    fn small(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let (Some(at), Some(mini)) = (self.hole(window), &self.mini) else {
+            return div().into_any_element();
+        };
+        let t = cx.theme().tokens;
+        let state = &self.state;
+        let playing = state.phase == Phase::Showing && !state.paused;
+        let waits = state.buffering && self.waiting_since.is_some_and(|s| s.elapsed() > PATIENCE);
+        let failed = matches!(state.phase, Phase::Failed(_));
+        let held = mini.is_held();
+        let busy = self.pointed_at || held || self.mini_focus.contains_focused(window, cx);
+        let seen = if busy || state.paused || failed {
+            1.0
+        } else {
+            0.0
+        };
+        let button = |id: &'static str, label: &'static str, icon: Icon| {
+            Button::new(id)
+                .variant(ButtonVariant::Ghost)
+                .size(ButtonSize::IconSm)
+                .label(label)
+                .child(icon.size(px(18.0)))
+        };
+        // Its buttons are pressed without taking hold of it.
+        let apart = || div().on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation());
+        let done = state
+            .duration
+            .filter(|whole| *whole > 0.0)
+            .map_or(0.0, |whole| (state.time / whole) as f32);
+        let (grip_right, grip_bottom) = mini.place.grip();
+        let grip = div()
+            .id("size")
+            .absolute()
+            .size(px(18.0))
+            .map(|g| if grip_right { g.right_0() } else { g.left_0() })
+            .map(|g| if grip_bottom { g.bottom_0() } else { g.top_0() })
+            .cursor(if grip_right == grip_bottom {
+                CursorStyle::ResizeUpLeftDownRight
+            } else {
+                CursorStyle::ResizeUpRightDownLeft
+            })
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, event: &MouseDownEvent, _, cx| {
+                    cx.stop_propagation();
+                    if let Some(mini) = &mut this.mini {
+                        mini.hold(event.position, at, true);
+                    }
+                }),
+            );
+        div()
+            .id("mini")
+            .role(Role::Region)
+            .aria_label(format!("Playing: {}", self.asked.name))
+            .track_focus(&self.mini_focus)
+            .absolute()
+            .left(at.left())
+            .top(at.top())
+            .w(at.size.width)
+            .h(at.size.height)
+            .rounded(px(mini::RADIUS))
+            .text_color(white())
+            // The page behind still scrolls.
+            .block_mouse_except_scroll()
+            .cursor(CursorStyle::PointingHand)
+            .on_hover(cx.listener(|this, over: &bool, _, cx| {
+                this.pointed_at = *over;
+                cx.notify();
+            }))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, event: &MouseDownEvent, _, cx| {
+                    if let Some(mini) = &mut this.mini {
+                        mini.hold(event.position, at, false);
+                        cx.notify();
+                    }
+                }),
+            )
+            .when(failed, |whole| whole.bg(black()))
+            .child(
+                div()
+                    .id("mini-controls")
+                    .absolute()
+                    .inset_0()
+                    .rounded(px(mini::RADIUS))
+                    .bg(linear_gradient(
+                        180.0,
+                        linear_color_stop(black().opacity(0.72), 0.0),
+                        linear_color_stop(black().opacity(0.2), 0.6),
+                    ))
+                    .transition(FADE, zen::ease::out())
+                    .opacity(seen)
+                    .child(
+                        div()
+                            .absolute()
+                            .top(px(6.0))
+                            .left(px(14.0))
+                            .right(px(6.0))
+                            .flex()
+                            .items_center()
+                            .gap(px(2.0))
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .truncate()
+                                    .text(TextSize::Sm)
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .child(if failed {
+                                        "This one stopped".to_owned()
+                                    } else {
+                                        self.asked.name.clone()
+                                    }),
+                            )
+                            .child(
+                                apart()
+                                    .flex()
+                                    .child(
+                                        button(
+                                            "grow",
+                                            "Back to the player",
+                                            Icon::path("fullscreen.svg"),
+                                        )
+                                        .on_click(
+                                            cx.listener(|this, _, window, cx| {
+                                                this.grow(window, cx);
+                                            }),
+                                        ),
+                                    )
+                                    .child(
+                                        button("stop", "Stop", Icon::new(IconName::XMark))
+                                            .on_click(cx.listener(|this, _, window, cx| {
+                                                this.close(window, cx);
+                                            })),
+                                    ),
+                            ),
+                    )
+                    .when(!failed && !waits, |over| {
+                        over.child(
+                            div()
+                                .absolute()
+                                .inset_0()
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .child(
+                                    apart().child(
+                                        Button::new("small-pause")
+                                            .variant(ButtonVariant::Secondary)
+                                            .size(ButtonSize::IconLg)
+                                            .rounded_full()
+                                            .label(if playing { "Pause" } else { "Play" })
+                                            .child(
+                                                Icon::new(if playing {
+                                                    IconName::Pause
+                                                } else {
+                                                    IconName::Play
+                                                })
+                                                .size(px(22.0)),
+                                            )
+                                            .on_click(cx.listener(|this, _, _, cx| this.pause(cx))),
+                                    ),
+                                ),
+                        )
+                    }),
+            )
+            .children(waits.then(|| {
+                div()
+                    .absolute()
+                    .inset_0()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(Spinner::new().size(px(28.0)).color(white()))
+            }))
+            .child(
+                div()
+                    .absolute()
+                    .left(px(12.0))
+                    .right(px(12.0))
+                    .bottom(px(8.0))
+                    .h(px(3.0))
+                    .rounded_full()
+                    .bg(white().opacity(0.3))
+                    .child(
+                        div()
+                            .h_full()
+                            .w(gpui::relative(done.clamp(0.0, 1.0)))
+                            .rounded_full()
+                            .bg(t.primary.color(1.0)),
+                    ),
+            )
+            .child(
+                div()
+                    .absolute()
+                    .inset_0()
+                    .rounded(px(mini::RADIUS))
+                    .border_1()
+                    .border_color(t.tint.color(0.16)),
+            )
+            .child(grip)
+            .child(self.follow_pointer(cx))
+            .into_any_element()
+    }
+
+    /// While it's held, hears the pointer wherever that goes. It listens before that too: a tap
+    /// can let go before the next frame is drawn.
+    fn follow_pointer(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let this = cx.weak_entity();
+        canvas(
+            |_, _, _| {},
+            move |_, _, window, _| {
+                let moves = this.clone();
+                window.on_mouse_event(move |event: &MouseMoveEvent, phase, _, cx| {
+                    if phase == DispatchPhase::Capture {
+                        let _ = moves.update(cx, |this, cx| {
+                            let aspect = this.aspect();
+                            if let Some(mini) = &mut this.mini
+                                && mini.drag(event.position, aspect)
+                            {
+                                cx.notify();
+                            }
+                        });
+                    }
+                });
+                window.on_mouse_event(move |event: &MouseUpEvent, phase, window, cx| {
+                    if phase == DispatchPhase::Capture && event.button == MouseButton::Left {
+                        let _ = this.update(cx, |this, cx| {
+                            if !this.mini.as_ref().is_some_and(Mini::is_held) {
+                                return;
+                            }
+                            let aspect = this.aspect();
+                            let pressed = this
+                                .mini
+                                .as_mut()
+                                .is_some_and(|mini| mini.release(aspect, window));
+                            if pressed {
+                                this.grow(window, cx);
+                            }
+                            cx.notify();
+                        });
+                    }
+                });
+            },
+        )
+        .absolute()
+        .size_0()
     }
 }
 

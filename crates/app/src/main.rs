@@ -10,6 +10,7 @@ mod card;
 mod frame;
 mod measure;
 mod menus;
+mod mini;
 mod releases;
 mod root;
 mod search;

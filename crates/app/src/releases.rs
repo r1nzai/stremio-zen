@@ -132,6 +132,7 @@ impl Root {
                 .title("Some of its sources had trouble")
                 .child(sources.join("\n"))
         });
+        let foot = self.foot(window, cx);
         let mut draw = |rows: std::ops::Range<usize>| {
             let drawn: Vec<_> = rows
                 .clone()
@@ -150,7 +151,7 @@ impl Root {
                 // To the pane's edge, so the bar is there and not over the sizes.
                 .mr(px(-10.0))
                 .stable_gutter()
-                .child(draw(rows).pb(px(16.0)))
+                .child(draw(rows).pb(foot))
                 .into_any_element()
         } else {
             // The list starts some way down its page, so a little more is drawn than shows.

@@ -23,3 +23,4 @@ Newest last. Change one by adding a new entry that names the old.
 | 17 | 2026-12-24 | Search results on screen keep their place when a slow addon answers | The one about to be clicked mustn't move, even if a better match comes late |
 | 18 | 2026-12-24 | It updates from source, on a press | Rinzai: "lets keep our pattern of updating from source". Replaces "no updater" in 6. How, and where it differs from Kaze and Michi: [updates.md](updates.md) |
 | 19 | 2026-12-24 | Changes that lose something wait 30 seconds before they reach the account | Core can't put a position back, and other devices and Trakt would already have it. See [browse.md](browse.md) |
+| 20 | 2026-12-24 | The small player is the same two windows with a hole in the page | The page goes on working behind it, and mpv never restarts. Copying the picture into the page would cost what 4 and 15 save. See [player.md](player.md) |

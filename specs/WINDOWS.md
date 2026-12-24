@@ -68,7 +68,14 @@ Each line is something only the PC can tell. Write what you see beside it, or ju
 - [ ] The controls and the pointer go after 2.5 seconds and come back when the pointer moves.
 - [ ] HDR looks as it does in the official app.
 - [ ] `log.txt` says `decoded by d3d11va` after playing something.
-- [ ] Back returns to the title, and closing the window ends the program.
+- [ ] Closing the window ends the program.
+
+**The small player** (0.5.0)
+- [ ] Back while something plays: it goes on in the bottom right corner, with no black or white flash.
+- [ ] Open other pages and scroll: the picture stays in its place, and only there.
+- [ ] Drag it to each corner. The picture and its frame go together. If the picture trails, say by how much.
+- [ ] Pull its inner corner to size it. Move and resize the app's window with it there.
+- [ ] Click it: it's large again at the same second. The cross stops it.
 
 If the picture is black, or shows beside the window rather than in it, stop there: `log.txt` and one screenshot say most of what's needed.
 

@@ -50,6 +50,42 @@ Known risks, each to be settled on the PC:
 
 If 1 or 2 is bad there's a way to one window, with one line changed in Rinzai's GPUI fork: `CreateTargetForHwnd(hwnd, false)` to `true` in `gpui_renderer_d3d11/src/directx_renderer.rs`. DirectComposition then draws GPUI above the window's child windows, and mpv's window could be such a child. *Inferred from Microsoft's documentation of `topmost`; untested.*
 
+## The small player
+
+Rinzai, 2026-12-24: "i want it to go into a floating mini player if i hit back to home screen while watching something". In code: `app/src/mini.rs`, and `Watch::small` in `watch.rs`.
+
+**When.** Back, or Esc outside fullscreen, while there's a picture: playing or paused. It goes on without a break, on every page, until it's stopped or ends. While it's still loading, after it failed or in its last second, Back closes it as before.
+
+**Where.** In a corner of the window, at first the bottom right, 20 px from the edges and the bars, 380 px wide, in the picture's own shape.
+- Drag it anywhere; let go, it glides to the nearest corner.
+- Pull the corner across from the one it's in to size it, 240 to 720 px and never more than 60% of the room.
+- It keeps its corner and size until the app closes, and stays in its corner as the window changes.
+- What scrolls has as much room at its end as the small player covers, so nothing can only be under it. The wheel over it scrolls the page.
+
+**Controls** under the pointer, while it's paused, and when Tab is in it: pause, back to the player, stop. A line shows how far it is. A click on the picture goes back to the player. Ctrl+Space pauses and Ctrl+Enter goes back, wherever the keys are.
+
+**Its own title's page** says *Back to S1 E1* in place of *Play*. Another release of it goes on from the same second. Playing anything else plays in the same mpv, large.
+
+**How the picture shows.** Its window lies under the app's, so the page would hide it. The page isn't drawn there: it's painted through GPUI's masked layer, with everything but a rounded hole as the mask, and the picture's window is moved under just the hole (`VideoWindow::place`). The page keeps scrolling and changing behind it.
+
+**So the two windows hold up.** Being a wrong base for this would have been the reason to change to one window; it isn't. What's left to see on the PC is whether the picture and its hole stay together to the frame while it's dragged.
+
+**Checks**
+- [x] Back shrinks it and what plays goes on; Back again, or the button, brings it back at the same place. *Linux.*
+- [x] The hole is see-through, and only the hole. *Linux, from the window's own pixels: 0 to 50% cover inside for the controls, 100% outside.*
+- [x] It drags to another corner, sizes, and the page scrolls under it. *Linux.*
+- [x] Another title takes its place; the end and the cross close it. *Linux.*
+- [x] The picture's window stays under the hole as the app's window moves, is resized, maximized and restored. *Under Wine, `under.rs`.*
+- [ ] *PC:* the picture stays in its hole while dragged and while the window is moved.
+- [ ] *PC:* no flash as it shrinks and grows.
+
+## In a window of its own (picture in picture), phase 8
+
+Not built. Rinzai wants it, and the last phase is fine. What the small player taught:
+- The picture has a window of its own already. Let go from under the app's, made topmost and small, it's the picture in picture. Nothing about mpv changes.
+- Its controls need a second small GPUI window over it, see-through as the app's is now, kept in place by the same code with the two swapped.
+- To settle then: closing or minimizing the app while it's out, which monitor it comes up on, and a fullscreen game above it.
+
 ## Playing something
 
 1. Play is pressed: open the player at once with the backdrop and a spinner; don't wait for the search.
@@ -71,7 +107,8 @@ If 1 or 2 is bad there's a way to one window, with one line changed in Rinzai's 
 | Up, Down | Volume |
 | M | Mute |
 | F, double click | Fullscreen |
-| Esc | Leave fullscreen, then close the player |
+| Esc | Leave fullscreen, then shrink the player to its corner |
+| Ctrl+Space, Ctrl+Enter | Pause the small player, and go back to it, from any page |
 | A, S | Next audio track, next subtitle |
 | N | Next episode |
 | I | Playback details |

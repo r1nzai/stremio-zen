@@ -233,7 +233,7 @@ impl Root {
                 div()
                     .px(px(MARGIN))
                     .pt(px(TOP + 24.0))
-                    .pb(px(MARGIN))
+                    .pb(self.foot(window, cx))
                     .child(
                         div()
                             .h(px(44.0))

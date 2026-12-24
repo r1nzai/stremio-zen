@@ -18,12 +18,14 @@ use crate::{
     account::AccountForm,
     art::Art,
     board::Board,
+    frame::MARGIN,
     menus::Later,
+    mini::with_hole,
     search::Search,
     speed::Speed,
     title::{Found, TitlePage},
     update::Updates,
-    watch::{Closed, Watch},
+    watch::{Asked, Happened, Watch},
 };
 
 /// How long core's news is gathered before the pages read it: less than two frames, and a burst
@@ -62,6 +64,8 @@ pub struct Root {
     pub updates: Updates,
     pub later: Later,
     pub watch: Option<Entity<Watch>>,
+    /// To play as soon as the one before has let go.
+    pub next: Option<Asked>,
     refresh: Option<Task<()>>,
     _changes: Task<()>,
 }
@@ -102,6 +106,7 @@ impl Root {
             updates: Updates::new(&folder),
             later: Later::default(),
             watch: None,
+            next: None,
             refresh: None,
             _changes: Self::listen(changes, window, cx),
             bridge,
@@ -273,6 +278,15 @@ impl Root {
         self.read_title(window, cx);
     }
 
+    /// The room below what a page has, so that its end can be scrolled clear of the small player.
+    pub fn foot(&self, window: &Window, cx: &gpui::App) -> gpui::Pixels {
+        let covered = self
+            .watch
+            .as_ref()
+            .map(|watch| watch.read(cx).covers(window));
+        covered.unwrap_or_default() + px(MARGIN)
+    }
+
     /// Opens a title and plays it as soon as there's something to play.
     pub fn open_and_play(
         &mut self,
@@ -292,14 +306,31 @@ impl Root {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        cx.subscribe_in(&watch, window, |this, watch, _: &Closed, window, cx| {
-            this.speed.played(watch.read(cx).started_in());
-            this.watch = None;
-            this.updated_while_watching(window, cx);
-            window.set_background_appearance(WindowBackgroundAppearance::Opaque);
-            this.focus.focus(window, cx);
-            cx.notify();
-        })
+        cx.subscribe_in(
+            &watch,
+            window,
+            |this, watch, what: &Happened, window, cx| {
+                match what {
+                    Happened::Shrunk => this.focus.focus(window, cx),
+                    Happened::Grown => {}
+                    Happened::Closed => {
+                        let watch = watch.read(cx);
+                        this.speed.played(watch.started_in());
+                        // Closed from its corner, it leaves whoever is typing alone.
+                        if !watch.is_small() {
+                            this.focus.focus(window, cx);
+                        }
+                        this.watch = None;
+                        this.updated_while_watching(window, cx);
+                        window.set_background_appearance(WindowBackgroundAppearance::Opaque);
+                        if let Some(next) = this.next.take() {
+                            this.watch_this(next, window, cx);
+                        }
+                    }
+                }
+                cx.notify();
+            },
+        )
         .detach();
         self.watch = Some(watch);
         cx.notify();
@@ -310,6 +341,15 @@ impl Root {
         match key.key.as_str() {
             "escape" if self.can_go_back() => self.back(window, cx),
             "f" | "k" | "l" if key.modifiers.control => self.search.focus.focus(window, cx),
+            "space" | "enter" if key.modifiers.control => {
+                let Some(watch) = self.watch.clone() else {
+                    return;
+                };
+                watch.update(cx, |watch, cx| match key.key.as_str() {
+                    "space" => watch.pause(cx),
+                    _ => watch.grow(window, cx),
+                });
+            }
             "f11" => window.toggle_fullscreen(),
             _ => return,
         }
@@ -336,9 +376,15 @@ impl Render for Root {
             .font_family("Geist")
             .text_size(px(14.0))
             .line_height(px(20.0));
-        if let Some(watch) = &self.watch {
+        if let Some(watch) = &self.watch
+            && !watch.read(cx).is_small()
+        {
             return whole.child(watch.clone()).child(Toaster::new());
         }
+        let hole = self
+            .watch
+            .as_ref()
+            .and_then(|watch| watch.read(cx).hole(window));
         let page = match self.page {
             Page::Board => self.board_page(window, cx),
             Page::Search => self.search_page(window, cx),
@@ -351,10 +397,10 @@ impl Render for Root {
             (Page::Title, Some(title)) => format!("title {}", title.title.id),
             (page, _) => format!("{page:?}"),
         };
-        whole
+        let pages = div()
+            .absolute()
+            .inset_0()
             .bg(t.background.color(1.0))
-            .track_focus(&self.focus)
-            .on_key_down(cx.listener(Self::key))
             .child(Backdrop::contours("topo.svg"))
             .child(
                 div()
@@ -376,6 +422,17 @@ impl Render for Root {
                             .child(self.top_bar(window, cx)),
                     ),
             )
-            .child(Toaster::new())
+            .into_any_element();
+        let whole = whole
+            .track_focus(&self.focus)
+            .on_key_down(cx.listener(Self::key));
+        match (hole, &self.watch) {
+            (Some(hole), Some(watch)) => whole
+                .child(with_hole(pages, hole))
+                .child(watch.clone())
+                // Clear of it, wherever it is.
+                .child(Toaster::new().bottom(f32::from(hole.size.height) + 24.0)),
+            _ => whole.child(pages).child(Toaster::new()),
+        }
     }
 }

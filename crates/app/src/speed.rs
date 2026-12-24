@@ -140,7 +140,7 @@ impl Root {
         text
     }
 
-    pub fn speed_page(&mut self, _: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+    pub fn speed_page(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         // The figures move, so the page keeps up.
         self.speed.tick = Some(cx.spawn(async move |this, cx| {
             cx.background_executor().timer(EACH).await;
@@ -189,7 +189,7 @@ impl Root {
             .child(
                 div()
                     .pt(px(TOP + 24.0))
-                    .pb(px(MARGIN))
+                    .pb(self.foot(window, cx))
                     .child(head("This app", "measured as it runs", cx))
                     .child(
                         div()

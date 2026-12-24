@@ -54,6 +54,16 @@ struct Inner {
     owner: isize,
     placed: Cell<Option<Placed>>,
     no_pointer: Cell<bool>,
+    part: Cell<Option<Part>>,
+}
+
+/// A part of the app's window, from its top left corner, in physical pixels.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Part {
+    pub x: i32,
+    pub y: i32,
+    pub width: i32,
+    pub height: i32,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -103,6 +113,7 @@ impl VideoWindow {
                 owner: SetWindowLongPtrW(app, GWLP_HWNDPARENT, video.0 as isize),
                 placed: Cell::new(None),
                 no_pointer: Cell::new(false),
+                part: Cell::new(None),
             });
             let kept = &raw const *inner as usize;
             if !SetWindowSubclass(app, Some(app_proc), SUBCLASS, kept).as_bool() {
@@ -120,6 +131,13 @@ impl VideoWindow {
     /// For mpv's `wid`.
     pub fn handle(&self) -> isize {
         self.inner.video.0 as isize
+    }
+
+    /// Keeps it under `part` of the app's window from now on, or under all of it.
+    pub fn place(&self, part: Option<Part>) {
+        if self.inner.part.replace(part) != part {
+            self.inner.follow();
+        }
     }
 
     /// Hides the pointer over the app's window, or gives it back at its next move.
@@ -169,10 +187,20 @@ impl Inner {
             at.right += corner.x;
             at.top += corner.y;
             at.bottom += corner.y;
+            let part = self.part.get();
+            if let Some(part) = part {
+                at.left += part.x;
+                at.top += part.y;
+                at.right = at.left + part.width;
+                at.bottom = at.top + part.height;
+            }
+            // Under a part, the app's window itself covers what sticks out. Otherwise,
             // Windows rounds the app's corners unless it fills the screen; square ones under them
             // would stick out.
             let style = GetWindowLongPtrW(self.app, GWL_STYLE) as u32;
-            let round = !IsZoomed(self.app).as_bool() && style & WS_CAPTION.0 == WS_CAPTION.0;
+            let round = part.is_none()
+                && !IsZoomed(self.app).as_bool()
+                && style & WS_CAPTION.0 == WS_CAPTION.0;
             let next = Placed { at, round };
             let before = self.placed.replace(Some(next));
             if before == Some(next) {

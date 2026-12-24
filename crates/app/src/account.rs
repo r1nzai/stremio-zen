@@ -66,7 +66,7 @@ impl Root {
         .detach();
     }
 
-    pub fn account_page(&mut self, _: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+    pub fn account_page(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let t = cx.theme().tokens;
         let muted = t.muted_foreground.color(1.0);
         let account = match &self.email {
@@ -196,7 +196,7 @@ impl Root {
             .child(
                 div()
                     .pt(px(TOP + 24.0))
-                    .pb(px(MARGIN))
+                    .pb(self.foot(window, cx))
                     .max_w(px(640.0))
                     .child(head("Stremio", "", cx))
                     .child(div().px(px(MARGIN)).pb(px(28.0)).child(account))

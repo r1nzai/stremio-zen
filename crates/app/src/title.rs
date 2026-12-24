@@ -23,7 +23,7 @@ use crate::{
     frame::{MARGIN, SIDE, TOP},
     menus::{What, episode_menu, with_menu},
     root::Root,
-    watch::{Watch, WatchError},
+    watch::{Asked, Watch, WatchError},
 };
 
 /// Links from a debrid service last hours; what's cached there changes sooner.
@@ -303,6 +303,12 @@ impl Root {
 
     /// Plays the release at `chosen`, or the best one.
     pub fn play(&mut self, chosen: Option<usize>, window: &mut Window, cx: &mut Context<Self>) {
+        if chosen.is_none()
+            && let Some(watch) = self.watching(cx).cloned()
+        {
+            watch.update(cx, |watch, cx| watch.grow(window, cx));
+            return;
+        }
         let Some(page) = &mut self.title else {
             return;
         };
@@ -342,26 +348,44 @@ impl Root {
             start: page.start(),
             ..Media::default()
         };
-        let (name, about) = (page.name(), stream.summary());
+        let mut asked = Asked {
+            media,
+            video: page.video.clone(),
+            name: page.name(),
+            about: stream.summary(),
+            backdrop: page.backdrop(),
+        };
         // It's being watched again, so it stays where it was going to be taken from.
         self.later.drop_for(What::StopResuming, &page.title);
-        self.watch_media(media, name, about, window, cx);
+        // Another release of what's playing goes on from the same second.
+        if let Some(watch) = self.watching(cx) {
+            asked.media.start = watch.read(cx).time();
+        }
+        self.watch_this(asked, window, cx);
     }
 
-    pub fn watch_media(
-        &mut self,
-        media: Media,
-        name: String,
-        about: String,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let backdrop = self.title.as_ref().and_then(|page| page.backdrop());
-        match Watch::start(&media, window) {
+    /// The player in its corner, if it's on what this page is on.
+    fn watching(&self, cx: &gpui::App) -> Option<&gpui::Entity<Watch>> {
+        let video = self.title.as_ref()?.video.as_deref()?;
+        self.watch
+            .as_ref()
+            .filter(|watch| watch.read(cx).video() == Some(video))
+    }
+
+    /// Plays it, in the player there is or in a new one.
+    pub fn watch_this(&mut self, asked: Asked, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(watch) = self.watch.clone() {
+            if watch.read(cx).is_closing() {
+                self.next = Some(asked);
+            } else {
+                watch.update(cx, |watch, cx| watch.play_instead(asked, window, cx));
+            }
+            return;
+        }
+        match Watch::start(&asked.media, window) {
             Ok(playing) => {
                 let art = self.art.clone();
-                let watch =
-                    cx.new(|cx| Watch::new(playing, name, about, backdrop, art, window, cx));
+                let watch = cx.new(|cx| Watch::new(playing, asked, art, window, cx));
                 self.start_watching(watch, window, cx);
             }
             Err(WatchError(why)) => {
@@ -445,7 +469,7 @@ impl Root {
                     .max_w(px(READ))
                     .px(px(MARGIN))
                     .pt(px(page.lead(view) - TOP))
-                    .pb(px(MARGIN))
+                    .pb(self.foot(window, cx))
                     .child(self.hero(cx))
                     .children(self.episode_list(read, window, cx))
                     .children((!beside && page.is_film()).then(|| {
@@ -548,9 +572,16 @@ impl Root {
             return div().into_any_element();
         };
         let muted = cx.theme().tokens.muted_foreground.color(1.0);
-        let does = if page.start() > 0.0 { "Resume" } else { "Play" };
+        let does = if self.watching(cx).is_some() {
+            "Back to"
+        } else if page.start() > 0.0 {
+            "Resume"
+        } else {
+            "Play"
+        };
         let label = match page.video.as_deref().and_then(episode) {
             Some((season, number)) => format!("{does} S{season} E{number}"),
+            None if does == "Back to" => "Back to it".into(),
             None => does.into(),
         };
         let (what, able) = match &page.streams {

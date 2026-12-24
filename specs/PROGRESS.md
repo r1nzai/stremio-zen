@@ -1,6 +1,6 @@
 # Progress
 
-**Phase 1, the spike.** Version 0.4.0. Last updated 2026-12-24.
+**Phase 1, the spike.** Version 0.5.0. Last updated 2026-12-24.
 
 The spike runs on Rinzai's PC. Seen there in screenshots on 2026-12-24: the window with its own title bar, Board with real addons and posters, Continue Watching, a series with its episodes, and 26 releases from their own AIOStreams. **Not seen yet: playback**, and everything else in [WINDOWS.md](WINDOWS.md).
 
@@ -16,7 +16,8 @@ Seen working on Linux, with the made-up addons of `tools/demo.py`, unless it say
 - **Right-click menus**, and the account's side of them: library, watched, Continue Watching, tested on a made-up account.
 - **AIOStreams.** Its account is read from the installed addon. Results are kept for 10 minutes. Tested against a made-up server.
 - **Player.** Play, pause, seek, volume, audio and subtitle tracks, fullscreen, keys, controls that fade. It says why something won't play.
-- **The two windows.** mpv's lies under the app's and stays exactly there. Tested under Wine, without GPUI in it.
+- **The small player.** Back while something plays puts it in a corner. Drag it, size it, browse behind it.
+- **The two windows.** mpv's lies under the app's, all of it or just the small player's part, and stays exactly there. Tested under Wine, without GPUI in it.
 - **Pictures.** Decoded at the size shown; 64 MB in memory at most, 300 MB on disk.
 - **Speed page.** Memory, start, addon times, AIOStreams' time and the time to a picture.
 - `tools/measure.ps1` for both apps. *Never run.*
@@ -36,11 +37,12 @@ Seen working on Linux, with the made-up addons of `tools/demo.py`, unless it say
 | Seen in the same screenshot: a release named its source twice, rows ran across the whole window, episodes were read off a bright picture | 0.3.0 |
 | "i dont have a way to remove or hide something from my continue watching list": a cross on the card, with Undo ([browse.md](browse.md)) | 0.4.0 |
 | "lets see if we can do a right click menu": posters, Continue Watching, episodes and releases have one | 0.4.0 |
-| A floating mini player | next |
+| "a floating mini player if i hit back to home screen": [player.md](player.md) | 0.5.0 |
+| "lets also see if we can do a PIP mode", "no last phase is fine": phase 8, with what's known of it in [player.md](player.md) | phase 8 |
 
 ## Next
 
-1. Rinzai tries it on the PC and measures both apps ([WINDOWS.md](WINDOWS.md)).
+1. Rinzai tries playing and what's new since 0.1.0 on the PC, and measures both apps ([WINDOWS.md](WINDOWS.md)).
 2. From that: keep the two windows, or the one-line change in the GPUI fork ([player.md](player.md)); and tighten the targets in [00-bar.md](00-bar.md).
 3. Phase 2.
 
@@ -67,7 +69,7 @@ After playing, Linux's allocator keeps what mpv gave back, so the figure stays u
 
 ## Unverified
 
-- Anything on Windows but the test above under Wine.
+- On Windows: what the unticked lines of [WINDOWS.md](WINDOWS.md) ask, and the test above under Wine isn't Windows. Updating, the menus and the small player haven't run there.
 - mpv's picture through the GPU, HDR and hardware decoding.
 - Everything marked *inferred* or *PC* in the specs.
 

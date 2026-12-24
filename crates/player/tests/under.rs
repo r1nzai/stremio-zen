@@ -1,7 +1,7 @@
 //! The picture's window keeps under another one, through what windows go through.
 #![cfg(windows)]
 
-use player::window::VideoWindow;
+use player::window::{Part, VideoWindow};
 use windows::{
     Win32::{
         Foundation::{HWND, POINT, RECT},
@@ -79,6 +79,31 @@ fn stays_exactly_under() {
         assert!(!IsWindowVisible(picture).as_bool(), "shown while hidden");
         let _ = ShowWindow(app, SW_SHOW);
         together("shown again");
+
+        // Under a part of it, and that goes along too.
+        let part = Part {
+            x: 500,
+            y: 300,
+            width: 320,
+            height: 180,
+        };
+        video.place(Some(part));
+        let in_part = |when: &str| {
+            let (app, picture) = (on_screen(app), on_screen(picture));
+            assert_eq!(
+                (picture.left, picture.top),
+                (app.left + 500, app.top + 300),
+                "{when}"
+            );
+            let size = (picture.right - picture.left, picture.bottom - picture.top);
+            assert_eq!(size, (320, 180), "{when}");
+        };
+        in_part("placed");
+        SetWindowPos(app, None, 60, 40, 900, 600, SWP_NOZORDER).unwrap();
+        in_part("after a move");
+        assert!(below(app, picture), "not under in part");
+        video.place(None);
+        together("under all of it again");
 
         drop(video);
         assert!(

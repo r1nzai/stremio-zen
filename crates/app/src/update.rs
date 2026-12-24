@@ -300,7 +300,7 @@ fn script(folder: &Path, exe: &Path, look: bool) -> tokio::process::Command {
 
 enum Looked {
     Nothing,
-    Building(tokio::process::Child),
+    Building(Box<tokio::process::Child>),
 }
 
 /// Has the script look at the checkout, and starts the build when there's something to build.
@@ -316,7 +316,7 @@ async fn begin(folder: PathBuf, exe: PathBuf) -> Result<Looked, String> {
         Some(0) => Ok(Looked::Nothing),
         Some(NEWS) => script(&folder, &exe, false)
             .spawn()
-            .map(Looked::Building)
+            .map(|build| Looked::Building(Box::new(build)))
             .map_err(no_shell),
         _ => Err(said.unwrap_or_else(|| "The check stopped without saying why.".into())),
     }
@@ -495,7 +495,7 @@ impl Root {
             .show(window, cx);
     }
 
-    pub fn updates_page(&mut self, _: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+    pub fn updates_page(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let t = cx.theme().tokens;
         let muted = t.muted_foreground.color(1.0);
         let updates = &self.updates;
@@ -646,7 +646,7 @@ impl Root {
             .child(
                 div()
                     .pt(px(TOP + 24.0))
-                    .pb(px(MARGIN))
+                    .pb(self.foot(window, cx))
                     .max_w(px(720.0))
                     .child(head(
                         concat!("Stremio Zen ", env!("CARGO_PKG_VERSION")),
