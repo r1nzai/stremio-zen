@@ -1,0 +1,470 @@
+//! One mpv, its events on a thread of their own.
+
+use std::{
+    collections::HashMap,
+    ffi::{CStr, c_char},
+    ptr,
+    sync::{Arc, Mutex},
+    thread::JoinHandle,
+    time::Instant,
+};
+
+use crate::{
+    Failure, Library, Phase, State, Track,
+    ffi::{Format, Handle, RawEndFile, RawEvent, RawProperty, c, end, event},
+};
+
+/// Something to play.
+#[derive(Clone, Default)]
+pub struct Media {
+    /// Often a credential, so there's no `Debug`.
+    pub url: String,
+    pub headers: HashMap<String, String>,
+    /// Seconds.
+    pub start: f64,
+    /// Languages in order of preference, as `eng` or `en`. Empty leaves it to the file.
+    pub audio: Vec<String>,
+    pub subtitles: Vec<String>,
+}
+
+#[derive(Default)]
+pub struct Options {
+    /// The window to draw in. None lets mpv open its own.
+    pub window: Option<isize>,
+    /// Options of mpv's own, set after ours.
+    pub extra: Vec<(String, String)>,
+}
+
+/// mpv, running. Its commands return at once: what comes of them shows in [`Player::state`].
+pub struct Player {
+    mpv: Mpv,
+    shared: Arc<Mutex<Shared>>,
+    events: Option<JoinHandle<()>>,
+}
+
+#[derive(Default)]
+struct Shared {
+    state: State,
+    asked_at: Option<Instant>,
+    /// The file asked for last has begun: what's heard before that is of the one before.
+    begun: bool,
+}
+
+#[derive(Clone)]
+struct Mpv {
+    library: Library,
+    handle: *mut Handle,
+}
+
+// SAFETY: mpv's client API may be called from any thread. Only `wait_event` mustn't be called from
+// two at once, and only the events thread calls it.
+unsafe impl Send for Mpv {}
+unsafe impl Sync for Mpv {}
+
+const OBSERVED: &[(&str, Format)] = &[
+    ("pause", Format::Flag),
+    ("paused-for-cache", Format::Flag),
+    ("eof-reached", Format::Flag),
+    ("time-pos", Format::Double),
+    ("duration", Format::Double),
+    ("demuxer-cache-time", Format::Double),
+    ("volume", Format::Double),
+    ("mute", Format::Flag),
+    ("speed", Format::Double),
+    ("track-list", Format::String),
+    ("dwidth", Format::Int),
+    ("dheight", Format::Int),
+    ("hwdec-current", Format::String),
+    ("frame-drop-count", Format::Int),
+];
+
+/// See `specs/player.md` for why each.
+const DEFAULTS: &[(&str, &str)] = &[
+    ("vo", "gpu-next,gpu"),
+    ("hwdec", "auto-safe"),
+    ("target-colorspace-hint", "auto"),
+    ("keep-open", "yes"),
+    ("idle", "yes"),
+    ("ytdl", "no"),
+    ("osc", "no"),
+    ("osd-level", "0"),
+    ("input-default-bindings", "no"),
+    ("input-vo-keyboard", "no"),
+    ("input-cursor", "no"),
+    ("cursor-autohide", "no"),
+    ("cache", "yes"),
+    ("demuxer-max-bytes", "300MiB"),
+    ("demuxer-max-back-bytes", "50MiB"),
+    ("network-timeout", "20"),
+    ("audio-client-name", "Stremio Zen"),
+    ("title", "Stremio Zen"),
+];
+
+#[cfg(windows)]
+const FOR_THE_SYSTEM: &[(&str, &str)] = &[("gpu-context", "d3d11"), ("media-controls", "no")];
+#[cfg(not(windows))]
+const FOR_THE_SYSTEM: &[(&str, &str)] = &[];
+
+impl Player {
+    /// `changed` is called from another thread whenever the state is new; it should only pass that
+    /// on.
+    pub fn new(
+        library: &Library,
+        options: Options,
+        changed: impl Fn() + Send + 'static,
+    ) -> Result<Self, Failure> {
+        let functions = &library.functions;
+        // SAFETY: no arguments; the result is checked.
+        let handle = unsafe { (functions.create)() };
+        if handle.is_null() {
+            return Err(Failure::Other("out of memory".into()));
+        }
+        let mpv = Mpv {
+            library: library.clone(),
+            handle,
+        };
+        for (name, value) in DEFAULTS.iter().chain(FOR_THE_SYSTEM) {
+            mpv.option(name, value);
+        }
+        if let Some(window) = options.window {
+            mpv.option("wid", &window.to_string());
+        }
+        for (name, value) in &options.extra {
+            mpv.option(name, value);
+        }
+        // SAFETY: the handle is new and valid.
+        let code = unsafe { (functions.initialize)(handle) };
+        if code < 0 {
+            // SAFETY: as above, and it isn't used again.
+            unsafe { (functions.terminate_destroy)(handle) };
+            return Err(Failure::from_code(code, library.error(code)));
+        }
+        for (name, format) in OBSERVED {
+            // SAFETY: mpv copies the name.
+            unsafe { (functions.observe_property)(handle, 0, c(name).as_ptr(), *format as i32) };
+        }
+        let shared = Arc::new(Mutex::new(Shared::default()));
+        let events = std::thread::Builder::new()
+            .name("mpv events".into())
+            .spawn({
+                let (mpv, shared) = (mpv.clone(), shared.clone());
+                move || mpv.listen(&shared, changed)
+            })
+            .expect("a thread starts");
+        Ok(Self {
+            mpv,
+            shared,
+            events: Some(events),
+        })
+    }
+
+    pub fn state(&self) -> State {
+        self.shared.lock().expect("player").state.clone()
+    }
+
+    pub fn load(&self, media: &Media) {
+        {
+            let mut shared = self.shared.lock().expect("player");
+            let State {
+                volume,
+                muted,
+                speed,
+                ..
+            } = shared.state;
+            shared.state = State {
+                phase: Phase::Loading,
+                volume,
+                muted,
+                speed,
+                ..State::default()
+            };
+            shared.asked_at = Some(Instant::now());
+            shared.begun = false;
+        }
+        let start = if media.start > 0.0 {
+            format!("{:.3}", media.start)
+        } else {
+            "none".into()
+        };
+        self.mpv.set("start", &start);
+        self.mpv.set("alang", &media.audio.join(","));
+        self.mpv.set("slang", &media.subtitles.join(","));
+        // One by one: a list in one string would be split at the commas in it.
+        self.mpv
+            .command(&["change-list", "http-header-fields", "clr", ""]);
+        for (name, value) in &media.headers {
+            let header = format!("{name}: {value}").replace(['\r', '\n'], " ");
+            self.mpv
+                .command(&["change-list", "http-header-fields", "append", &header]);
+        }
+        self.mpv.set("pause", "no");
+        self.mpv.command(&["loadfile", &media.url]);
+    }
+
+    pub fn stop(&self) {
+        self.mpv.command(&["stop"]);
+    }
+
+    pub fn set_paused(&self, paused: bool) {
+        // Playing on from the end starts again.
+        if !paused && self.state().phase == Phase::Ended {
+            self.seek_to(0.0);
+        }
+        self.mpv.set("pause", if paused { "yes" } else { "no" });
+    }
+
+    pub fn seek_to(&self, seconds: f64) {
+        self.mpv
+            .command(&["seek", &format!("{seconds:.3}"), "absolute"]);
+    }
+
+    pub fn seek_by(&self, seconds: f64) {
+        self.mpv
+            .command(&["seek", &format!("{seconds:.3}"), "relative"]);
+    }
+
+    pub fn set_volume(&self, volume: f64) {
+        self.mpv.set("volume", &volume.clamp(0.0, 130.0).to_string());
+    }
+
+    pub fn set_muted(&self, muted: bool) {
+        self.mpv.set("mute", if muted { "yes" } else { "no" });
+    }
+
+    pub fn set_speed(&self, speed: f64) {
+        self.mpv.set("speed", &speed.clamp(0.25, 4.0).to_string());
+    }
+
+    pub fn set_audio(&self, track: Option<i64>) {
+        self.mpv.set("aid", &id(track));
+    }
+
+    pub fn set_subtitle(&self, track: Option<i64>) {
+        self.mpv.set("sid", &id(track));
+    }
+
+    /// A subtitle file from elsewhere, for when it's chosen.
+    pub fn add_subtitle(&self, url: &str, title: &str, lang: &str) {
+        self.mpv.command(&["sub-add", url, "auto", title, lang]);
+    }
+}
+
+impl Drop for Player {
+    fn drop(&mut self) {
+        // The events thread ends when mpv has shut down, and frees it.
+        self.mpv.command(&["quit"]);
+        if let Some(events) = self.events.take() {
+            let _ = events.join();
+        }
+    }
+}
+
+fn id(track: Option<i64>) -> String {
+    track.map_or_else(|| "no".into(), |id| id.to_string())
+}
+
+impl Mpv {
+    fn option(&self, name: &str, value: &str) {
+        // SAFETY: mpv copies both strings.
+        let code = unsafe {
+            (self.library.functions.set_option_string)(
+                self.handle,
+                c(name).as_ptr(),
+                c(value).as_ptr(),
+            )
+        };
+        if code < 0 {
+            // An older or a leaner mpv: it does without.
+            tracing::warn!("mpv doesn't take {name}={value}: {}", self.library.error(code));
+        }
+    }
+
+    fn set(&self, name: &str, value: &str) {
+        self.command(&["set", name, value]);
+    }
+
+    /// Queued: they run in this order, and none is waited for.
+    fn command(&self, args: &[&str]) {
+        let strings: Vec<_> = args.iter().map(|arg| c(arg)).collect();
+        let mut pointers: Vec<*const c_char> = strings.iter().map(|arg| arg.as_ptr()).collect();
+        pointers.push(ptr::null());
+        // SAFETY: a list of strings that ends with null; mpv copies it.
+        let code = unsafe {
+            (self.library.functions.command_async)(self.handle, 0, pointers.as_mut_ptr())
+        };
+        if code < 0 {
+            // Its name alone: the rest may be a link.
+            tracing::warn!("mpv: {}: {}", args[0], self.library.error(code));
+        }
+    }
+
+    fn listen(&self, shared: &Mutex<Shared>, changed: impl Fn()) {
+        loop {
+            // SAFETY: only this thread waits, and the event is read before the next wait.
+            let event = unsafe { &*(self.library.functions.wait_event)(self.handle, -1.0) };
+            if event.id == event::SHUTDOWN {
+                break;
+            }
+            let new = {
+                let mut shared = shared.lock().expect("player");
+                let before = shared.state.clone();
+                self.apply(event, &mut shared);
+                shared.state != before
+            };
+            if new {
+                changed();
+            }
+        }
+        // SAFETY: mpv has quit, and `Player` waits for this thread before the handle is gone.
+        unsafe { (self.library.functions.terminate_destroy)(self.handle) };
+    }
+
+    fn apply(&self, event: &RawEvent, shared: &mut Shared) {
+        let state = &mut shared.state;
+        match event.id {
+            event::START_FILE => {
+                state.phase = Phase::Loading;
+                shared.begun = true;
+            }
+            // Comes after each seek too.
+            event::PLAYBACK_RESTART if shared.begun && state.phase == Phase::Loading => {
+                state.phase = Phase::Showing;
+                state.first_frame_ms = shared
+                    .asked_at
+                    .take()
+                    .map(|asked| asked.elapsed().as_millis() as u64);
+            }
+            event::END_FILE => {
+                // SAFETY: this event's data is an `mpv_event_end_file`, which starts so.
+                let ended = unsafe { &*event.data.cast::<RawEndFile>() };
+                match ended.reason {
+                    end::FAILED => {
+                        let text = self.library.error(ended.error);
+                        state.phase = Phase::Failed(Failure::from_code(ended.error, text));
+                    }
+                    // Stopped by a load, the next one is on its way already.
+                    end::STOPPED if state.phase != Phase::Loading => state.phase = Phase::Idle,
+                    _ => {}
+                }
+            }
+            event::COMMAND_REPLY if event.error < 0 => {
+                tracing::debug!("mpv refused a command: {}", self.library.error(event.error));
+            }
+            event::PROPERTY_CHANGE => {
+                // SAFETY: this event's data is an `mpv_event_property`.
+                let property = unsafe { &*event.data.cast::<RawProperty>() };
+                // SAFETY: its name is a string.
+                let name = unsafe { CStr::from_ptr(property.name) }.to_str();
+                // SAFETY: the data is of the format it says.
+                let value = unsafe { Value::read(property) };
+                state.set(name.unwrap_or_default(), value);
+            }
+            _ => {}
+        }
+    }
+}
+
+/// A property's value; None when it has none just now.
+enum Value {
+    None,
+    Flag(bool),
+    Int(i64),
+    Double(f64),
+    Text(String),
+}
+
+impl Value {
+    /// # Safety
+    /// `property` is as mpv gave it.
+    unsafe fn read(property: &RawProperty) -> Self {
+        if property.data.is_null() {
+            return Self::None;
+        }
+        // SAFETY: the caller's.
+        unsafe {
+            match property.format {
+                f if f == Format::Flag as i32 => Self::Flag(*property.data.cast::<i32>() != 0),
+                f if f == Format::Int as i32 => Self::Int(*property.data.cast()),
+                f if f == Format::Double as i32 => Self::Double(*property.data.cast()),
+                f if f == Format::String as i32 => Self::Text(
+                    CStr::from_ptr(*property.data.cast::<*const c_char>())
+                        .to_string_lossy()
+                        .into_owned(),
+                ),
+                _ => Self::None,
+            }
+        }
+    }
+
+    fn double(&self) -> Option<f64> {
+        match self {
+            Self::Double(value) => Some(*value),
+            _ => None,
+        }
+    }
+
+    fn int(&self) -> i64 {
+        match self {
+            Self::Int(value) => *value,
+            _ => 0,
+        }
+    }
+
+    fn flag(&self) -> bool {
+        matches!(self, Self::Flag(true))
+    }
+}
+
+impl State {
+    fn set(&mut self, name: &str, value: Value) {
+        match name {
+            "pause" => self.paused = value.flag(),
+            "paused-for-cache" => self.buffering = value.flag(),
+            "eof-reached" => match (&self.phase, value.flag()) {
+                (Phase::Showing, true) => self.phase = Phase::Ended,
+                (Phase::Ended, false) => self.phase = Phase::Showing,
+                _ => {}
+            },
+            // Frame by frame is more than anyone draws. A tenth of a second is plenty.
+            "time-pos" => {
+                if let Some(time) = value.double()
+                    && ((time - self.time).abs() >= 0.1 || time == 0.0)
+                {
+                    self.time = time;
+                }
+            }
+            "duration" => self.duration = value.double(),
+            "demuxer-cache-time" => {
+                let buffered = value.double().unwrap_or(0.0);
+                if (buffered - self.buffered).abs() >= 0.5 {
+                    self.buffered = buffered;
+                }
+            }
+            "volume" => self.volume = value.double().unwrap_or(self.volume),
+            "mute" => self.muted = value.flag(),
+            "speed" => self.speed = value.double().unwrap_or(1.0),
+            "track-list" => {
+                self.tracks = match value {
+                    Value::Text(json) => serde_json::from_str::<Vec<Track>>(&json)
+                        .inspect_err(|error| tracing::warn!("mpv's track list: {error}"))
+                        .unwrap_or_default(),
+                    _ => vec![],
+                }
+            }
+            "dwidth" | "dheight" => {
+                let (mut width, mut height) = self.size.unwrap_or_default();
+                let side = if name == "dwidth" { &mut width } else { &mut height };
+                *side = value.int() as u32;
+                self.size = (width > 0 || height > 0).then_some((width, height));
+            }
+            "hwdec-current" => {
+                self.hardware = match value {
+                    Value::Text(name) if name != "no" && !name.is_empty() => Some(name),
+                    _ => None,
+                }
+            }
+            "frame-drop-count" => self.dropped_frames = value.int(),
+            _ => {}
+        }
+    }
+}
