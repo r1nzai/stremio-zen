@@ -1,0 +1,5 @@
+[package]
+name = "bridge"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true

@@ -1,0 +1,43 @@
+{
+  "success": true,
+  "detail": null,
+  "error": null,
+  "data": {
+    "filtered": 0,
+    "results": [
+      {
+        "infoHash": "aaaa", "url": "https://cdn.example/dl/1?token=t1", "nzbUrl": null, "rarUrls": null, "7zipUrls": null,
+        "zipUrls": null, "tarUrls": null, "tgzUrls": null, "seeders": 12, "age": 48, "sources": [], "ytId": null,
+        "externalUrl": null, "fileIdx": 1, "proxied": true, "filename": "Show.S01E02.2160p.mkv", "folderName": "Show.S01",
+        "size": 19542101197, "folderSize": 195421011970, "message": null, "library": false, "addon": "Torrentio",
+        "type": "debrid", "indexer": "Idx", "duration": 3120.5, "bitrate": 50100200, "videoHash": null, "subtitles": [],
+        "countryWhitelist": [], "requestHeaders": { "Referer": "https://ref.example/" }, "responseHeaders": {},
+        "parsedFile": {
+          "releaseGroup": "GRP", "resolution": "2160p", "quality": "BluRay REMUX", "encode": "HEVC",
+          "audioChannels": ["7.1"], "visualTags": ["DV", "HDR10+"], "audioTags": ["Atmos", "TrueHD"],
+          "languages": ["English", "Hindi"], "seasons": [1], "episodes": [2], "aFieldFromTheFuture": { "x": 1 },
+          "audioTracks": [
+            { "index": 0, "lang": "eng", "codec": "truehd", "channels": "7.1", "default": true, "original": true },
+            { "index": 1, "lang": "hin", "codec": "eac3", "channels": "5.1" },
+            { "index": 2, "lang": "eng", "codec": "ac3", "title": "Commentary", "commentary": true }
+          ],
+          "subtitleTracks": [{ "lang": "eng", "forced": true }]
+        },
+        "service": "torbox", "cached": true, "servers": null, "notWebReady": true, "bingeGroup": "aio|torbox|GRP",
+        "private": false, "seadexBest": null, "seadex": null
+      },
+      {
+        "url": "https://cdn.example/dl/2?token=t2", "infoHash": "bbbb", "size": 734003200, "type": "debrid",
+        "service": "torbox", "cached": false, "bingeGroup": null, "requestHeaders": {},
+        "parsedFile": { "resolution": "1080p", "audioChannels": [], "visualTags": [], "audioTags": [], "languages": [] }
+      },
+      {
+        "infoHash": "cccc", "url": null, "size": null, "cached": null, "service": null, "library": null, "proxied": null,
+        "requestHeaders": null, "filename": null, "type": "p2p"
+      },
+      { "externalUrl": "https://site.example/", "url": null, "infoHash": null, "type": "external" }
+    ],
+    "statistics": [{ "title": "Found", "description": "4 streams" }],
+    "errors": [{ "title": "Some Addon", "description": "timed out" }]
+  }
+}

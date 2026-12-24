@@ -1,0 +1,10 @@
+//! AIOStreams' own HTTP API: streams with everything it parsed, which the Stremio addon protocol
+//! has no room for. See `specs/aiostreams.md`.
+
+mod client;
+mod pick;
+mod types;
+
+pub use client::{Account, Client, Error, Health};
+pub use pick::{Choice, play_best};
+pub use types::{MediaTrack, Note, ParsedFile, SearchData, Stream, Unplayable};
