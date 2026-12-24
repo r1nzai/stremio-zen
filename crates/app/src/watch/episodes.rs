@@ -12,14 +12,16 @@ use zen::{
     Select, SelectItem, Spinner, TextSize, Toggle, ZenTextExt, format_duration,
 };
 
-use super::{BAR, Happened, Watch};
+use super::{
+    BAR, Happened, Watch,
+    side::{PANEL, Side},
+};
 use crate::{
     card::{look, picture, progress},
     frame::TOP,
     streams::{Asks, named},
 };
 
-pub const PANEL: f32 = 420.0;
 const ROW: f32 = 84.0;
 const STILL: Size<Pixels> = size(px(120.0), px(68.0));
 /// Searched for when this much is left, if not already: long enough for a slow search, and short
@@ -71,6 +73,7 @@ impl Watch {
             (self.series, self.autoplay) = (series, autoplay);
             cx.notify();
         }
+        self.read_tracks(cx);
     }
 
     fn episodes(&self) -> &[Episode] {
@@ -176,24 +179,21 @@ impl Watch {
         cx.notify();
     }
 
-    pub(super) fn toggle_panel(&mut self, cx: &mut Context<Self>) {
-        if self.panel.take().is_none() && !self.episodes().is_empty() {
-            self.open_panel();
+    pub(super) fn toggle_episodes(&mut self, cx: &mut Context<Self>) {
+        if !self.episodes().is_empty() {
+            self.toggle_side(Side::Episodes(self.panel()), cx);
         }
-        self.wake(cx);
     }
 
-    fn open_panel(&mut self) {
+    /// The list, on the season that's playing.
+    fn panel(&self) -> Panel {
         let playing = &self.asked.keep.video;
         let season = self
             .episodes()
             .iter()
             .find(|episode| &episode.id == playing)
             .map_or(1, |episode| episode.season);
-        let panel = Panel {
-            season,
-            scroll: ScrollHandle::new(),
-        };
+        let scroll = ScrollHandle::new();
         // The one that's playing, with the one before it above.
         let at = self
             .episodes()
@@ -202,8 +202,8 @@ impl Watch {
             .position(|episode| &episode.id == playing)
             .unwrap_or(0);
         let above = at.saturating_sub(1) as f32 * ROW;
-        panel.scroll.set_offset(Point::new(px(0.0), px(-above)));
-        self.panel = Some(panel);
+        scroll.set_offset(Point::new(px(0.0), px(-above)));
+        Panel { season, scroll }
     }
 
     /// Previous and next, on each side of pause. Nothing for a film.
@@ -330,7 +330,7 @@ impl Watch {
             .as_ref()
             .map(|link| look(&self.art, link, shown, window, cx))
             .and_then(|look| picture(look, shown, 8.0));
-        let aside = if self.panel.is_some() { PANEL } else { 0.0 };
+        let aside = if self.side.is_some() { PANEL } else { 0.0 };
         Some(
             div()
                 .id("up-next")
@@ -403,13 +403,13 @@ impl Watch {
         )
     }
 
-    /// All its episodes, over the right of the picture, which goes on.
+    /// All its episodes: what's above them, and the list.
     pub(super) fn episodes_panel(
         &self,
+        panel: &Panel,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Option<AnyElement> {
-        let panel = self.panel.as_ref()?;
+    ) -> Option<(AnyElement, AnyElement)> {
         let Details {
             title, episodes, ..
         } = self.series.as_ref()?;
@@ -427,8 +427,10 @@ impl Watch {
                     .iter()
                     .map(|season| SelectItem::new(season.to_string(), named(*season))),
             )
-            .on_change(cx.listener(|this, season: &SharedString, _, cx| {
-                if let (Some(panel), Ok(season)) = (&mut this.panel, season.parse()) {
+            .on_change(cx.listener(|this, season: &SharedString, window, cx| {
+                this.chosen(window, cx);
+                if let (Some(Side::Episodes(panel)), Ok(season)) = (&mut this.side, season.parse())
+                {
                     panel.season = season;
                     panel.scroll.set_offset(Point::default());
                     cx.notify();
@@ -524,89 +526,57 @@ impl Watch {
                     })
             })
             .collect();
-        Some(
-            div()
-                .id("episodes")
-                .occlude()
-                .absolute()
-                .top(px(TOP + 8.0))
-                .right(px(12.0))
-                .bottom(px(BAR + 12.0))
-                .w(px(PANEL - 12.0))
-                .bg(black().opacity(0.86))
-                .rounded(px(16.0))
-                .border_1()
-                .border_color(white().opacity(0.12))
-                .flex()
-                .flex_col()
-                .child(
-                    div()
-                        .flex_none()
-                        .pl(px(16.0))
-                        .pr(px(8.0))
-                        .pt(px(10.0))
-                        .flex()
-                        .items_center()
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .truncate()
-                                .text(TextSize::Lg)
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .child(title.name.clone()),
-                        )
-                        .child(
-                            Button::new("close-episodes")
-                                .variant(ButtonVariant::Ghost)
-                                .size(ButtonSize::IconSm)
-                                .label("Close the list")
-                                .child(Icon::new(IconName::XMark).size(px(18.0)))
-                                .on_click(cx.listener(|this, _, _, cx| this.toggle_panel(cx))),
-                        ),
-                )
-                .child(
-                    div()
-                        .flex_none()
-                        .px(px(16.0))
-                        .py(px(10.0))
-                        .flex()
-                        .items_center()
-                        .justify_between()
-                        .child(choose)
-                        .child(
-                            div()
-                                .flex()
-                                .items_center()
-                                .gap(px(10.0))
-                                .text(TextSize::Sm)
-                                .child("Autoplay next")
-                                .child(
-                                    Toggle::new("autoplay")
-                                        .checked(self.autoplay.on)
-                                        .label("Autoplay next")
-                                        .on_change({
-                                            let this = cx.weak_entity();
-                                            move |on, _, cx| {
-                                                let _ = this.update(cx, |this, cx| {
-                                                    this.bridge.set_autoplay(on);
-                                                    this.stays = false;
-                                                    this.read(cx);
-                                                });
-                                            }
-                                        }),
-                                ),
-                        ),
-                )
-                .child(
-                    ScrollArea::new("panel-episodes")
-                        .track_scroll(&panel.scroll)
-                        .flex_1()
-                        .min_h_0()
-                        .w_full()
-                        .child(div().px(px(8.0)).pb(px(8.0)).children(rows)),
-                )
-                .into_any_element(),
-        )
+        let head = div()
+            .truncate()
+            .text(TextSize::Lg)
+            .font_weight(FontWeight::SEMIBOLD)
+            .child(title.name.clone());
+        let body = div()
+            .flex_1()
+            .min_h_0()
+            .flex()
+            .flex_col()
+            .child(
+                div()
+                    .flex_none()
+                    .px(px(16.0))
+                    .py(px(10.0))
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .child(self.list(choose, cx))
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(10.0))
+                            .text(TextSize::Sm)
+                            .child("Autoplay next")
+                            .child(
+                                Toggle::new("autoplay")
+                                    .checked(self.autoplay.on)
+                                    .label("Autoplay next")
+                                    .on_change({
+                                        let this = cx.weak_entity();
+                                        move |on, _, cx| {
+                                            let _ = this.update(cx, |this, cx| {
+                                                this.bridge.set_autoplay(on);
+                                                this.stays = false;
+                                                this.read(cx);
+                                            });
+                                        }
+                                    }),
+                            ),
+                    ),
+            )
+            .child(
+                ScrollArea::new("panel-episodes")
+                    .track_scroll(&panel.scroll)
+                    .flex_1()
+                    .min_h_0()
+                    .w_full()
+                    .child(div().px(px(8.0)).pb(px(8.0)).children(rows)),
+            );
+        Some((head.into_any_element(), body.into_any_element()))
     }
 }

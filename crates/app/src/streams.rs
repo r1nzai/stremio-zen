@@ -15,7 +15,7 @@ use zen::{Toast, Tone};
 use crate::{
     menus::What,
     root::Root,
-    watch::{Asked, Watch, WatchError},
+    watch::{Asked, Watch, WatchError, audio_languages},
 };
 
 /// Links from a debrid service last hours; what's cached there changes sooner.
@@ -159,6 +159,8 @@ impl Root {
                 None => link.clone(),
             },
             link: link.clone(),
+            headers: stream.request_headers.clone(),
+            hash: stream.video_hash.clone(),
             filename: stream.filename.clone(),
             size: stream.size.map(|size| size as u64),
             binge_group: stream.binge_group.clone(),
@@ -167,6 +169,7 @@ impl Root {
             media: Media {
                 url: link.into(),
                 headers: stream.request_headers.clone(),
+                audio: audio_languages(&self.bridge, title.key()),
                 ..Media::default()
             },
             keep,

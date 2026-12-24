@@ -7,10 +7,11 @@ crates/
   aiostreams/   AIOStreams' HTTP API: search, health, status. No UI, no core.
   bridge/       stremio-core on native: DesktopEnv, the app model, the runtime.
   player/       mpv, loaded when needed: typed state and commands. The picture's window on Windows.
+  subtitles/    What's in a subtitle file, languages by name, and where lines fit what's heard. No player, no UI.
   app/          GPUI: windows, screens, credentials. The `stremio-zen` binary.
 ```
 
-Dependencies point one way: `app` → `bridge`, `aiostreams`, `player`. The other three don't know each other or GPUI, so each can be tested alone, on Linux too.
+Dependencies point one way: `app` → `bridge`, `aiostreams`, `player`, `subtitles`, and `bridge` → `subtitles` for the hash. The others don't know each other or GPUI, so each can be tested alone, on Linux too.
 
 ## Pins
 

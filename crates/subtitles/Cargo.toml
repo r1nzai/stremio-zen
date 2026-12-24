@@ -1,0 +1,6 @@
+[package]
+name = "subtitles"
+description = "What's in a subtitle file, whose language it is, and where it fits what's heard."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true

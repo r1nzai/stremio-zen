@@ -9,8 +9,10 @@ use std::{
     time::Instant,
 };
 
+use serde::de::DeserializeOwned;
+
 use crate::{
-    Failure, Library, Phase, State, Track,
+    Failure, Library, Phase, State,
     ffi::{Format, Handle, RawEndFile, RawEvent, RawLog, RawProperty, c, end, event},
 };
 
@@ -24,7 +26,35 @@ pub struct Media {
     pub start: f64,
     /// Languages in order of preference, as `eng` or `en`. Empty leaves it to the file.
     pub audio: Vec<String>,
-    pub subtitles: Vec<String>,
+}
+
+/// How subtitles look. Those with a look of their own (ASS) only take the size and the place,
+/// unless `over_theirs`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Look {
+    /// 1 is as large as usual.
+    pub size: f64,
+    /// How far up, in percent of the picture's height.
+    pub up: f64,
+    /// Colours as `#RRGGBBAA`.
+    pub text: String,
+    pub outline: String,
+    /// Behind the words. See-through for none.
+    pub behind: String,
+    pub bold: bool,
+    pub over_theirs: bool,
+}
+
+/// How the picture fills a window of another shape.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Scale {
+    /// All of it, with black beside it.
+    #[default]
+    Fit,
+    /// No black, and its edges cut off.
+    Fill,
+    /// No black and nothing cut off, out of shape.
+    Stretch,
 }
 
 #[derive(Default)]
@@ -80,11 +110,34 @@ const OBSERVED: &[(&str, Format)] = &[
     ("mute", Format::Flag),
     ("speed", Format::Double),
     ("track-list", Format::String),
+    ("chapter-list", Format::String),
     ("dwidth", Format::Int),
     ("dheight", Format::Int),
     ("hwdec-current", Format::String),
     ("frame-drop-count", Format::Int),
 ];
+
+/// Told only while somebody looks at them: some change with every frame.
+const DETAILS: &[&str] = &[
+    "video-codec",
+    "video-params/w",
+    "video-params/h",
+    "video-params/pixelformat",
+    "video-params/gamma",
+    "video-params/primaries",
+    "container-fps",
+    "video-bitrate",
+    "audio-codec-name",
+    "audio-params/samplerate",
+    "audio-params/channel-count",
+    "audio-bitrate",
+    "current-vo",
+    "current-ao",
+    "file-size",
+    "cache-speed",
+];
+/// What they're observed under.
+const DETAIL: u64 = 2;
 
 /// See `specs/player.md` for why each.
 const DEFAULTS: &[(&str, &str)] = &[
@@ -105,6 +158,10 @@ const DEFAULTS: &[(&str, &str)] = &[
     ("demuxer-max-bytes", "225MiB"),
     ("demuxer-max-back-bytes", "125MiB"),
     ("network-timeout", "20"),
+    // Which subtitles show is ours to say, once it's known what there is.
+    ("sid", "no"),
+    ("sub-auto", "no"),
+    ("sub-ass-override", "scale"),
     // Only for an mpv that can't take `louder`.
     ("volume-max", "200"),
     ("audio-client-name", "Stremio Zen"),
@@ -201,7 +258,16 @@ impl Player {
         };
         self.mpv.set("start", &start);
         self.mpv.set("alang", &media.audio.join(","));
-        self.mpv.set("slang", &media.subtitles.join(","));
+        // What was chosen for the one before isn't for this one.
+        for (name, value) in [
+            ("aid", "auto"),
+            ("sid", "no"),
+            ("sub-delay", "0"),
+            ("sub-speed", "1"),
+            ("audio-delay", "0"),
+        ] {
+            self.mpv.set(name, value);
+        }
         // One by one: a list in one string would be split at the commas in it.
         self.mpv
             .command(&["change-list", "http-header-fields", "clr", ""]);
@@ -266,9 +332,74 @@ impl Player {
         self.mpv.set("sid", &id(track));
     }
 
-    /// A subtitle file from elsewhere, for when it's chosen.
-    pub fn add_subtitle(&self, url: &str, title: &str, lang: &str) {
-        self.mpv.command(&["sub-add", url, "auto", title, lang]);
+    /// Shows the subtitles in a file. They come up in [`State::tracks`] as chosen.
+    pub fn show_subtitle_file(&self, path: &str, title: &str, lang: &str) {
+        self.mpv.command(&["sub-add", path, "select", title, lang]);
+    }
+
+    /// A line at `t` shows at `t * speed + delay`, in seconds.
+    pub fn set_subtitle_timing(&self, delay: f64, speed: f64) {
+        self.mpv.set("sub-speed", &format!("{speed:.6}"));
+        self.mpv.set("sub-delay", &format!("{delay:.3}"));
+    }
+
+    /// Later than the picture, or earlier.
+    pub fn set_audio_delay(&self, seconds: f64) {
+        self.mpv.set("audio-delay", &format!("{seconds:.3}"));
+    }
+
+    pub fn set_look(&self, look: &Look) {
+        let see_through = look.behind.len() == 9 && look.behind.ends_with("00");
+        let border = if see_through {
+            "outline-and-shadow"
+        } else {
+            "background-box"
+        };
+        for (name, value) in [
+            ("sub-scale", format!("{:.2}", look.size)),
+            ("sub-pos", format!("{:.0}", 100.0 - look.up)),
+            ("sub-color", alpha_first(&look.text)),
+            ("sub-border-color", alpha_first(&look.outline)),
+            ("sub-back-color", alpha_first(&look.behind)),
+            ("sub-border-style", border.into()),
+            ("sub-bold", if look.bold { "yes" } else { "no" }.into()),
+            (
+                "sub-ass-override",
+                if look.over_theirs { "force" } else { "scale" }.into(),
+            ),
+        ] {
+            self.mpv.set(name, &value);
+        }
+    }
+
+    pub fn set_scale(&self, scale: Scale) {
+        let (keep, cut) = match scale {
+            Scale::Fit => ("yes", "0"),
+            Scale::Fill => ("yes", "1"),
+            Scale::Stretch => ("no", "0"),
+        };
+        self.mpv.set("keepaspect", keep);
+        self.mpv.set("panscan", cut);
+    }
+
+    /// Whether [`State::details`] is kept up.
+    pub fn tell_details(&self, tell: bool) {
+        let functions = &self.mpv.library.functions;
+        // SAFETY: the handle lives as long as this, and mpv copies the names.
+        unsafe {
+            (functions.unobserve_property)(self.mpv.handle, DETAIL);
+            for name in DETAILS.iter().filter(|_| tell) {
+                (functions.observe_property)(
+                    self.mpv.handle,
+                    DETAIL,
+                    c(name).as_ptr(),
+                    Format::String as i32,
+                );
+            }
+        }
+        if !tell {
+            self.shared.lock().expect("player").state.details.clear();
+        }
     }
 }
 
@@ -289,6 +420,14 @@ fn amplify(volume: f64) -> String {
     format!(
         "@louder:lavfi=[volume=volume={gain:.3}:precision=float,alimiter=limit=0.95:level=disabled]"
     )
+}
+
+/// `#RRGGBBAA`, as Stremio has it, to mpv's `#AARRGGBB`.
+fn alpha_first(colour: &str) -> String {
+    match (colour.get(1..7), colour.get(7..9)) {
+        (Some(colour), Some(alpha)) => format!("#{alpha}{colour}"),
+        _ => colour.to_owned(),
+    }
 }
 
 fn id(track: Option<i64>) -> String {
@@ -415,6 +554,7 @@ impl Mpv {
                 match name.unwrap_or_default() {
                     // Its part of a volume that's above what it's told of.
                     "volume" if shared.louder.is_some() => {}
+                    name if event.reply == DETAIL => state.detail(name, value),
                     name => state.set(name, value),
                 }
             }
@@ -473,6 +613,15 @@ impl Value {
         }
     }
 
+    fn list<T: DeserializeOwned>(self) -> Vec<T> {
+        let Self::Text(json) = self else {
+            return vec![];
+        };
+        serde_json::from_str(&json)
+            .inspect_err(|error| tracing::warn!("one of mpv's lists: {error}"))
+            .unwrap_or_default()
+    }
+
     fn int(&self) -> i64 {
         match self {
             Self::Int(value) => *value,
@@ -486,6 +635,13 @@ impl Value {
 }
 
 impl State {
+    fn detail(&mut self, name: &str, value: Value) {
+        match value {
+            Value::Text(value) => self.details.insert(name.to_owned(), value),
+            _ => self.details.remove(name),
+        };
+    }
+
     fn set(&mut self, name: &str, value: Value) {
         match name {
             "pause" => self.paused = value.flag(),
@@ -514,14 +670,8 @@ impl State {
             "volume" => self.volume = value.double().unwrap_or(self.volume),
             "mute" => self.muted = value.flag(),
             "speed" => self.speed = value.double().unwrap_or(1.0),
-            "track-list" => {
-                self.tracks = match value {
-                    Value::Text(json) => serde_json::from_str::<Vec<Track>>(&json)
-                        .inspect_err(|error| tracing::warn!("mpv's track list: {error}"))
-                        .unwrap_or_default(),
-                    _ => vec![],
-                }
-            }
+            "track-list" => self.tracks = value.list(),
+            "chapter-list" => self.chapters = value.list(),
             "dwidth" | "dheight" => {
                 let (mut width, mut height) = self.size.unwrap_or_default();
                 let side = if name == "dwidth" {
@@ -546,6 +696,12 @@ impl State {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn turns_colours_round() {
+        assert_eq!(super::alpha_first("#FFFF0080"), "#80FFFF00");
+        assert_eq!(super::alpha_first("#000000"), "#000000");
+    }
+
     #[test]
     fn logs_no_links() {
         let text = "Failed to open 'https://a.example/key/film.mkv?t=1'. Trying again";

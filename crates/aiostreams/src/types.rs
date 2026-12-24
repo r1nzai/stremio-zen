@@ -48,6 +48,11 @@ pub struct Stream {
     pub kind: Option<String>,
 
     pub filename: Option<String>,
+    /// What OpenSubtitles knows the file by, if its source said.
+    pub video_hash: Option<String>,
+    /// That came with it.
+    #[serde(deserialize_with = "null_default")]
+    pub subtitles: Vec<SubtitleFile>,
     pub folder_name: Option<String>,
     /// Bytes.
     pub size: Option<f64>,
@@ -75,6 +80,13 @@ pub struct Stream {
     pub request_headers: HashMap<String, String>,
     #[serde(deserialize_with = "null_default")]
     pub parsed_file: ParsedFile,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct SubtitleFile {
+    pub url: String,
+    pub lang: String,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Deserialize)]

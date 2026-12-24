@@ -7,7 +7,8 @@ writes a signed-out profile with its addons into FOLDER and serves them until st
 
     STREMIO_ZEN_DATA=FOLDER cargo run
 
-VIDEO is what every release plays. The addons answer late on purpose, each by its own delay, and
+VIDEO is what every release plays. SRT files beside it are what the subtitle addon has for it, by
+their names: `anything.eng.srt`. Without any it makes some up. The addons answer late on purpose, each by its own delay, and
 the second and third have titles of the first under other ids, as real ones do.
 """
 
@@ -113,6 +114,22 @@ def releases():
     return found
 
 
+def captions(video):
+    """Subtitle files by name."""
+    folder = os.path.dirname(video or "")
+    found = {}
+    for name in sorted(os.listdir(folder) if folder else []):
+        if name.endswith(".srt") and name.count(".") > 1:
+            with open(os.path.join(folder, name), "rb") as file:
+                found[name] = file.read()
+    if found:
+        return found
+    time_of = lambda s: f"{s // 3600:02}:{s // 60 % 60:02}:{s % 60:02},000"
+    lines = [f"{n + 1}\n{time_of(4 * n + 2)} --> {time_of(4 * n + 5)}\nLine {n + 1} of this film.\n" for n in range(1500)]
+    return {f"{lang}{n}.{lang}.srt": "\n".join(lines).encode()
+            for lang, many in (("eng", 9), ("hin", 2), ("fre", 1)) for n in range(many)}
+
+
 class Server(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
     video = None
@@ -151,6 +168,15 @@ class Server(BaseHTTPRequestHandler):
             return self.send({"success": True, "data": {"results": releases(), "errors": errors}})
         if parts[0] == "video.mkv" and self.video:
             return self.play()
+        if parts[0] == "captions" and parts[1] == "subtitles":
+            time.sleep(0.8)
+            return self.send({"subtitles": [
+                {"id": name, "lang": name.split(".")[-2], "url": f"{BASE}/srt/{urllib.parse.quote(name)}"}
+                for name in captions(self.video)
+            ]})
+        if parts[0] == "srt":
+            time.sleep(0.3)
+            return self.send(captions(self.video)[parts[1]], "application/x-subrip")
         if parts[0] in ADDONS and parts[1] == "catalog":
             return self.catalog(parts[0], parts[2:])
         if parts[0] in ADDONS and parts[1] == "meta":
@@ -210,6 +236,8 @@ def profile():
     ]
     link = f"{BASE}/stremio/{UUID}/demo/manifest.json"
     addons.append({"transportUrl": link, "flags": {}, "manifest": manifest("aio", "AIOStreams", [], ["stream"])})
+    addons.append({"transportUrl": f"{BASE}/captions/manifest.json", "flags": {},
+                   "manifest": manifest("captions", "Open Captions", [], ["subtitles"])})
     return addons
 
 

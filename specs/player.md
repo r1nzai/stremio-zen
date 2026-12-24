@@ -91,7 +91,7 @@ Rinzai, 2026-12-24: "Save position first". In code: `bridge/src/watching.rs`.
 | `TraktPlaying`, `TraktPaused`, `PlayerStopped` | The app, which in the official one passes them to Stremio as analytics; its servers scrobble from them | Dropped |
 | Start, pause and stop | Installed addons that ask for the `player` resource | Sent, as in the official app. Held back once our own Trakt is connected: see [trakt.md](trakt.md) |
 | "Watched" | Stremio's ratings, for a signed-in account, once a title is watched | Sent, as in the official app |
-| What was sought over | Stremio, for accounts without premium, and only with the file's hash | Never: core isn't given the hash |
+| What was sought over | Stremio, for accounts without premium, and only when the app asks core to collect it | Never: it isn't asked to |
 | What's playing, its length and file name | Stremio, for accounts with premium, to ask when the opening titles are | Sent; for Skip intro |
 
 **Checks** (Linux, on a made-up account that is signed out, 2026-12-24)
@@ -106,7 +106,7 @@ Rinzai, 2026-12-24: "i dont see a way to go to the next episode or see the episo
 
 **Previous and next** stand on each side of pause, and in the small player, for a series only. They cross seasons, skip what isn't out yet, and are greyed out at the ends. A special's neighbours are specials.
 
-**The list** opens over the right of the picture, which plays on. Seasons in a menu, a still for each episode, a tick on what's watched, a line for how far, the one that's playing marked and in view. Picking another changes to it. *Autoplay next* is switched there; it's the account's own setting, shared with the official app.
+**The list** opens over the right of the picture, which plays on. Seasons in a menu, a still for each episode, a tick on what's watched, a line for how far, the one that's playing marked and in view. Picking another changes to it. *Autoplay next* is switched there.
 
 **Changing episode**
 - What's on plays on until a release of the other one is there, with a line saying it's being looked for and a way to cancel. If there's none it says why, and nothing changes.
@@ -114,13 +114,56 @@ Rinzai, 2026-12-24: "i dont see a way to go to the next episode or see the episo
 - The one before is saved and let go of before the next begins, so each keeps its own position.
 - Five minutes before the end the next episode is searched for, so that it starts at once.
 
-**Up next.** As long before the end as the account's setting says (35 s at first, *confirmed in core*), a card at the bottom right has the next episode's still and name and the time until it starts. *Play now* or Enter goes there; *Stay on this one* or Esc keeps what's on, and then it ends as a film does, with the next one offered and not started. With autoplay off, the card comes only at the end and waits.
+**Up next.** 35 s before the end (core's setting, *confirmed in its source*), a card at the bottom right has the next episode's still and name and the time until it starts. *Play now* or Enter goes there; *Stay on this one* or Esc keeps what's on, and then it ends as a film does, with the next one offered and not started. With autoplay off, the card comes only at the end and waits.
 
 **Checks** (Linux, made-up series)
 - [x] Next, previous, the first and the last, across a season: tests in `bridge/src/views.rs`, and the first two in the app.
 - [x] The card, its countdown, changing by itself at the end, Stay, Play now. *In the app.*
 - [x] The library has the episode it's on, and the one before keeps its place. *In the app.*
 - [ ] *PC:* the same release group follows, with real releases.
+
+## Subtitles and audio
+
+Rinzai, 2026-12-24: "Subtitles menu needs a lot of work, it is much worse than the existing implementation and doesnt offer any auto sync or delay adjustment capability", "you also dont let the user choose in multi audio track situations right now" (the button was there, a music note that said nothing). Built in 0.8.0. In code: `app/src/watch/tracks.rs` (what's chosen, and when they show), `side.rs` and `playback.rs` (the panel), `crates/subtitles` (files, languages, fitting), `player/src/hear.rs`, `bridge/src/{offered,choices}.rs`.
+
+**One panel** at the right of the picture, with three tabs: Subtitles, Sound, Playback. The picture plays on beside it and shows each change at once. In the bar, two buttons say what's chosen: *English 5.1* and *English*, or *Off*. In a window under 1160 px they're icons, and say it when pointed at.
+
+**Subtitles**
+- *Off*, then each language with how many there are, the wanted ones first; one is open and lists its variants. Six at most, and the rest on asking.
+- They come from the film's file, from AIOStreams with the release, from every installed addon with subtitles, and from a file of one's own (*Open a file*, or dropped on the picture). Each says where it's from, and whether it's for the hard of hearing or for foreign parts only.
+- Core asks the addons, once, with the film's OpenSubtitles hash, size and file name. The hash is worked out from the first and last 64 KB of the file, which the link is asked for; after 4 s without them they're asked without it.
+- An addon's file is fetched here and handed to mpv from disk: its server never gets the video's headers, a page that isn't subtitles is caught, and its lines are known for the two below.
+
+**When they show**
+- 0.1 and 0.5 s either way by button, 0.1 s by G and H, and Reset.
+- **Auto sync**, one press or T. It says what it's doing, then what it found, with Undo.
+  1. For an account with premium and a file from Stremio's own OpenSubtitles addon, Stremio is asked first. That's what the official app does (*confirmed in core*). It answers for whole releases it knows. 6 s at most.
+  2. Otherwise it listens. A second mpv opens the same link without a picture, as fast as it comes in, and measures how loud the band is that people speak in, twenty times a second; with 5.1 or more, the centre channel alone. From half a minute before what's on the picture, 8 minutes at most. The lines are then laid over that at every place within a minute and at the speeds films are released at (25 against 23.976 pictures a second), and the place where it's loud under them and quiet between them is taken.
+  3. **It would rather say nothing.** One place has to stand out by half again as much as any other, two of three parts of what was heard have to agree on it by themselves, and two looks in a row have to say the same. If not, it says so and moves nothing.
+- **Match by ear**: the lines around now, and a press on the one that's heard.
+- A timing is kept for that release and those subtitles, for the next time.
+- Those in the film's own file fit it already. Auto sync says so, and the buttons still move them.
+
+*Measured here:* on made-up films, right in 795 of 800 with speech 4 to 9 dB above the rest over 5 minutes, never wrong by more than 0.3 s, and sure of another film's file in 1 of 1600 (`cargo test --release -p subtitles how_often -- --ignored --nocapture`). On a film made of synthetic speech and noise it takes a second, over 2.7 s late, 1.4 s early and the wrong speed. *Not tried on a real film: that's for the PC.*
+
+**How they look**: size, height, colour, what's behind them, bold. The same for every film, in core's settings on this PC. Subtitles with a look of their own (ASS) take the size and the height, and the rest only when told to. While the bar shows they stand above it.
+
+**Sound**: every track with its language, codec, channels and name; with one, it says so. Sooner or later than the picture in steps of 0.05 and 0.25 s.
+
+**What's chosen by itself**
+- Two languages in order for subtitles and two for sound, for every film. In that language: the film's own first, then one that Stremio knows to fit, then the others; one that isn't for the hard of hearing before one that is; never foreign parts only, and never a commentary.
+- An addon gets 10 s to answer before the second language is taken.
+- **What's picked by hand** stays for the rest of the series, by language, source and name, *Off* included, and so does the speed. It's in our own file, `stremio_zen_choices`, on this PC: core has a place for it, but finds it again only for the same link, and a debrid service gives a new one each time (*confirmed in core*).
+
+**Playback**: speed from 0.25 to 2; the picture fitted, filling or stretched; what plays (file, size, resolution, HDR, frame rate, codecs, bitrates, what decodes it, dropped frames, how far it's read ahead), to copy; and the video's link, to copy.
+
+**Checks** (Linux, a made-up film and addon)
+- [x] Languages, variants, picking, off and on again, the look, the lift above the bar. *In the app, with mpv's own picture beside it.*
+- [x] Auto sync for late ones and for the wrong speed; another film's are left alone. *In the app.*
+- [x] Hindi sound and the addon's English stay for the next episode, the timing for the same release. *In the app.*
+- [x] What addons are asked: once, with the hash. `bridge/tests/subtitles.rs`.
+- [ ] *PC:* auto sync on real films, and how long it takes over your line.
+- [ ] *PC:* switching between two languages of sound, without a gap or a loss of sync.
 
 ## The small player
 
@@ -197,23 +240,27 @@ Read through in stremio-web's player (*confirmed in its source*, 2026-12-24), so
 4. First frame: fade out the backdrop.
 5. Report progress to core ([above](#where-it-was-left)) and Trakt (scrobble).
 
-**Languages.** Preferred audio and subtitle languages are settings. If `parsedFile.audioTracks` is there, choose by it before loading: wanted language, not commentary, most channels. If not, pass the languages to mpv (`alang`, `slang`) and correct once its track list arrives.
-
 **Keys**
 
 | Key | Does |
 | --- | --- |
-| Space, K | Play or pause |
+| Space, K | Play or pause. Space held: twice the speed until it's let go |
 | Left, Right, J, L | 10 s back or on; with Shift, the arrows go 3 s |
-| Up, Down | Volume, to 200% |
+| Up, Down, the wheel | Volume, to 200% |
 | M | Mute |
-| F, double click | Fullscreen |
-| Esc | Close the list, decline the next episode, leave fullscreen, then shrink the player to its corner: the first that applies |
-| Ctrl+Space, Ctrl+Enter | Pause the small player, and go back to it, from any page |
-| A, S | Next audio track, next subtitle |
+| S, A, D | Subtitles, sound, playback |
+| C | Subtitles off and on |
+| G, H | Subtitles 0.1 s sooner, later |
+| T | Auto sync |
+| -, = | Smaller and larger subtitles |
+| [, ], R | Slower, faster, the usual speed |
+| V | Fit, fill, stretch |
 | N, P | Next episode, the one before |
 | E, I | The list of episodes |
 | Enter | Take what's offered on the picture: the next episode |
-| Media keys | Through the Windows media session |
+| F, double click | Fullscreen |
+| Esc | Close what's open at the right, decline the next episode, leave fullscreen, then shrink the player to its corner: the first that applies |
+| Ctrl+Space, Ctrl+Enter | Pause the small player, and go back to it, from any page |
+| Media keys | Through the Windows media session (to come) |
 
 **When it won't play.** Say which part failed in plain words (link expired, server refused, format not supported, no network), and offer Try again and the next release by name.

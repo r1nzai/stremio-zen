@@ -103,6 +103,8 @@ impl Playback {
             video: video.into(),
             addon: format!("{base}/manifest.json").parse().unwrap(),
             link: format!("{base}/film.mkv").parse().unwrap(),
+            headers: Default::default(),
+            hash: None,
             filename: Some("film.mkv".into()),
             size: None,
             binge_group: None,

@@ -8,25 +8,30 @@
 
 mod bar;
 mod episodes;
+mod playback;
+mod side;
+mod tracks;
 
 use std::time::{Duration, Instant};
 
 use bridge::{Autoplay, Bridge, Details, Moment, Title, ToWatch, Watching};
 use futures::{StreamExt, channel::mpsc::unbounded};
 use gpui::{
-    AnyElement, Bounds, Context, CursorStyle, DispatchPhase, Entity, EventEmitter, FocusHandle,
-    FontWeight, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, MouseExitEvent,
-    MouseMoveEvent, MouseUpEvent, Pixels, Point, Render, Role, Task, Window,
-    WindowBackgroundAppearance, WindowControlArea, black, canvas, div, linear_color_stop,
-    linear_gradient, prelude::*, px, white,
+    AnyElement, Bounds, Context, CursorStyle, DispatchPhase, Entity, EventEmitter, ExternalPaths,
+    FocusHandle, FontWeight, IntoElement, KeyDownEvent, KeyUpEvent, MouseButton, MouseDownEvent,
+    MouseExitEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point, Render, Role, ScrollDelta,
+    ScrollEvent, ScrollHandle, Task, Window, WindowBackgroundAppearance, WindowControlArea, black,
+    canvas, div, linear_color_stop, linear_gradient, prelude::*, px, white,
 };
-use player::{LOUDEST, Library, Media, Options, Phase, Player, State};
+use player::{LOUDEST, Library, Media, Options, Phase, Player, Scale, State};
 use url::Url;
 use zen::{
-    ActiveTheme, Button, ButtonSize, ButtonVariant, Icon, IconName, Spinner, TextSize, ZenTextExt,
+    ActiveTheme, Button, ButtonSize, ButtonVariant, Icon, IconName, Select, Spinner, TextSize,
+    ZenTextExt,
 };
 
-use self::episodes::Panel;
+pub use self::tracks::audio_languages;
+use self::{playback::SPEEDS, side::Side, tracks::Tracks};
 use crate::{
     art::Art,
     card::{look, picture},
@@ -49,6 +54,8 @@ const STEP: f64 = 10.0;
 const SHORT_STEP: f64 = 3.0;
 /// A seek that hasn't got there by now went somewhere else.
 const LOST: Duration = Duration::from_secs(20);
+/// Space held this long plays faster, and let go before that pauses.
+const HOLD: Duration = Duration::from_millis(350);
 /// What a key did is shown this long.
 const TOLD: Duration = Duration::from_millis(1000);
 const FADE: Duration = Duration::from_millis(180);
@@ -80,6 +87,13 @@ pub struct Asked {
 }
 
 pub struct WatchError(pub String);
+
+/// The speed from before, while Space is held.
+struct Held {
+    speed: f64,
+    fast: bool,
+    _waits: Task<()>,
+}
 
 struct GoingTo {
     time: f64,
@@ -115,8 +129,15 @@ pub struct Watch {
     /// The series it's of, once core has it.
     series: Option<Details>,
     autoplay: Autoplay,
-    /// The list of episodes, while it's open.
-    panel: Option<Panel>,
+    tracks: Tracks,
+    scale: Scale,
+    /// Space is down, and it plays at twice the speed until that's let go: the speed from before.
+    held: Option<Held>,
+    /// What's open at the right.
+    side: Option<Side>,
+    scroll: ScrollHandle,
+    /// How far up subtitles are at least, in percent: clear of the bar.
+    lifted: f64,
     /// The episode to change to, while a release is looked for.
     wants: Option<String>,
     /// Why the last one wanted didn't come.
@@ -133,7 +154,6 @@ pub struct Watch {
     art: Entity<Art>,
     focus: FocusHandle,
     controls: bool,
-    menu_open: bool,
     pointer: Option<Point<Pixels>>,
     /// The pointer is on a bar.
     on_controls: bool,
@@ -141,6 +161,8 @@ pub struct Watch {
     pressed: bool,
     /// The keyboard went to one of the controls.
     tabbed_to: bool,
+    /// A list of choices was opened by a click. The keys are its own until it's closed.
+    choosing: bool,
     hide: Option<Task<()>>,
     waiting_since: Option<Instant>,
     first_picture: Option<u64>,
@@ -200,6 +222,7 @@ impl Watch {
         cx: &mut Context<Self>,
     ) -> Self {
         window.set_background_appearance(WindowBackgroundAppearance::Transparent);
+        let tracks = Tracks::new(&bridge, &asked.keep.title, release_key(&asked));
         let focus = cx.focus_handle();
         focus.focus(window, cx);
         cx.on_release(|this, _| {
@@ -234,8 +257,11 @@ impl Watch {
                 cx.background_executor().timer(rest).await;
             }
         });
-        Self {
-            state: player.state(),
+        let mut state = player.state();
+        state.speed = tracks.title.speed.unwrap_or(1.0);
+        player.set_speed(state.speed);
+        let this = Self {
+            state,
             player: Some(player),
             #[cfg(windows)]
             under: Some(under),
@@ -244,7 +270,12 @@ impl Watch {
             bridge,
             asked,
             series: None,
-            panel: None,
+            tracks,
+            scale: Scale::default(),
+            held: None,
+            side: None,
+            scroll: ScrollHandle::new(),
+            lifted: 0.0,
             wants: None,
             found_nothing: None,
             looked_ahead: false,
@@ -256,11 +287,11 @@ impl Watch {
             art,
             focus,
             controls: true,
-            menu_open: false,
             pointer: None,
             on_controls: false,
             pressed: false,
             tabbed_to: false,
+            choosing: false,
             hide: None,
             waiting_since: Some(Instant::now()),
             first_picture: None,
@@ -268,7 +299,9 @@ impl Watch {
             did: None,
             was_fullscreen: window.is_fullscreen(),
             _changes: listen,
-        }
+        };
+        this.look();
+        this
     }
 
     /// From asking for it to its first picture, in milliseconds.
@@ -318,7 +351,18 @@ impl Watch {
         if asked.keep.title != self.asked.keep.title && self.state.volume > 100.0 {
             player.set_volume(100.0);
         }
+        let tracks = Tracks::new(&self.bridge, &asked.keep.title, release_key(&asked));
+        player.set_speed(tracks.title.speed.unwrap_or(1.0));
+        self.stop_fitting();
+        self.tracks = tracks;
+        self.held = None;
+        // Its panels show the one before. The list of episodes goes, having done its work.
+        self.close_side(cx);
+        let Some(player) = &self.player else {
+            return;
+        };
         self.state = player.state();
+        self.state.speed = self.tracks.title.speed.unwrap_or(1.0);
         self.kept = Some(self.bridge.watching(asked.keep.clone()));
         if asked.keep.title != self.asked.keep.title {
             self.series = None;
@@ -326,7 +370,6 @@ impl Watch {
         self.asked = asked;
         self.first_picture = None;
         self.waiting_since = Some(Instant::now());
-        self.panel = None;
         self.wants = None;
         self.found_nothing = None;
         self.looked_ahead = false;
@@ -346,6 +389,10 @@ impl Watch {
         }
         self.keep();
         self.leave_fullscreen(window);
+        self.close_side(cx);
+        // There's no bar for the subtitles to be clear of.
+        self.lifted = 0.0;
+        self.look();
         self.mini = Some(Mini::at(self.place));
         self.hide = None;
         self.pointed_at = false;
@@ -438,6 +485,8 @@ impl Watch {
         self.keep();
         cx.notify();
         self.look_ahead(cx);
+        self.settle(cx);
+        self.follow_lines();
         let goes_on = over && self.goes_on(cx);
         // Nobody left it in a corner to look at its last picture.
         if over && !goes_on && self.mini.is_some() {
@@ -512,7 +561,7 @@ impl Watch {
 
     /// Whether the controls are being used, or could be at any moment.
     fn in_use(&self) -> bool {
-        self.menu_open || self.panel.is_some() || self.pressed || self.on_controls || self.tabbed_to
+        self.side.is_some() || self.pressed || self.on_controls || self.tabbed_to
     }
 
     /// The one place that says whether the pointer shows.
@@ -550,6 +599,8 @@ impl Watch {
                     if phase == DispatchPhase::Capture {
                         let _ = presses.update(cx, |this, cx| {
                             this.pressed = true;
+                            // A press on one says so after this.
+                            this.choosing = false;
                             this.wake(cx);
                         });
                     }
@@ -562,7 +613,7 @@ impl Watch {
                             // What was clicked doesn't keep the keys: after a click on the volume
                             // the arrows would be the slider's.
                             cx.defer_in(window, |this, window, cx| {
-                                if !this.menu_open && this.mini.is_none() {
+                                if this.mini.is_none() && !this.choosing {
                                     this.focus.focus(window, cx);
                                 }
                             });
@@ -581,6 +632,110 @@ impl Watch {
         )
         .absolute()
         .size_0()
+    }
+
+    /// Pauses when it's let go, unless it's held: then it plays at twice the speed until that.
+    fn space_down(&mut self, again: bool, cx: &mut Context<Self>) {
+        if again || self.held.is_some() {
+            return;
+        }
+        let waits = cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(HOLD).await;
+            let _ = this.update(cx, |this, cx| {
+                let playing = this.state.phase == Phase::Showing && !this.state.paused;
+                if let (Some(held), Some(player), true) = (&mut this.held, &this.player, playing) {
+                    held.fast = true;
+                    player.set_speed(2.0);
+                    cx.notify();
+                }
+            });
+        });
+        self.held = Some(Held {
+            speed: self.state.speed,
+            fast: false,
+            _waits: waits,
+        });
+    }
+
+    fn key_up(&mut self, event: &KeyUpEvent, _: &mut Window, cx: &mut Context<Self>) {
+        if event.keystroke.key != "space" {
+            return;
+        }
+        match self.held.take() {
+            Some(held) if held.fast => self.with(cx, |player, state| {
+                state.speed = held.speed;
+                player.set_speed(held.speed);
+            }),
+            Some(_) => self.pause(cx),
+            None => {}
+        }
+    }
+
+    /// For the rest of the series too.
+    fn set_speed(&mut self, to: f64, cx: &mut Context<Self>) {
+        self.with(cx, |player, state| {
+            state.speed = to;
+            player.set_speed(to);
+        });
+        self.tracks.title.speed = Some(to).filter(|to| *to != 1.0);
+        self.keep_choice();
+        let text = if to == 1.0 {
+            "Usual speed".to_owned()
+        } else {
+            format!("Speed {to}")
+        };
+        self.tell(text, Icon::path("gauge.svg"), 0.0, cx);
+    }
+
+    fn speed_by(&mut self, steps: isize, cx: &mut Context<Self>) {
+        let now = self.state.speed;
+        let near = |a: &f64, b: &f64| (a - now).abs().total_cmp(&(b - now).abs());
+        let at = SPEEDS
+            .iter()
+            .enumerate()
+            .min_by(|(_, a), (_, b)| near(a, b))
+            .map_or(0, |(at, _)| at);
+        let to = at.saturating_add_signed(steps).min(SPEEDS.len() - 1);
+        self.set_speed(SPEEDS[to], cx);
+    }
+
+    fn set_scale(&mut self, scale: Scale, cx: &mut Context<Self>) {
+        self.scale = scale;
+        self.with(cx, |player, _| player.set_scale(scale));
+    }
+
+    fn next_scale(&mut self, cx: &mut Context<Self>) {
+        let (to, text) = match self.scale {
+            Scale::Fit => (Scale::Fill, "Picture fills, edges cut"),
+            Scale::Fill => (Scale::Stretch, "Picture stretched"),
+            Scale::Stretch => (Scale::Fit, "All of the picture"),
+        };
+        self.set_scale(to, cx);
+        self.tell(text.into(), Icon::path("fullscreen.svg"), 0.0, cx);
+    }
+
+    fn size_by(&mut self, by: i16, cx: &mut Context<Self>) {
+        self.taste(cx, |tastes| {
+            tastes.size = (i16::from(tastes.size) + by).clamp(50, 250) as u8;
+        });
+        let text = format!("Subtitles {}%", self.tracks.tastes.size);
+        self.tell(text, Icon::path("subtitles.svg"), 0.0, cx);
+    }
+
+    /// Auto sync, with what comes of it to be seen.
+    fn fit_by_key(&mut self, cx: &mut Context<Self>) {
+        if self.tracks.shown.is_none() {
+            return self.tell(
+                "Subtitles are off".into(),
+                Icon::path("subtitles.svg"),
+                0.0,
+                cx,
+            );
+        }
+        if !matches!(self.side, Some(Side::Subtitles)) {
+            self.toggle_side(Side::Subtitles, cx);
+        }
+        self.fit(cx);
     }
 
     pub fn pause(&mut self, cx: &mut Context<Self>) {
@@ -704,23 +859,44 @@ impl Watch {
     /// The arrows seek and set the volume whatever was clicked last. The bar's own controls would
     /// take them: after a click on the volume, left would turn it down.
     fn arrow(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        if matches!(
+        let arrow = matches!(
             event.keystroke.key.as_str(),
             "left" | "right" | "up" | "down"
-        ) {
+        );
+        // Whoever went to a control with Tab wants to use it with the keys.
+        if arrow && !self.tabbed_to && !self.choosing {
             self.key(event, window, cx);
         }
     }
 
+    /// `list` with the keys to itself while it's open.
+    fn list(&self, list: Select, cx: &mut Context<Self>) -> gpui::Div {
+        div()
+            .capture_any_mouse_down(cx.listener(|this, _, _, _| this.choosing = true))
+            .child(list)
+    }
+
+    /// It's closed.
+    fn chosen(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.choosing = false;
+        cx.defer_in(window, |this, window, cx| this.focus.focus(window, cx));
+    }
+
     fn key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        // An open menu has the keys to itself.
         let held = event.keystroke.modifiers;
-        if self.menu_open || held.control || held.alt || held.platform || held.function {
+        if held.control || held.alt || held.platform || held.function {
             return;
         }
         let key = event.keystroke.key.as_str();
+        if self.choosing {
+            if key == "escape" {
+                self.chosen(window, cx);
+            }
+            return;
+        }
         if held.shift {
             match key {
+                "=" | "+" => self.size_by(10, cx),
                 "left" => self.seek(-SHORT_STEP, cx),
                 "right" => self.seek(SHORT_STEP, cx),
                 "n" => self.go_next(cx),
@@ -730,7 +906,8 @@ impl Watch {
             return cx.stop_propagation();
         }
         match key {
-            "space" | "k" => self.pause(cx),
+            "space" => self.space_down(event.is_held, cx),
+            "k" => self.pause(cx),
             "left" | "j" => self.seek(-STEP, cx),
             "right" | "l" => self.seek(STEP, cx),
             "up" => self.volume_by(5.0, cx),
@@ -740,8 +917,21 @@ impl Watch {
             "enter" if self.up_next().is_some() => self.go_next(cx),
             "n" => self.go_next(cx),
             "p" => self.go_back_one(cx),
-            "e" | "i" => self.toggle_panel(cx),
-            "escape" if self.panel.is_some() => self.toggle_panel(cx),
+            "e" | "i" => self.toggle_episodes(cx),
+            "s" => self.toggle_side(Side::Subtitles, cx),
+            "a" => self.toggle_side(Side::Sound, cx),
+            "d" => self.toggle_side(Side::Playback, cx),
+            "c" => self.toggle_subtitles(cx),
+            "g" => self.move_subtitles(-0.1, cx),
+            "h" => self.move_subtitles(0.1, cx),
+            "t" => self.fit_by_key(cx),
+            "-" => self.size_by(-10, cx),
+            "=" | "+" => self.size_by(10, cx),
+            "[" => self.speed_by(-1, cx),
+            "]" => self.speed_by(1, cx),
+            "r" => self.set_speed(1.0, cx),
+            "v" => self.next_scale(cx),
+            "escape" if self.side.is_some() => self.close_side(cx),
             "escape" if self.up_next().is_some() && self.state.phase != Phase::Ended => {
                 self.stay(cx);
             }
@@ -786,6 +976,15 @@ impl Render for Watch {
             && failed.is_none();
         let controls = self.controls || covered || failed.is_some();
         let seen = if controls { 1.0 } else { 0.0 };
+        let lifted = if controls && !covered {
+            (f64::from(BAR) + 12.0) / f64::from(view.height) * 100.0
+        } else {
+            0.0
+        };
+        if lifted != self.lifted {
+            self.lifted = lifted;
+            self.look();
+        }
         let top = div()
             .id("above")
             // What's under a bar isn't pressed with it.
@@ -845,6 +1044,12 @@ impl Render for Watch {
             .track_focus(&self.focus)
             .capture_key_down(cx.listener(Self::arrow))
             .on_key_down(cx.listener(Self::key))
+            .on_key_up(cx.listener(Self::key_up))
+            .on_drop(cx.listener(|this, paths: &ExternalPaths, _, cx| {
+                if let Some(path) = paths.paths().first() {
+                    this.open_file(path.clone(), cx);
+                }
+            }))
             .when(covered || failed.is_some(), |whole| whole.bg(black()))
             .children(still.map(|still| {
                 div()
@@ -861,6 +1066,17 @@ impl Render for Watch {
                     .flex()
                     .items_center()
                     .justify_center()
+                    .on_scroll(cx.listener(|this, event: &ScrollEvent, _, cx| {
+                        let lines = event.delta.pixel_delta(px(1.0)).y;
+                        // A wheel's notch is three lines or so, and a touchpad tells of pixels.
+                        let by = match event.delta {
+                            ScrollDelta::Lines(_) => f64::from(lines).signum() * 5.0,
+                            ScrollDelta::Pixels(_) => f64::from(lines) / 10.0,
+                        };
+                        if lines != px(0.0) {
+                            this.volume_by(by, cx);
+                        }
+                    }))
                     .on_click(cx.listener(|this, event: &gpui::ClickEvent, window, cx| {
                         // The second click of two takes back what the first did.
                         this.pause(cx);
@@ -885,7 +1101,7 @@ impl Render for Watch {
             .child(top)
             .child(self.hear_pointer(cx))
             .children(self.waiting_for(cx))
-            .children(self.episodes_panel(window, cx))
+            .children(self.side_panel(window, cx))
             .children(self.up_next_card(window, cx))
             .children(self.did.as_ref().map(|did| {
                 div()
@@ -1191,6 +1407,13 @@ impl Watch {
         .absolute()
         .size_0()
     }
+}
+
+/// Tells one release of one film or episode from all others, the next time too: the link won't.
+fn release_key(asked: &Asked) -> String {
+    let keep = &asked.keep;
+    let file = keep.filename.as_deref().unwrap_or(&asked.about);
+    format!("{} {file}", keep.video)
 }
 
 /// mpv options to try something out with: `STREMIO_ZEN_MPV_OPTIONS="hwdec=no vo=gpu"`.

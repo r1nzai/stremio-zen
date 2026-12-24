@@ -33,7 +33,7 @@ static SHARED: OnceLock<Shared> = OnceLock::new();
 pub(crate) struct Shared {
     pub tokio: tokio::runtime::Runtime,
     pub timings: Timings,
-    http: reqwest::Client,
+    pub http: reqwest::Client,
     store: Store,
     cache: AddonCache,
     /// Jobs that must keep their order: core's writes to storage.

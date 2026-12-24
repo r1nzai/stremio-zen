@@ -1,5 +1,7 @@
 //! What the player is doing, as the controls need it.
 
+use std::collections::BTreeMap;
+
 use serde::Deserialize;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -20,6 +22,7 @@ pub struct State {
     pub muted: bool,
     pub speed: f64,
     pub tracks: Vec<Track>,
+    pub chapters: Vec<Chapter>,
     /// The picture's shape as shown, in pixels.
     pub size: Option<(u32, u32)>,
     /// The hardware decoder in use: `d3d11va`. None is software.
@@ -27,6 +30,8 @@ pub struct State {
     pub dropped_frames: i64,
     /// From the last load to its first picture.
     pub first_frame_ms: Option<u64>,
+    /// By mpv's own names, while [`crate::Player::tell_details`] is on.
+    pub details: BTreeMap<String, String>,
 }
 
 impl Default for State {
@@ -43,10 +48,12 @@ impl Default for State {
             muted: false,
             speed: 1.0,
             tracks: vec![],
+            chapters: vec![],
             size: None,
             hardware: None,
             dropped_frames: 0,
             first_frame_ms: None,
+            details: BTreeMap::new(),
         }
     }
 }
@@ -106,6 +113,14 @@ pub enum TrackKind {
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct Chapter {
+    #[serde(default)]
+    pub title: Option<String>,
+    /// Seconds from the start.
+    pub time: f64,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub struct Track {
     pub id: i64,
@@ -119,6 +134,9 @@ pub struct Track {
     pub codec: Option<String>,
     #[serde(default, rename = "demux-channel-count")]
     pub channels: Option<u32>,
+    /// `Dolby TrueHD + Dolby Atmos`, in an mpv new enough to say.
+    #[serde(default)]
+    pub codec_profile: Option<String>,
     #[serde(default)]
     pub selected: bool,
     #[serde(default)]
@@ -128,4 +146,12 @@ pub struct Track {
     /// From another file than the video.
     #[serde(default)]
     pub external: bool,
+    /// Which one.
+    #[serde(default)]
+    pub external_filename: Option<String>,
+    /// It describes what's seen, or what's heard.
+    #[serde(default)]
+    pub visual_impaired: bool,
+    #[serde(default)]
+    pub hearing_impaired: bool,
 }

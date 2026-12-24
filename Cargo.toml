@@ -4,7 +4,7 @@ resolver = "3"
 
 [workspace.package]
 # Bumped with every feature or bug fix.
-version = "0.7.0"
+version = "0.8.0"
 edition = "2024"
 publish = false
 
@@ -12,6 +12,7 @@ publish = false
 aiostreams = { path = "crates/aiostreams" }
 bridge = { path = "crates/bridge" }
 player = { path = "crates/player" }
+subtitles = { path = "crates/subtitles" }
 
 # Zen, and exactly the GPUI rev that Zen's tag pins. Another rev is another library: move them together.
 zen = { package = "rinzai-zen", git = "https://github.com/r1nzai/Zen", tag = "v0.57.0" }

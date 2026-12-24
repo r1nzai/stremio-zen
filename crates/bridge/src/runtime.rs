@@ -1,6 +1,11 @@
 //! Starting core and talking to it.
 
-use std::{ops::Range, path::Path, time::Duration};
+use std::{
+    ops::Range,
+    path::Path,
+    sync::{Arc, Mutex},
+    time::Duration,
+};
 
 use futures::{
     StreamExt,
@@ -37,7 +42,11 @@ use stremio_core::{
     },
 };
 
-use crate::{AppModel, DesktopEnv, Field, HostTiming, watching};
+use crate::{
+    AppModel, DesktopEnv, Field, HostTiming,
+    choices::{self, Choices},
+    watching,
+};
 
 /// Core panics when this many events wait to be read, so it's far more than ever will.
 const EVENTS: usize = 100_000;
@@ -68,6 +77,7 @@ pub fn error_text(error: &CtxError) -> String {
 #[derive(Clone)]
 pub struct Bridge {
     runtime: Runtime<DesktopEnv, AppModel>,
+    pub(crate) choices: choices::Shared,
 }
 
 impl Bridge {
@@ -76,7 +86,7 @@ impl Bridge {
         let (send, changes) = unbounded();
         let started = DesktopEnv::init(folder, send.clone())
             .and_then(|()| DesktopEnv::shared().tokio.block_on(load()));
-        let (ctx, recovered) = started.map_err(|error| StartError(error.to_string()))?;
+        let (ctx, choices, recovered) = started.map_err(|error| StartError(error.to_string()))?;
         let (model, mut effects) = AppModel::new(ctx);
         if recovered {
             // Written where the rest is; the next sync takes it to the account.
@@ -87,7 +97,8 @@ impl Bridge {
         let _inside = DesktopEnv::shared().tokio.enter();
         let (runtime, events) = Runtime::new(model, effects.into_iter().collect(), EVENTS);
         DesktopEnv::exec_concurrent(forward(events, send));
-        Ok((Self { runtime }, changes))
+        let choices = Arc::new(Mutex::new(choices));
+        Ok((Self { runtime, choices }, changes))
     }
 
     /// Reads the model. Copy out what's needed and let go: core waits meanwhile.
@@ -203,8 +214,8 @@ impl Bridge {
     }
 }
 
-/// Core's state as it was left, and whether a crash had kept a position from being saved.
-async fn load() -> Result<(Ctx, bool), EnvError> {
+/// Core's state as it was left, our own beside it, and whether a crash had kept a position from being saved.
+async fn load() -> Result<(Ctx, Choices, bool), EnvError> {
     async fn read<T>(key: &str) -> Result<Option<T>, EnvError>
     where
         T: for<'de> serde::Deserialize<'de> + Send + 'static,
@@ -242,7 +253,8 @@ async fn load() -> Result<(Ctx, bool), EnvError> {
         searches.unwrap_or_else(|| SearchHistoryBucket::new(uid.clone())),
         dismissed.unwrap_or_else(|| DismissedEventsBucket::new(uid)),
     );
-    Ok((ctx, recovered))
+    let choices = read(choices::CHOICES).await?.unwrap_or_default();
+    Ok((ctx, choices, recovered))
 }
 
 async fn forward(

@@ -3,11 +3,14 @@
 //! Core's own player model does the counting, as in the official apps: what's watched, what comes
 //! next and what to resume. See `specs/player.md`, "Where it was left".
 
-use std::time::{Duration, Instant};
+use std::{
+    collections::HashMap,
+    time::{Duration, Instant},
+};
 
 use serde::{Deserialize, Serialize};
 use stremio_core::{
-    constants::{META_RESOURCE_NAME, STREAM_RESOURCE_NAME},
+    constants::{META_RESOURCE_NAME, STREAM_RESOURCE_NAME, SUBTITLES_RESOURCE_NAME},
     models::{common::Loadable, player::Selected},
     runtime::{
         Env, EnvFutureExt,
@@ -18,7 +21,7 @@ use stremio_core::{
         library::{LibraryBucket, LibraryItem},
         player::VideoParams,
         profile::UID,
-        resource::Stream,
+        resource::{Stream, StreamSource},
     },
 };
 use url::Url;
@@ -29,6 +32,8 @@ use crate::{AppModel, Bridge, DesktopEnv, Field};
 const EACH: Duration = Duration::from_secs(5);
 /// More than it can have played since it was last looked at: somebody moved it.
 const JUMP: f64 = 3.0;
+/// Subtitles are asked for without the file's hash if it takes longer than this.
+const PATIENCE: Duration = Duration::from_secs(4);
 /// Our own file beside core's.
 pub(crate) const LEFT: &str = "stremio_zen_left";
 
@@ -44,6 +49,10 @@ pub struct ToWatch {
     /// The addon the stream came from. It can hold a password: not for the log.
     pub addon: Url,
     pub link: Url,
+    /// What its server wants to be asked with.
+    pub headers: HashMap<String, String>,
+    /// What OpenSubtitles knows the file by. Worked out from the file when nobody said.
+    pub hash: Option<String>,
     pub filename: Option<String>,
     pub size: Option<u64>,
     /// Releases with the same one follow each other from episode to episode.
@@ -105,7 +114,7 @@ impl Bridge {
         }
     }
 
-    fn tell(&self, action: ActionPlayer) {
+    pub(crate) fn tell(&self, action: ActionPlayer) {
         self.dispatch(Some(Field::Player), Action::Player(action));
     }
 
@@ -246,21 +255,48 @@ impl Watching {
             stream,
             stream_request: Some(ResourceRequest::new(what.addon.clone(), path)),
             meta_request: described_by,
-            subtitles_path: None,
+            subtitles_path: Some(ResourcePath::without_extra(
+                SUBTITLES_RESOURCE_NAME,
+                &what.kind,
+                &what.video,
+            )),
         };
         self.bridge.dispatch(
             Some(Field::Player),
             Action::Load(ActionLoad::Player(Box::new(selected))),
         );
-        // With these core asks Stremio when the opening titles are, for an account with premium.
-        self.bridge.tell(ActionPlayer::VideoParamsChanged {
-            video_params: Some(VideoParams {
-                hash: None,
-                size: what.size,
-                filename: what.filename.clone(),
-                fps_milli: None,
-                embedded_subtitle_signature: None,
-            }),
+        self.describe_file();
+    }
+
+    /// Tells core which file it is. With that it asks the addons for subtitles, once, so they're
+    /// asked with all there is to know. And it asks Stremio when the opening titles are, for an
+    /// account with premium.
+    fn describe_file(&self) {
+        let (bridge, what) = (self.bridge.clone(), self.what.clone());
+        DesktopEnv::shared().tokio.spawn(async move {
+            let hash = match what.hash.clone() {
+                Some(hash) => Some(hash),
+                None => tokio::time::timeout(PATIENCE, crate::offered::hash_of(&what))
+                    .await
+                    .unwrap_or_default(),
+            };
+            // Something else may play by now.
+            if !bridge.read(|model| model.plays(&what)) {
+                return;
+            }
+            tracing::info!(
+                "the file's hash is {}known",
+                if hash.is_some() { "" } else { "not " }
+            );
+            bridge.tell(ActionPlayer::VideoParamsChanged {
+                video_params: Some(VideoParams {
+                    hash,
+                    size: what.size,
+                    filename: what.filename.clone(),
+                    fps_milli: None,
+                    embedded_subtitle_signature: None,
+                }),
+            });
         });
     }
 }
@@ -280,6 +316,15 @@ impl Drop for Watching {
 }
 
 impl AppModel {
+    /// Whether that's what core has as playing.
+    fn plays(&self, what: &ToWatch) -> bool {
+        self.player.selected.as_ref().is_some_and(|selected| {
+            let video = selected.stream_request.as_ref().map(|asked| &asked.path.id);
+            video == Some(&what.video)
+                && matches!(&selected.stream.source, StreamSource::Url { url } if url == &what.link)
+        })
+    }
+
     /// The addon that describes it: the one whose words are on its page.
     fn describes(&self, what: &ToWatch) -> Option<ResourceRequest> {
         let answers = || {
@@ -326,12 +371,11 @@ fn in_ms(at: Moment) -> (u64, u64) {
     (ms(at.time), ms(at.duration.unwrap_or_default()))
 }
 
+/// Without the file's name and size: core would ask for subtitles with those alone, and then again.
 fn stream(what: &ToWatch) -> Option<Stream> {
     serde_json::from_value(serde_json::json!({
         "url": what.link,
-        "behaviorHints": {
-            "filename": what.filename, "videoSize": what.size, "bingeGroup": what.binge_group,
-        },
+        "behaviorHints": { "bingeGroup": what.binge_group },
     }))
     .inspect_err(|error| tracing::warn!("core doesn't take this stream: {error}"))
     .ok()

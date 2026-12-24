@@ -3,10 +3,12 @@
 //! ([`Title`], [`Row`]). See `specs/architecture.md`.
 
 mod cache;
+mod choices;
 mod env;
 mod library;
 mod merge;
 mod model;
+mod offered;
 mod runtime;
 mod settings;
 mod store;
@@ -14,12 +16,14 @@ mod timing;
 mod views;
 mod watching;
 
+pub use choices::{ForRelease, ForTitle, Picked, Subtitles, Timing};
 pub use env::DesktopEnv;
 pub use library::Standing;
 pub use merge::{Merged, merge};
 pub use model::{AppModel, AppModelField as Field};
+pub use offered::{Offered, StremioSays};
 pub use runtime::{Bridge, Change, StartError, error_text};
-pub use settings::Autoplay;
+pub use settings::{Autoplay, Tastes};
 pub use stremio_core::runtime::msg::Event;
 pub use timing::HostTiming;
 pub use views::{Addon, Details, Episode, Resume, Row, RowState, Shape, Title, keep_ready};

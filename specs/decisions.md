@@ -29,3 +29,6 @@ Newest last. Change one by adding a new entry that names the old.
 | 23 | 2026-12-24 | A volume above 100% lasts for one title | Rinzai: "volume should be adjustable beyond 100% incase the real audio could be too low". The next title may be loud |
 | 24 | 2026-12-24 | Skip intro works only for an account with Stremio premium, with core's times first and the file's chapters after them. No outside intro database | Rinzai: "yes i only want it to work if the account has premium" |
 | 25 | 2026-12-24 | Another episode is only changed to once there's a release of it, the same group's if it has one | What's on isn't lost to a search that finds nothing, and quality, sound and subtitle timing stay as they were |
+| 26 | 2026-12-24 | Auto sync asks Stremio first and otherwise listens to the film, with nothing new to install | mpv can already do the hearing. An addon that syncs elsewhere would be sent what's watched, and Stremio's only knows releases it has seen, for its own addon's files. See [player.md](player.md) |
+| 27 | 2026-12-24 | Auto sync moves nothing unless it's sure | A wrong place is worse than a late one: nobody can tell any more what was right |
+| 28 | 2026-12-24 | What's picked while watching is kept in our own file, by series and by release | Core keeps it by link, and debrid links change |

@@ -89,6 +89,15 @@ Each line is something only the PC can tell. Write what you see beside it, or ju
 - [ ] E opens the list over the picture; it plays on behind, and scrolling the list doesn't make it stutter.
 - [ ] Near the end the next episode is announced, and starts by itself.
 
+**Subtitles and sound** (0.8.0)
+- [ ] S lists your languages, and picking one from an addon shows it within a second or two.
+- [ ] A film whose subtitles are off: press *Auto sync*. Note how long it took, whether it's right, and the film's release if it isn't.
+- [ ] *Match by ear*: press the line you hear, and they fit.
+- [ ] A release with two languages of sound: A shows both, switching changes what you hear, and lips still match.
+- [ ] The next episode keeps both choices.
+- [ ] Drop an SRT file on the picture: it shows.
+- [ ] D shows the file's HDR and that the graphics card decodes it. Copy those details for me if something plays badly.
+
 **Where it was left** (0.6.0). This writes to your real account.
 - [ ] Watch five minutes, press Back until it closes: Continue watching has it, with the time left. Play it again: it goes on from there.
 - [ ] The official app has the same time. Watch on there, start this app again: it goes on from there too.

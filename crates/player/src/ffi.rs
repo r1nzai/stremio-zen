@@ -96,6 +96,7 @@ functions! {
     command_async: fn(*mut Handle, u64, *mut *const c_char) -> c_int;
     request_log_messages: fn(*mut Handle, *const c_char) -> c_int;
     observe_property: fn(*mut Handle, u64, *const c_char, c_int) -> c_int;
+    unobserve_property: fn(*mut Handle, u64) -> c_int;
     wait_event: fn(*mut Handle, f64) -> *mut RawEvent;
 }
 
