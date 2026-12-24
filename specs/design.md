@@ -88,10 +88,11 @@ Under 700 px the sound and the languages go in the second line, before the sourc
 
 - Picture edge to edge, black behind it. Controls on glass at the bottom, title at the top left, close and window buttons at the top right.
 - `PlayerBar` with `SeekBar`: play, 10 s back and on, volume; time and remaining; subtitles, audio, speed, episodes, fullscreen.
-- Subtitle and audio menus are `Popover`s that apply at once and stay open.
 - Controls and pointer fade after 2.5 s still; any movement brings them back within a frame. They stay while a menu is open or it's paused.
 - Seeking shows the target time large; volume shows a small meter. No other pop-ups over the picture.
-- Next episode: a card bottom right with the still, the title and a ring counting down.
+- What opens over the picture opens at the right, 420 px wide, between the two bars, and the picture plays on beside it: the episodes, the subtitles, the sound.
+- Next episode: a card bottom right with the still, the name and the time until it starts.
+- A button without words says what it does and its key once the pointer rests on it.
 - Buffering: nothing for the first 400 ms, then a small spinner.
 
 ## States

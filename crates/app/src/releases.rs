@@ -10,7 +10,8 @@ use zen::{
 use crate::{
     menus::{release_menu, with_menu},
     root::Root,
-    title::{Showing, Streams, TitlePage},
+    streams::Streams,
+    title::{Showing, TitlePage},
 };
 
 const RELEASE: f32 = 62.0;

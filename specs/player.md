@@ -100,6 +100,28 @@ Rinzai, 2026-12-24: "Save position first". In code: `bridge/src/watching.rs`.
 - [x] Quitting and Back save it; the page and Continue watching show it at once. *In the app.*
 - [ ] *PC:* the official app has the same time, both ways.
 
+## Episodes and Up next
+
+Rinzai, 2026-12-24: "i dont see a way to go to the next episode or see the episode list when im watching something". In code: `app/src/watch/episodes.rs` and `app/src/streams.rs`. Built in 0.7.0.
+
+**Previous and next** stand on each side of pause, and in the small player, for a series only. They cross seasons, skip what isn't out yet, and are greyed out at the ends. A special's neighbours are specials.
+
+**The list** opens over the right of the picture, which plays on. Seasons in a menu, a still for each episode, a tick on what's watched, a line for how far, the one that's playing marked and in view. Picking another changes to it. *Autoplay next* is switched there; it's the account's own setting, shared with the official app.
+
+**Changing episode**
+- What's on plays on until a release of the other one is there, with a line saying it's being looked for and a way to cancel. If there's none it says why, and nothing changes.
+- **The same release group** is taken first (AIOStreams' `bingeGroup`), then the same group's release in the same resolution and quality, then the first cached one: `aiostreams::play_best`.
+- The one before is saved and let go of before the next begins, so each keeps its own position.
+- Five minutes before the end the next episode is searched for, so that it starts at once.
+
+**Up next.** As long before the end as the account's setting says (35 s at first, *confirmed in core*), a card at the bottom right has the next episode's still and name and the time until it starts. *Play now* or Enter goes there; *Stay on this one* or Esc keeps what's on, and then it ends as a film does, with the next one offered and not started. With autoplay off, the card comes only at the end and waits.
+
+**Checks** (Linux, made-up series)
+- [x] Next, previous, the first and the last, across a season: tests in `bridge/src/views.rs`, and the first two in the app.
+- [x] The card, its countdown, changing by itself at the end, Stay, Play now. *In the app.*
+- [x] The library has the episode it's on, and the one before keeps its place. *In the app.*
+- [ ] *PC:* the same release group follows, with real releases.
+
 ## The small player
 
 Rinzai, 2026-12-24: "i want it to go into a floating mini player if i hit back to home screen while watching something". In code: `app/src/mini.rs`, and `Watch::small` in `watch.rs`.
@@ -136,6 +158,37 @@ Not built. Rinzai wants it, and the last phase is fine. What the small player ta
 - Its controls need a second small GPUI window over it, see-through as the app's is now, kept in place by the same code with the two swapped.
 - To settle then: closing or minimizing the app while it's out, which monitor it comes up on, and a fullscreen game above it.
 
+## What the official player has
+
+Read through in stremio-web's player (*confirmed in its source*, 2026-12-24), so that nothing is missing by accident. "Same" is as good as theirs, "more" is past it.
+
+| Theirs | Ours | Built in |
+| --- | --- | --- |
+| Play, pause, seek bar, 10 s steps, Shift for 3 s | Same, and seeks in a row add up | 0.6.0 |
+| Volume to 100% by wheel and slider, 200% by keys | More: 200% everywhere, peaks held | 0.6.0, wheel 0.8.0 |
+| Mute, fullscreen, double click | Same | 0.1.0 |
+| Resume, watched, next in Continue watching | Same, through the same core | 0.6.0 |
+| Next episode, its card before the end, autoplay | More: previous too, the same release group, searched for ahead | 0.7.0 |
+| A drawer with the title and its episodes | More: what's playing goes on until the other is ready | 0.7.0 |
+| Subtitles: language, variant, delay, size, position, toggle | More: [Subtitles and audio](#subtitles-and-audio) | 0.8.0 |
+| Subtitles: auto sync (premium), live sync by a line | More: also by listening, without premium | 0.8.0 |
+| Subtitles: load a file | Same, by dropping it on the picture too | 0.8.0 |
+| Audio track | More: languages, channels and codec named, the choice kept | 0.8.0 |
+| Speed 0.25 to 2, hold Space for 2 times | Same | 0.8.0 |
+| Picture: fit, fill, stretch | Same | 0.8.0 |
+| Copy the stream's link, playback information | Same, with what matters for debrid: codec, HDR, decoder, bitrate, dropped frames | 0.8.0 |
+| Skip intro, recap and credits (premium) | Same condition; chapters as well | 0.9.0 |
+| Media keys and Windows' media panel | To come, with phase 2's leftovers | |
+| Picture in picture | Phase 8, by Rinzai's word. The small player is ours already | |
+| Clock in the player | To come, with Polish | |
+| Pause when minimized | To come, as a setting, with Settings | |
+| Discord activity | No. Nobody asked, and it needs a program of theirs beside it | |
+| Open in another player, download, cast to a device or a TV | No. This is the player; ask for it and it's a row here again | |
+| Magnet link, torrent statistics | No. Links only, there are no torrents (decision 5) | |
+| Live TV guide | No, until an addon of Rinzai's has live channels | |
+| Gamepad, landscape lock | No. A PC with a keyboard and a mouse | |
+| List of shortcuts, Ctrl+/ | Hints on the buttons name their keys; the list comes with Settings | |
+
 ## Playing something
 
 1. Play is pressed: open the player at once with the backdrop and a spinner; don't wait for the search.
@@ -146,22 +199,21 @@ Not built. Rinzai wants it, and the last phase is fine. What the small player ta
 
 **Languages.** Preferred audio and subtitle languages are settings. If `parsedFile.audioTracks` is there, choose by it before loading: wanted language, not commentary, most channels. If not, pass the languages to mpv (`alang`, `slang`) and correct once its track list arrives.
 
-**Next episode.** At 90%, fetch the next episode's results in the background. Prefer the same `bingeGroup`; otherwise Play best. A card counts down at the credits or in the last 30 seconds; Enter plays now, Esc cancels.
-
 **Keys**
 
 | Key | Does |
 | --- | --- |
 | Space, K | Play or pause |
-| Left, Right | 10 s back or on; Shift for 60 s |
+| Left, Right, J, L | 10 s back or on; with Shift, the arrows go 3 s |
 | Up, Down | Volume, to 200% |
 | M | Mute |
 | F, double click | Fullscreen |
-| Esc | Leave fullscreen, then shrink the player to its corner |
+| Esc | Close the list, decline the next episode, leave fullscreen, then shrink the player to its corner: the first that applies |
 | Ctrl+Space, Ctrl+Enter | Pause the small player, and go back to it, from any page |
 | A, S | Next audio track, next subtitle |
-| N | Next episode |
-| I | Playback details |
+| N, P | Next episode, the one before |
+| E, I | The list of episodes |
+| Enter | Take what's offered on the picture: the next episode |
 | Media keys | Through the Windows media session |
 
 **When it won't play.** Say which part failed in plain words (link expired, server refused, format not supported, no network), and offer Try again and the next release by name.

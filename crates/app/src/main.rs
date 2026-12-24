@@ -16,6 +16,7 @@ mod root;
 mod search;
 mod shelf;
 mod speed;
+mod streams;
 mod title;
 mod update;
 mod watch;
@@ -52,6 +53,8 @@ assets!(
     "minimize.svg",
     "person.svg",
     "restore.svg",
+    "next.svg",
+    "previous.svg",
     "subtitles.svg",
     "topo.svg",
     "undone.svg",

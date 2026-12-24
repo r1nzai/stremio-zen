@@ -1,17 +1,11 @@
 //! One film or series: its picture, one button that plays, and the releases to choose from.
 
-use std::{
-    sync::Arc,
-    time::{Duration, Instant},
-};
-
-use aiostreams::{SearchData, play_best};
-use bridge::{Details, Episode, Left, Title, ToWatch};
+use aiostreams::play_best;
+use bridge::{Details, Episode, Left, Title};
 use gpui::{
-    AnyElement, AppContext, Context, FontWeight, IntoElement, Pixels, Point, ScrollHandle,
-    SharedString, Size, Window, div, linear_color_stop, linear_gradient, prelude::*, px, size,
+    AnyElement, Context, FontWeight, IntoElement, Pixels, Point, ScrollHandle, SharedString, Size,
+    Window, div, linear_color_stop, linear_gradient, prelude::*, px, size,
 };
-use player::Media;
 use zen::{
     ActiveTheme, Alert, Button, ButtonSize, ButtonVariant, GlassExt, Icon, IconName, PressableExt,
     ScrollArea, Select, SelectItem, Skeleton, TextSize, Toast, Tone, ZenTextExt,
@@ -23,11 +17,10 @@ use crate::{
     frame::{MARGIN, SIDE, TOP},
     menus::{What, episode_menu, with_menu},
     root::Root,
-    watch::{Asked, Watch, WatchError},
+    streams::{Asks, Streams, named},
+    watch::Watch,
 };
 
-/// Links from a debrid service last hours; what's cached there changes sooner.
-const FRESH: Duration = Duration::from_secs(10 * 60);
 /// With this much width the releases stand beside the title; with less it's one or the other.
 const BESIDE: f32 = 1000.0;
 /// So wide at most is what's read on the left.
@@ -45,26 +38,13 @@ pub struct TitlePage {
     season: u32,
     pub streams: Streams,
     /// Play was pressed before there was anything to play.
-    play_soon: bool,
+    pub play_soon: bool,
     pub showing: Showing,
     pub scroll: ScrollHandle,
     pub releases_scroll: ScrollHandle,
     /// One pane fits, and it's a series: its releases show in place of its episodes.
     one_pane: bool,
     on_releases: bool,
-}
-
-pub enum Streams {
-    None,
-    Waiting,
-    Ready(Arc<SearchData>),
-    Failed(String),
-}
-
-#[derive(Clone)]
-pub struct Found {
-    at: Instant,
-    data: Arc<SearchData>,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -97,6 +77,10 @@ impl TitlePage {
 
     fn only_releases(&self) -> bool {
         self.one_pane && self.on_releases
+    }
+
+    pub fn video(&self) -> Option<&String> {
+        self.video.as_ref()
     }
 
     pub fn at_top(&self) -> bool {
@@ -181,12 +165,19 @@ impl TitlePage {
         next.or(episodes.get(at))
     }
 
+    /// What it is that's to be played.
+    fn asks(&self) -> Asks {
+        Asks {
+            title: self.title.clone(),
+            video: self.video.clone().unwrap_or_default(),
+            name: self.name(),
+            backdrop: self.backdrop(),
+        }
+    }
+
     fn name(&self) -> String {
         match (self.chosen(), self.video.as_deref().and_then(episode)) {
-            (Some(at), _) => format!(
-                "{} · S{} E{} · {}",
-                self.title.name, at.season, at.number, at.name
-            ),
+            (Some(at), _) => named(&self.title, at),
             (None, Some((season, number))) => {
                 format!("{} · S{season} E{number}", self.title.name)
             }
@@ -220,7 +211,7 @@ impl Root {
         }
     }
 
-    fn choose(&mut self, video: String, window: &mut Window, cx: &mut Context<Self>) {
+    pub fn choose(&mut self, video: String, window: &mut Window, cx: &mut Context<Self>) {
         let Some(page) = &mut self.title else {
             return;
         };
@@ -268,63 +259,6 @@ impl Root {
         was
     }
 
-    /// Asks AIOStreams for `video`, unless it was asked lately.
-    pub fn find_streams(&mut self, video: String, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(page) = &mut self.title else {
-            return;
-        };
-        self.found.retain(|_, found| found.at.elapsed() < FRESH);
-        if let Some(found) = self.found.get(&video) {
-            page.streams = Streams::Ready(found.data.clone());
-            return;
-        }
-        let Some(client) = self.aiostreams.clone() else {
-            page.streams = Streams::Failed(
-                "Install the AIOStreams addon in your Stremio account to find streams.".into(),
-            );
-            return;
-        };
-        let asked = Instant::now();
-        page.streams = Streams::Waiting;
-        let kind = page.title.kind.clone();
-        let job = self.bridge.tokio().spawn({
-            let video = video.clone();
-            async move { client.search(&kind, &video).await }
-        });
-        cx.spawn_in(window, async move |this, cx| {
-            let answer = job.await;
-            let _ = this.update_in(cx, |this, window, cx| {
-                let streams = match answer {
-                    Ok(Ok(data)) => {
-                        this.speed.searched(asked.elapsed());
-                        let data = Arc::new(data);
-                        this.found.insert(
-                            video.clone(),
-                            Found {
-                                at: Instant::now(),
-                                data: data.clone(),
-                            },
-                        );
-                        Streams::Ready(data)
-                    }
-                    Ok(Err(error)) => Streams::Failed(error.to_string()),
-                    Err(_) => Streams::Failed("The search stopped".into()),
-                };
-                // They may be on another episode by now.
-                if let Some(page) = &mut this.title
-                    && page.video.as_ref() == Some(&video)
-                {
-                    page.streams = streams;
-                    if std::mem::take(&mut page.play_soon) {
-                        this.play(None, window, cx);
-                    }
-                }
-                cx.notify();
-            });
-        })
-        .detach();
-    }
-
     /// Plays the release at `chosen`, or the best one.
     pub fn play(&mut self, chosen: Option<usize>, window: &mut Window, cx: &mut Context<Self>) {
         if chosen.is_none()
@@ -351,50 +285,27 @@ impl Root {
             Streams::Failed(_) => return,
         };
         let at = chosen.or_else(|| play_best(&data.results, None).map(|choice| choice.index));
+        let Some(page) = &self.title else {
+            return;
+        };
         let Some(stream) = at.and_then(|at| data.results.get(at)) else {
             Toast::new("Nothing here can be played")
                 .tone(Tone::Negative)
                 .show(window, cx);
             return;
         };
-        let link = match stream.playable() {
-            Ok(link) => link,
+        let mut asked = match self.ask(page.asks(), stream) {
+            Ok(asked) => asked,
             Err(why) => {
                 Toast::new("This one can't be played")
-                    .description(why.reason())
+                    .description(why)
                     .show(window, cx);
                 return;
             }
         };
-        let keep = ToWatch {
-            kind: page.title.kind.clone(),
-            title: page.title.key().to_owned(),
-            video: page.video.clone().unwrap_or_default(),
-            addon: match self.addons.iter().find(|addon| is_aiostreams(addon)) {
-                Some(addon) => addon.link.clone(),
-                // Only with the account that's for testing.
-                None => link.clone(),
-            },
-            link: link.clone(),
-            filename: stream.filename.clone(),
-            size: stream.size.map(|size| size as u64),
-            binge_group: stream.binge_group.clone(),
-        };
-        let media = Media {
-            url: link.into(),
-            headers: stream.request_headers.clone(),
-            start: page.start(),
-            ..Media::default()
-        };
-        let mut asked = Asked {
-            media,
-            keep,
-            name: page.name(),
-            about: stream.summary(),
-            backdrop: page.backdrop(),
-        };
+        asked.media.start = page.start();
         // It's being watched again, so it stays where it was going to be taken from.
-        self.later.drop_for(What::StopResuming, &page.title);
+        self.later.drop_for(What::StopResuming, &asked.title);
         // Another release of what's playing goes on from the same second.
         if let Some(watch) = self.watching(cx) {
             asked.media.start = watch.read(cx).time();
@@ -408,33 +319,6 @@ impl Root {
         self.watch
             .as_ref()
             .filter(|watch| watch.read(cx).video() == Some(video))
-    }
-
-    /// Plays it, in the player there is or in a new one.
-    pub fn watch_this(&mut self, asked: Asked, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(watch) = self.watch.clone() {
-            if watch.read(cx).is_closing() {
-                self.next = Some(asked);
-            } else {
-                watch.update(cx, |watch, cx| watch.play_instead(asked, window, cx));
-            }
-            return;
-        }
-        match Watch::start(&asked.media, window) {
-            Ok(playing) => {
-                let art = self.art.clone();
-                let bridge = self.bridge.clone();
-                let watch = cx.new(|cx| Watch::new(playing, asked, art, bridge, window, cx));
-                self.start_watching(watch, window, cx);
-            }
-            Err(WatchError(why)) => {
-                Toast::new("The player didn't start")
-                    .description(why)
-                    .tone(Tone::Negative)
-                    .timeout(12_000)
-                    .show(window, cx);
-            }
-        }
     }
 
     pub fn title_page(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
@@ -852,10 +736,6 @@ impl Root {
                 .into_any_element(),
         ))
     }
-}
-
-fn is_aiostreams(addon: &bridge::Addon) -> bool {
-    aiostreams::Account::from_manifest(&addon.link).is_some()
 }
 
 fn beside(view: Size<Pixels>) -> bool {

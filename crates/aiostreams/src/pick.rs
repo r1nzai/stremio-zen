@@ -9,9 +9,10 @@ pub struct Choice {
 }
 
 /// The first cached result that plays, else the first that plays. The order is the user's own
-/// ranking in AIOStreams, so nothing is scored again here. `binge_group` asks for the release the
-/// last episode was: it wins when it's there and no less cached than the alternative.
-pub fn play_best(results: &[Stream], binge_group: Option<&str>) -> Option<Choice> {
+/// ranking in AIOStreams, so nothing is scored again here. `like` asks for the release the last
+/// episode was: its binge group, or else the same group's work in the same quality. It wins when
+/// it's there and no less cached than the alternative.
+pub fn play_best(results: &[Stream], like: Option<&Stream>) -> Option<Choice> {
     let playable = || {
         results
             .iter()
@@ -19,12 +20,25 @@ pub fn play_best(results: &[Stream], binge_group: Option<&str>) -> Option<Choice
             .filter(|(_, stream)| stream.playable().is_ok())
     };
     let cached = |stream: &Stream| stream.cached == Some(true);
-    let same =
-        |stream: &Stream| binge_group.is_some() && stream.binge_group.as_deref() == binge_group;
+    let follows = |stream: &Stream| {
+        like.is_some_and(|like| {
+            like.binge_group.is_some() && stream.binge_group == like.binge_group
+        })
+    };
+    let alike = |stream: &Stream| {
+        like.is_some_and(|like| {
+            let (one, other) = (&stream.parsed_file, &like.parsed_file);
+            one.release_group.is_some()
+                && one.release_group == other.release_group
+                && one.resolution == other.resolution
+                && one.quality == other.quality
+        })
+    };
     playable()
-        .find(|(_, s)| same(s) && cached(s))
+        .find(|(_, s)| follows(s) && cached(s))
+        .or_else(|| playable().find(|(_, s)| alike(s) && cached(s)))
         .or_else(|| playable().find(|(_, s)| cached(s)))
-        .or_else(|| playable().find(|(_, s)| same(s)))
+        .or_else(|| playable().find(|(_, s)| follows(s) || alike(s)))
         .or_else(|| playable().next())
         .map(|(index, stream)| Choice {
             index,
@@ -64,13 +78,31 @@ mod tests {
             stream(Some("https://x/1"), Some(true), "other"),
             stream(Some("https://x/2"), Some(true), "mine"),
         ];
-        assert_eq!(play_best(&results, Some("mine")).unwrap().index, 1);
+        let mine = stream(None, None, "mine");
+        assert_eq!(play_best(&results, Some(&mine)).unwrap().index, 1);
         // Cached beats the same release uncached: a wait is worse than another release.
         let results = [
             stream(Some("https://x/1"), Some(true), "other"),
             stream(Some("https://x/2"), Some(false), "mine"),
         ];
-        assert_eq!(play_best(&results, Some("mine")).unwrap().index, 0);
+        assert_eq!(play_best(&results, Some(&mine)).unwrap().index, 0);
+    }
+
+    #[test]
+    fn stays_with_the_same_group_and_quality_without_a_binge_group() {
+        let by = |group: &str, resolution: &str| Stream {
+            binge_group: None,
+            parsed_file: crate::ParsedFile {
+                release_group: Some(group.into()),
+                resolution: Some(resolution.into()),
+                ..Default::default()
+            },
+            ..stream(Some("https://x/1"), Some(true), "")
+        };
+        let results = [by("A", "2160p"), by("B", "2160p"), by("B", "1080p")];
+        let like = by("B", "1080p");
+        assert_eq!(play_best(&results, Some(&like)).unwrap().index, 2);
+        assert_eq!(play_best(&results[..2], Some(&like)).unwrap().index, 0);
     }
 
     #[test]

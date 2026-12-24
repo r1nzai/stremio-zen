@@ -98,6 +98,27 @@ pub struct Details {
     pub episodes: Vec<Episode>,
 }
 
+impl Details {
+    /// The episode before `video` and the one after it. Seasons follow each other; the specials
+    /// are apart, and what isn't out yet is never next.
+    pub fn around(
+        &self,
+        video: &str,
+        now: chrono::DateTime<chrono::Utc>,
+    ) -> (Option<&Episode>, Option<&Episode>) {
+        let Some(at) = self.episodes.iter().position(|e| e.id == video) else {
+            return (None, None);
+        };
+        let special = |episode: &Episode| episode.season == 0;
+        let with = |other: Option<usize>| {
+            let other = self.episodes.get(other?)?;
+            let out = other.released.is_none_or(|released| released <= now);
+            (out && special(other) == special(&self.episodes[at])).then_some(other)
+        };
+        (with(at.checked_sub(1)), with(at.checked_add(1)))
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Episode {
     /// What the stream addons know it by.
@@ -164,6 +185,15 @@ impl AppModel {
                 || "None of your addons describes this title.".to_owned(),
                 ToString::to_string,
             )))
+    }
+
+    /// What the title that's playing is, once core has it.
+    pub fn playing(&self) -> Option<Details> {
+        let item = self.player.meta_item.as_ref()?.content.as_ref()?.ready()?;
+        let watched = self.player.watched.as_ref();
+        Some(details(item, |id| {
+            watched.is_some_and(|watched| watched.get_video(id))
+        }))
     }
 
     pub fn addons(&self) -> Vec<Addon> {
@@ -486,5 +516,42 @@ mod tests {
             keep_ready(&old, failed)[0].state,
             RowState::Failed(_)
         ));
+    }
+
+    #[test]
+    fn seasons_follow_each_other_and_specials_dont() {
+        let episode = |season, number, day: Option<&str>| Episode {
+            id: format!("tt1:{season}:{number}"),
+            name: String::new(),
+            season,
+            number,
+            about: None,
+            still: None,
+            released: day.map(|day| format!("{day}T00:00:00Z").parse().unwrap()),
+            watched: false,
+        };
+        let details = Details {
+            title: Title::default(),
+            backdrop: None,
+            runtime: None,
+            genres: vec![],
+            episodes: vec![
+                episode(1, 1, None),
+                episode(1, 2, Some("2020-01-01")),
+                episode(2, 1, Some("2020-02-01")),
+                episode(2, 2, Some("2030-01-01")),
+                episode(0, 1, None),
+            ],
+        };
+        let around = |video| {
+            let (before, after) = details.around(video, "2026-01-01T00:00:00Z".parse().unwrap());
+            let id = |episode: Option<&Episode>| episode.map_or("", |e| &e.id).to_owned();
+            (id(before), id(after))
+        };
+        assert_eq!(around("tt1:1:1"), (String::new(), "tt1:1:2".into()));
+        assert_eq!(around("tt1:1:2"), ("tt1:1:1".into(), "tt1:2:1".into()));
+        assert_eq!(around("tt1:2:1"), ("tt1:1:2".into(), String::new()));
+        assert_eq!(around("tt1:0:1"), (String::new(), String::new()));
+        assert_eq!(around("tt1:9:9"), (String::new(), String::new()));
     }
 }

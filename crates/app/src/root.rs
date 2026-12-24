@@ -23,7 +23,8 @@ use crate::{
     mini::with_hole,
     search::Search,
     speed::Speed,
-    title::{Found, TitlePage},
+    streams::{Found, Then},
+    title::TitlePage,
     update::Updates,
     watch::{Asked, Happened, Watch},
 };
@@ -55,6 +56,8 @@ pub struct Root {
     pub title: Option<TitlePage>,
     /// Streams found lately, by film or episode.
     pub found: HashMap<String, Found>,
+    /// Being searched for, and what waits for it.
+    pub asking: HashMap<String, Vec<Then>>,
     pub addons: Vec<Addon>,
     pub email: Option<String>,
     /// From the installed AIOStreams addon.
@@ -99,6 +102,7 @@ impl Root {
             search: Search::new(cx),
             title: None,
             found: HashMap::new(),
+            asking: HashMap::new(),
             addons: vec![],
             email: None,
             aiostreams: None,
@@ -151,6 +155,11 @@ impl Root {
                 }
                 Change::Refreshed => self.refresh_soon(window, cx),
             }
+        }
+        if fields.contains(&Field::Player)
+            && let Some(watch) = &self.watch
+        {
+            watch.update(cx, |watch, cx| watch.read(cx));
         }
         // How far what's playing is, every few seconds. Nothing on a page moves with it.
         if !events && fields.iter().all(|field| *field == Field::Player) {
@@ -328,6 +337,8 @@ impl Root {
                         this.read_title(window, cx);
                     }
                     Happened::Grown => {}
+                    Happened::Episode(video) => this.change_episode(video.clone(), window, cx),
+                    Happened::Nearly(next) => this.look_ahead(next.clone(), window, cx),
                     Happened::Closed => {
                         let watch = watch.read(cx);
                         this.speed.played(watch.started_in());

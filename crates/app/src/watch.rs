@@ -6,9 +6,12 @@
 //!
 //! Going back while something plays puts it in a corner of the pages, where it plays on (`mini`).
 
+mod bar;
+mod episodes;
+
 use std::time::{Duration, Instant};
 
-use bridge::{Bridge, Moment, ToWatch, Watching};
+use bridge::{Autoplay, Bridge, Details, Moment, Title, ToWatch, Watching};
 use futures::{StreamExt, channel::mpsc::unbounded};
 use gpui::{
     AnyElement, Bounds, Context, CursorStyle, DispatchPhase, Entity, EventEmitter, FocusHandle,
@@ -17,13 +20,13 @@ use gpui::{
     WindowBackgroundAppearance, WindowControlArea, black, canvas, div, linear_color_stop,
     linear_gradient, prelude::*, px, white,
 };
-use player::{LOUDEST, Library, Media, Options, Phase, Player, State, Track, TrackKind};
+use player::{LOUDEST, Library, Media, Options, Phase, Player, State};
 use url::Url;
 use zen::{
-    ActiveTheme, Button, ButtonSize, ButtonVariant, Icon, IconName, Menu, MenuEntry,
-    MenuRadioGroup, PlayerBar, SeekBar, Slider, Spinner, TextSize, ZenTextExt,
+    ActiveTheme, Button, ButtonSize, ButtonVariant, Icon, IconName, Spinner, TextSize, ZenTextExt,
 };
 
+use self::episodes::Panel;
 use crate::{
     art::Art,
     card::{look, picture},
@@ -42,6 +45,8 @@ const PATIENCE: Duration = Duration::from_millis(400);
 /// As tall as `PlayerBar` is with buttons in it.
 const BAR: f32 = 65.0;
 const STEP: f64 = 10.0;
+/// With Shift.
+const SHORT_STEP: f64 = 3.0;
 /// A seek that hasn't got there by now went somewhere else.
 const LOST: Duration = Duration::from_secs(20);
 /// What a key did is shown this long.
@@ -53,6 +58,10 @@ pub enum Happened {
     Shrunk,
     /// It has the whole window again.
     Grown,
+    /// It wants to change to this episode, once there's a release of it.
+    Episode(String),
+    /// This episode is likely to be wanted soon.
+    Nearly(String),
     /// Nothing is watched any more, and mpv has let go of its window.
     Closed,
 }
@@ -63,6 +72,8 @@ pub struct Asked {
     pub media: Media,
     /// The same for the library, where the position is kept.
     pub keep: ToWatch,
+    pub title: Title,
+    pub release: aiostreams::Stream,
     pub name: String,
     pub about: String,
     pub backdrop: Option<Url>,
@@ -101,6 +112,18 @@ pub struct Watch {
     bridge: Bridge,
     /// Keeps the position. None once it's closing.
     kept: Option<Watching>,
+    /// The series it's of, once core has it.
+    series: Option<Details>,
+    autoplay: Autoplay,
+    /// The list of episodes, while it's open.
+    panel: Option<Panel>,
+    /// The episode to change to, while a release is looked for.
+    wants: Option<String>,
+    /// Why the last one wanted didn't come.
+    found_nothing: Option<String>,
+    looked_ahead: bool,
+    /// Asked to stay on this one at its end.
+    stays: bool,
     /// Small, in a corner of the pages. None when it has the window.
     mini: Option<Mini>,
     /// Where it was the last time it was small.
@@ -217,8 +240,15 @@ impl Watch {
             #[cfg(windows)]
             under: Some(under),
             kept: Some(bridge.watching(asked.keep.clone())),
+            autoplay: bridge.read(|model| model.autoplay()),
             bridge,
             asked,
+            series: None,
+            panel: None,
+            wants: None,
+            found_nothing: None,
+            looked_ahead: false,
+            stays: false,
             mini: None,
             place: Place::default(),
             pointed_at: false,
@@ -272,8 +302,8 @@ impl Watch {
         })
     }
 
-    /// Plays something else in the same place, with the same mpv.
-    pub fn play_instead(&mut self, asked: Asked, window: &mut Window, cx: &mut Context<Self>) {
+    /// Plays something else with the same mpv, large or small as it is.
+    pub fn play_instead(&mut self, asked: Asked, cx: &mut Context<Self>) {
         if self.player.is_none() {
             return;
         }
@@ -290,10 +320,18 @@ impl Watch {
         }
         self.state = player.state();
         self.kept = Some(self.bridge.watching(asked.keep.clone()));
+        if asked.keep.title != self.asked.keep.title {
+            self.series = None;
+        }
         self.asked = asked;
         self.first_picture = None;
         self.waiting_since = Some(Instant::now());
-        self.grow(window, cx);
+        self.panel = None;
+        self.wants = None;
+        self.found_nothing = None;
+        self.looked_ahead = false;
+        self.stays = false;
+        self.wake(cx);
     }
 
     /// What Back does. What's playing plays on in a corner; what isn't, goes.
@@ -399,8 +437,10 @@ impl Watch {
         self.state = state;
         self.keep();
         cx.notify();
+        self.look_ahead(cx);
+        let goes_on = over && self.goes_on(cx);
         // Nobody left it in a corner to look at its last picture.
-        if over && self.mini.is_some() {
+        if over && !goes_on && self.mini.is_some() {
             self.close(window, cx);
         }
     }
@@ -472,7 +512,7 @@ impl Watch {
 
     /// Whether the controls are being used, or could be at any moment.
     fn in_use(&self) -> bool {
-        self.menu_open || self.pressed || self.on_controls || self.tabbed_to
+        self.menu_open || self.panel.is_some() || self.pressed || self.on_controls || self.tabbed_to
     }
 
     /// The one place that says whether the pointer shows.
@@ -674,10 +714,22 @@ impl Watch {
 
     fn key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         // An open menu has the keys to itself.
-        if self.menu_open || event.keystroke.modifiers.modified() {
+        let held = event.keystroke.modifiers;
+        if self.menu_open || held.control || held.alt || held.platform || held.function {
             return;
         }
-        match event.keystroke.key.as_str() {
+        let key = event.keystroke.key.as_str();
+        if held.shift {
+            match key {
+                "left" => self.seek(-SHORT_STEP, cx),
+                "right" => self.seek(SHORT_STEP, cx),
+                "n" => self.go_next(cx),
+                "p" => self.go_back_one(cx),
+                _ => return,
+            }
+            return cx.stop_propagation();
+        }
+        match key {
             "space" | "k" => self.pause(cx),
             "left" | "j" => self.seek(-STEP, cx),
             "right" | "l" => self.seek(STEP, cx),
@@ -685,209 +737,19 @@ impl Watch {
             "down" => self.volume_by(-5.0, cx),
             "m" => self.mute(cx),
             "f" | "f11" => window.toggle_fullscreen(),
+            "enter" if self.up_next().is_some() => self.go_next(cx),
+            "n" => self.go_next(cx),
+            "p" => self.go_back_one(cx),
+            "e" | "i" => self.toggle_panel(cx),
+            "escape" if self.panel.is_some() => self.toggle_panel(cx),
+            "escape" if self.up_next().is_some() && self.state.phase != Phase::Ended => {
+                self.stay(cx);
+            }
             "escape" if window.is_fullscreen() => window.toggle_fullscreen(),
             "escape" | "backspace" => self.leave(window, cx),
             _ => return,
         }
         cx.stop_propagation();
-    }
-
-    /// The audio or subtitle tracks, as a menu.
-    fn tracks(&self, kind: TrackKind, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
-        let tracks: Vec<&Track> = self
-            .state
-            .tracks
-            .iter()
-            .filter(|track| track.kind == kind)
-            .collect();
-        let subtitles = kind == TrackKind::Subtitle;
-        if tracks.is_empty() || tracks.len() == 1 && !subtitles {
-            return None;
-        }
-        let chosen = tracks
-            .iter()
-            .find(|track| track.selected)
-            .map_or_else(|| "off".to_owned(), |track| track.id.to_string());
-        let mut list = MenuRadioGroup::new().value(chosen);
-        if subtitles {
-            list = list.item("off", "Off");
-        }
-        for track in tracks {
-            list = list.item(track.id.to_string(), track_name(track));
-        }
-        let list = list.on_change(cx.listener(move |this, id: &gpui::SharedString, _, cx| {
-            let id = id.parse().ok();
-            this.with(cx, |player, state| {
-                for track in state.tracks.iter_mut().filter(|track| track.kind == kind) {
-                    track.selected = Some(track.id) == id;
-                }
-                if subtitles {
-                    player.set_subtitle(id);
-                } else {
-                    player.set_audio(id);
-                }
-            });
-        }));
-        let (id, label, icon) = if subtitles {
-            ("subtitles", "Subtitles", Icon::path("subtitles.svg"))
-        } else {
-            ("audio", "Audio", Icon::new(IconName::MusicalNote))
-        };
-        Some(
-            Menu::new(id)
-                .aria_label(label)
-                .trigger(
-                    Button::new((id, 1usize))
-                        .variant(ButtonVariant::Ghost)
-                        .size(ButtonSize::Icon)
-                        .label(label)
-                        .child(icon.size(px(22.0))),
-                )
-                .item(MenuEntry::from(list))
-                .on_open_change({
-                    let this = cx.weak_entity();
-                    move |open, window, cx| {
-                        let _ = this.update(cx, |this, cx| {
-                            this.menu_open = open;
-                            if !open {
-                                // Not to the menu's button: Space would open it again.
-                                cx.defer_in(window, |this, window, cx| {
-                                    this.focus.focus(window, cx);
-                                });
-                            }
-                            this.wake(cx);
-                        });
-                    }
-                }),
-        )
-    }
-
-    fn bar(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let state = &self.state;
-        let button = |id: &'static str, label: &'static str, icon: Icon| {
-            Button::new(id)
-                .variant(ButtonVariant::Ghost)
-                .size(ButtonSize::Icon)
-                .focusable(false)
-                .label(label)
-                .child(icon.size(px(22.0)))
-        };
-        let playing = state.phase == Phase::Showing && !state.paused;
-        let silent = state.muted || state.volume == 0.0;
-        let duration = state.duration.unwrap_or(0.0);
-        PlayerBar::new("controls")
-            .aria_label("Playing")
-            .gap(px(8.0))
-            .child(
-                button(
-                    "pause",
-                    if playing { "Pause" } else { "Play" },
-                    Icon::new(if playing {
-                        IconName::Pause
-                    } else {
-                        IconName::Play
-                    }),
-                )
-                .on_click(cx.listener(|this, _, _, cx| this.pause(cx))),
-            )
-            .child(
-                button("behind", "10 seconds back", Icon::new(IconName::Backward))
-                    .on_click(cx.listener(|this, _, _, cx| this.seek(-STEP, cx))),
-            )
-            .child(
-                button("ahead", "10 seconds on", Icon::new(IconName::Forward))
-                    .on_click(cx.listener(|this, _, _, cx| this.seek(STEP, cx))),
-            )
-            .child(
-                SeekBar::new("seek", state.time, duration, {
-                    let this = cx.weak_entity();
-                    move |to, _, cx| {
-                        let _ = this.update(cx, |this, cx| {
-                            this.seek_to(to, cx);
-                        });
-                    }
-                })
-                .buffered(state.buffered)
-                .playing(playing && !state.buffering)
-                .playback_rate(state.speed)
-                .disabled(duration == 0.0)
-                .flex_1()
-                .mx(px(8.0)),
-            )
-            .child(
-                button(
-                    "mute",
-                    if silent { "Sound on" } else { "Mute" },
-                    Icon::new(if silent {
-                        IconName::SpeakerXMark
-                    } else {
-                        IconName::SpeakerWave
-                    }),
-                )
-                .on_click(cx.listener(|this, _, _, cx| this.mute(cx))),
-            )
-            .child(
-                div()
-                    .relative()
-                    .w(px(144.0))
-                    .flex_none()
-                    // As loud as the film is by itself.
-                    .child(
-                        div()
-                            .absolute()
-                            .left_1_2()
-                            .top_0()
-                            .bottom_0()
-                            .flex()
-                            .items_center()
-                            .child(
-                                div()
-                                    .w(px(2.0))
-                                    .h(px(12.0))
-                                    .ml(px(-1.0))
-                                    .rounded_full()
-                                    .bg(white().opacity(0.45)),
-                            ),
-                    )
-                    .child(
-                        Slider::new("volume")
-                            .label("Volume")
-                            .range(0.0, LOUDEST)
-                            .value(if state.muted { 0.0 } else { state.volume })
-                            .value_text(|volume| format!("{volume:.0}%"))
-                            .on_change({
-                                let this = cx.weak_entity();
-                                move |to, _, cx| {
-                                    let _ = this.update(cx, |this, cx| {
-                                        this.volume_to(settled(to), cx);
-                                    });
-                                }
-                            }),
-                    ),
-            )
-            .children(self.tracks(TrackKind::Audio, cx))
-            .children(self.tracks(TrackKind::Subtitle, cx))
-            .child(
-                button(
-                    "fullscreen",
-                    "Fullscreen",
-                    if window.is_fullscreen() {
-                        Icon::path("windowed.svg")
-                    } else {
-                        Icon::path("fullscreen.svg")
-                    },
-                )
-                .on_click(|_, window, _| window.toggle_fullscreen()),
-            )
-    }
-}
-
-/// The slider holds on to 100 a little, so that it's easy to let go there.
-fn settled(volume: f64) -> f64 {
-    if (volume - 100.0).abs() < 4.0 {
-        100.0
-    } else {
-        volume.round()
     }
 }
 
@@ -1022,6 +884,9 @@ impl Render for Watch {
             )
             .child(top)
             .child(self.hear_pointer(cx))
+            .children(self.waiting_for(cx))
+            .children(self.episodes_panel(window, cx))
+            .children(self.up_next_card(window, cx))
             .children(self.did.as_ref().map(|did| {
                 div()
                     .absolute()
@@ -1214,6 +1079,11 @@ impl Watch {
                                 .flex()
                                 .items_center()
                                 .justify_center()
+                                .gap(px(6.0))
+                                .children(
+                                    self.episode_button(false, ButtonSize::IconSm, cx)
+                                        .map(|button| apart().child(button)),
+                                )
                                 .child(
                                     apart().child(
                                         Button::new("small-pause")
@@ -1231,6 +1101,10 @@ impl Watch {
                                             )
                                             .on_click(cx.listener(|this, _, _, cx| this.pause(cx))),
                                     ),
+                                )
+                                .children(
+                                    self.episode_button(true, ButtonSize::IconSm, cx)
+                                        .map(|button| apart().child(button)),
                                 ),
                         )
                     }),
@@ -1319,70 +1193,6 @@ impl Watch {
     }
 }
 
-/// `English · Commentary · 5.1`, or its number when that's all there is.
-fn track_name(track: &Track) -> String {
-    let mut parts: Vec<String> = vec![];
-    parts.extend(track.lang.as_deref().map(language));
-    parts.extend(
-        track
-            .title
-            .clone()
-            .filter(|title| parts.first() != Some(title)),
-    );
-    parts.extend(track.channels.map(|channels| match channels {
-        1 => "Mono".to_owned(),
-        2 => "Stereo".to_owned(),
-        6 => "5.1".to_owned(),
-        8 => "7.1".to_owned(),
-        other => format!("{other} channels"),
-    }));
-    if track.forced {
-        parts.push("Forced".into());
-    }
-    if parts.is_empty() {
-        return format!("Track {}", track.id);
-    }
-    parts.join(" · ")
-}
-
-/// The commonest languages' names, by either of their codes.
-fn language(code: &str) -> String {
-    const NAMES: &[(&str, &str)] = &[
-        ("en eng", "English"),
-        ("hi hin", "Hindi"),
-        ("ta tam", "Tamil"),
-        ("te tel", "Telugu"),
-        ("ml mal", "Malayalam"),
-        ("kn kan", "Kannada"),
-        ("bn ben", "Bengali"),
-        ("mr mar", "Marathi"),
-        ("pa pan", "Punjabi"),
-        ("ja jpn", "Japanese"),
-        ("ko kor", "Korean"),
-        ("zh chi zho", "Chinese"),
-        ("fr fre fra", "French"),
-        ("de ger deu", "German"),
-        ("es spa", "Spanish"),
-        ("pt por", "Portuguese"),
-        ("it ita", "Italian"),
-        ("ru rus", "Russian"),
-        ("ar ara", "Arabic"),
-        ("tr tur", "Turkish"),
-        ("pl pol", "Polish"),
-        ("nl dut nld", "Dutch"),
-        ("sv swe", "Swedish"),
-        ("th tha", "Thai"),
-        ("vi vie", "Vietnamese"),
-        ("id ind", "Indonesian"),
-        ("uk ukr", "Ukrainian"),
-    ];
-    let short = code.split('-').next().unwrap_or(code);
-    NAMES
-        .iter()
-        .find(|(codes, _)| codes.split(' ').any(|known| known == short))
-        .map_or_else(|| code.to_owned(), |(_, name)| (*name).to_owned())
-}
-
 /// mpv options to try something out with: `STREMIO_ZEN_MPV_OPTIONS="hwdec=no vo=gpu"`.
 fn extra_options() -> Vec<(String, String)> {
     std::env::var("STREMIO_ZEN_MPV_OPTIONS")
@@ -1399,25 +1209,5 @@ fn handle(window: &Window) -> Result<isize, WatchError> {
     match HasWindowHandle::window_handle(window).map(|handle| handle.as_raw()) {
         Ok(RawWindowHandle::Win32(handle)) => Ok(handle.hwnd.get()),
         _ => Err(WatchError("This window has no handle".into())),
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn names_tracks_as_people_do() {
-        let track = |json: &str| -> Track { serde_json::from_str(json).unwrap() };
-        let named = |json| track_name(&track(json));
-        assert_eq!(
-            named(r#"{"id":1,"type":"audio","lang":"eng","demux-channel-count":6}"#),
-            "English · 5.1"
-        );
-        assert_eq!(
-            named(r#"{"id":2,"type":"sub","lang":"en-US","title":"SDH","forced":true}"#),
-            "English · SDH · Forced"
-        );
-        assert_eq!(named(r#"{"id":3,"type":"sub"}"#), "Track 3");
     }
 }

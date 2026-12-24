@@ -84,6 +84,11 @@ Each line is something only the PC can tell. Write what you see beside it, or ju
 - [ ] On a big 4K release: press Left ten times quickly. It goes back 100 seconds; note how long until the picture moves.
 - [ ] Volume to 200% on something quiet: louder, and it doesn't crackle.
 
+**Episodes** (0.7.0)
+- [ ] In a series, the next button changes to the next episode in the same quality and from the same group, with your AIOStreams.
+- [ ] E opens the list over the picture; it plays on behind, and scrolling the list doesn't make it stutter.
+- [ ] Near the end the next episode is announced, and starts by itself.
+
 **Where it was left** (0.6.0). This writes to your real account.
 - [ ] Watch five minutes, press Back until it closes: Continue watching has it, with the time left. Play it again: it goes on from there.
 - [ ] The official app has the same time. Watch on there, start this app again: it goes on from there too.

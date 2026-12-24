@@ -227,6 +227,17 @@ impl Root {
     }
 }
 
+/// Says what a button without words does, once the pointer rests on it.
+pub fn hint(id: &'static str, says: &'static str, button: impl IntoElement) -> Tooltip {
+    Tooltip::new((id, 1usize))
+        .px_3()
+        .py(px(6.0))
+        .text(TextSize::Xs)
+        .align(Align::Center)
+        .trigger(button)
+        .child(says)
+}
+
 /// A round button with an icon, for the bars.
 pub fn icon_button(
     id: &'static str,

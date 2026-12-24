@@ -1,6 +1,6 @@
 # Progress
 
-**Phase 1, the spike.** Version 0.6.0. Last updated 2026-12-24.
+**Phase 1, the spike.** Version 0.7.0. Last updated 2026-12-24.
 
 The spike runs on Rinzai's PC. Seen there in screenshots on 2026-12-24: the window with its own title bar, Board with real addons and posters, Continue Watching, a series with its episodes, and 26 releases from their own AIOStreams. They have since played something there: the controls, the audio and subtitle menus and the volume work well enough to complain about. **Not told yet: how the picture itself behaves**, and everything else in [WINDOWS.md](WINDOWS.md).
 
@@ -17,6 +17,7 @@ Seen working on Linux, with the made-up addons of `tools/demo.py`, unless it say
 - **AIOStreams.** Its account is read from the installed addon. Results are kept for 10 minutes. Tested against a made-up server.
 - **Player.** Play, pause, seek, volume, audio and subtitle tracks, fullscreen, keys, controls that fade. It says why something won't play.
 - **Where it was left** is saved and resumed, the end marks it watched, and a crash loses 5 seconds at most. Tested on a made-up account that is signed out; not against Stremio's servers.
+- **Episodes.** Previous, next, the list over the picture and Up next, on the same release group. What the official player has and we don't is a table in [player.md](player.md).
 - **The small player.** Back while something plays puts it in a corner. Drag it, size it, browse behind it.
 - **The two windows.** mpv's lies under the app's, all of it or just the small player's part, and stays exactly there. Tested under Wine, without GPUI in it.
 - **Pictures.** Decoded at the size shown; 64 MB in memory at most, 300 MB on disk.
@@ -44,8 +45,8 @@ Seen working on Linux, with the made-up addons of `tools/demo.py`, unless it say
 | "seeking backwards with left arrow doesnt seem to work": after a click on the volume or the seek bar the arrows were theirs. Seeks also add up, go to the exact second and say how far | 0.6.0 |
 | "volume should be adjustable beyond 100%": to 200%, without crackling | 0.6.0 |
 | "seekbar and entire player bar hides even if mouse is hovering it, and mouse bugs in and out of visibility" | 0.6.0 |
-| "i dont see a way to go to the next episode or see the episode list" | next |
-| "Subtitles menu needs a lot of work", "you also dont let the user choose in multi audio track situations" (the button is there, and nobody could know what it is) | after that |
+| "i dont see a way to go to the next episode or see the episode list": previous and next, a list over the picture, and Up next ([player.md](player.md)) | 0.7.0 |
+| "Subtitles menu needs a lot of work", "you also dont let the user choose in multi audio track situations" (the button is there, and nobody could know what it is) | next |
 | "where is the skip intro feature", "i only want it to work if the account has premium" | after that |
 | "isnt the sidebar really a waste of space", "are we not showing watched and in library markers" | after that |
 | "lets also see if we can do a PIP mode", "no last phase is fine": phase 8, with what's known of it in [player.md](player.md) | phase 8 |
@@ -54,7 +55,7 @@ Seen working on Linux, with the made-up addons of `tools/demo.py`, unless it say
 
 1. Rinzai tries playing and what's new since 0.1.0 on the PC, and measures both apps ([WINDOWS.md](WINDOWS.md)).
 2. From that: keep the two windows, or the one-line change in the GPUI fork ([player.md](player.md)); and tighten the targets in [00-bar.md](00-bar.md).
-3. Pulled forward by Rinzai's feedback, to reach the PC all at once: "dont give me a version until everything is built". So `main` stays at 0.5.1 until every row above without "phase 8" is done and tested together. What's left: next episode, the episode list and Up next, with a list of all that the official player offers and what we do about each; subtitles and audio; Skip intro; the side bar into the title bar, with markers on posters.
+3. Pulled forward by Rinzai's feedback, to reach the PC all at once: "dont give me a version until everything is built". So `main` stays at 0.5.1 until every row above without "phase 8" is done and tested together. What's left: subtitles and audio; Skip intro; the side bar into the title bar, with markers on posters.
 4. Then the rest of phase 2 on, in [phases.md](phases.md)' order.
 
 ## First measurements
@@ -75,7 +76,7 @@ After playing, Linux's allocator keeps what mpv gave back, so the figure stays u
 
 - Streams come from AIOStreams only. Other stream addons: phase 3.
 - Discover, Library, Settings, installing addons, Trakt: phases 3 and 6.
-- Subtitle addons, choosing languages before playing, next episode: phase 5.
+- Subtitle addons, choosing languages before playing.
 
 ## Unverified
 

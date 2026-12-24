@@ -152,6 +152,11 @@ pub(crate) fn recover(library: &mut LibraryBucket, left: Option<OnDisk>) -> bool
 }
 
 impl Watching {
+    /// Core knows what's being watched.
+    pub fn has_begun(&self) -> bool {
+        self.begun
+    }
+
     pub fn follow(&mut self, now: Moment) {
         if !self.begun {
             self.begin();
