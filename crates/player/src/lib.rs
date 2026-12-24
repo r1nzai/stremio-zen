@@ -8,5 +8,5 @@ mod state;
 pub mod window;
 
 pub use ffi::{Library, MissingLibrary};
-pub use player::{Media, Options, Player};
+pub use player::{LOUDEST, Media, Options, Player};
 pub use state::{Failure, Phase, State, Track, TrackKind};

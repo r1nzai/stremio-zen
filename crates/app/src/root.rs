@@ -81,7 +81,8 @@ impl Root {
     ) -> Self {
         let art = cx.new(|_| Art::new(folder.join("art"), bridge.tokio()));
         cx.observe(&art, |_, _, cx| cx.notify()).detach();
-        cx.on_app_quit(|this, _| {
+        cx.on_app_quit(|this, cx| {
+            this.save_position(cx);
             this.change_all_now();
             this.bridge.finish();
             async {}
@@ -140,12 +141,20 @@ impl Root {
 
     fn hear(&mut self, heard: Vec<Change>, window: &mut Window, cx: &mut Context<Self>) {
         let mut fields: Vec<Field> = vec![];
+        let mut events = false;
         for change in heard {
             match change {
                 Change::State(new) => fields.extend(new),
-                Change::Event(event) => self.hear_event(*event, window, cx),
+                Change::Event(event) => {
+                    events = true;
+                    self.hear_event(*event, window, cx);
+                }
                 Change::Refreshed => self.refresh_soon(window, cx),
             }
+        }
+        // How far what's playing is, every few seconds. Nothing on a page moves with it.
+        if !events && fields.iter().all(|field| *field == Field::Player) {
+            return;
         }
         if fields.contains(&Field::Ctx) {
             self.read_profile();
@@ -254,23 +263,24 @@ impl Root {
         cx.notify();
     }
 
-    /// Opens a title's page, on the episode and at the second in `from` if it was left halfway.
+    /// Opens a title's page, on the episode `from` or where it was left.
     pub fn open(
         &mut self,
         title: Title,
-        from: Option<(String, f64)>,
+        from: Option<String>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        // The id that every stream addon understands, where there's one.
-        let id = title.imdb.clone().unwrap_or_else(|| title.id.clone());
+        let id = title.key().to_owned();
         self.bridge.open_title(&title.kind, &id);
         let film = title.kind == "movie";
-        let video = from
-            .as_ref()
-            .map(|(video, _)| video.clone())
-            .or_else(|| film.then_some(id));
-        self.title = Some(TitlePage::new(title, video.clone(), from));
+        let left = self.bridge.read(|model| model.left(&title));
+        let halfway = left.as_ref().filter(|left| left.at > 0.0);
+        let video = film
+            .then_some(id)
+            .or(from)
+            .or_else(|| halfway.map(|left| left.video.clone()));
+        self.title = Some(TitlePage::new(title, video.clone(), left));
         self.go(Page::Title, window, cx);
         if let Some(video) = video {
             self.find_streams(video, window, cx);
@@ -291,7 +301,7 @@ impl Root {
     pub fn open_and_play(
         &mut self,
         title: Title,
-        from: Option<(String, f64)>,
+        from: Option<String>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -311,7 +321,12 @@ impl Root {
             window,
             |this, watch, what: &Happened, window, cx| {
                 match what {
-                    Happened::Shrunk => this.focus.focus(window, cx),
+                    Happened::Shrunk => {
+                        this.focus.focus(window, cx);
+                        // With how far it is by now.
+                        this.read_board(cx);
+                        this.read_title(window, cx);
+                    }
                     Happened::Grown => {}
                     Happened::Closed => {
                         let watch = watch.read(cx);
@@ -334,6 +349,13 @@ impl Root {
         .detach();
         self.watch = Some(watch);
         cx.notify();
+    }
+
+    /// Saves where what's playing is, for when there may be no other chance.
+    pub fn save_position(&mut self, cx: &mut Context<Self>) {
+        if let Some(watch) = &self.watch {
+            watch.update(cx, |watch, _| watch.save());
+        }
     }
 
     fn key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {

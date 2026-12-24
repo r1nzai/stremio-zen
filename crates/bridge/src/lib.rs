@@ -11,6 +11,7 @@ mod runtime;
 mod store;
 mod timing;
 mod views;
+mod watching;
 
 pub use env::DesktopEnv;
 pub use library::Standing;
@@ -20,3 +21,4 @@ pub use runtime::{Bridge, Change, StartError, error_text};
 pub use stremio_core::runtime::msg::Event;
 pub use timing::HostTiming;
 pub use views::{Addon, Details, Episode, Resume, Row, RowState, Shape, Title, keep_ready};
+pub use watching::{Left, Moment, ToWatch, Watching};

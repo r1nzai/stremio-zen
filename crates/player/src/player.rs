@@ -35,6 +35,11 @@ pub struct Options {
     pub extra: Vec<(String, String)>,
 }
 
+/// How far the volume goes, in percent: as far as in the official app.
+pub const LOUDEST: f64 = 200.0;
+/// What the answer to making it louder comes back with.
+const LOUDER: u64 = 1;
+
 /// mpv, running. Its commands return at once: what comes of them shows in [`Player::state`].
 pub struct Player {
     mpv: Mpv,
@@ -46,6 +51,8 @@ pub struct Player {
 struct Shared {
     state: State,
     asked_at: Option<Instant>,
+    /// Above 100, which mpv isn't told as its volume.
+    louder: Option<f64>,
     /// The file asked for last has begun: what's heard before that is of the one before.
     begun: bool,
 }
@@ -64,6 +71,7 @@ unsafe impl Sync for Mpv {}
 const OBSERVED: &[(&str, Format)] = &[
     ("pause", Format::Flag),
     ("paused-for-cache", Format::Flag),
+    ("seeking", Format::Flag),
     ("eof-reached", Format::Flag),
     ("time-pos", Format::Double),
     ("duration", Format::Double),
@@ -93,9 +101,12 @@ const DEFAULTS: &[(&str, &str)] = &[
     ("input-cursor", "no"),
     ("cursor-autohide", "no"),
     ("cache", "yes"),
-    ("demuxer-max-bytes", "300MiB"),
-    ("demuxer-max-back-bytes", "50MiB"),
+    // Going back within what's kept is at once; beyond it the server is asked again.
+    ("demuxer-max-bytes", "225MiB"),
+    ("demuxer-max-back-bytes", "125MiB"),
     ("network-timeout", "20"),
+    // Only for an mpv that can't take `louder`.
+    ("volume-max", "200"),
     ("audio-client-name", "Stremio Zen"),
     ("title", "Stremio Zen"),
 ];
@@ -218,16 +229,25 @@ impl Player {
     pub fn seek_to(&self, seconds: f64) {
         self.mpv
             .command(&["seek", &format!("{seconds:.3}"), "absolute"]);
-    }
-
-    pub fn seek_by(&self, seconds: f64) {
-        self.mpv
-            .command(&["seek", &format!("{seconds:.3}"), "relative"]);
+        // mpv paused itself at the end. Back from there it plays on.
+        if self.state().phase == Phase::Ended {
+            self.mpv.set("pause", "no");
+        }
     }
 
     pub fn set_volume(&self, volume: f64) {
-        self.mpv
-            .set("volume", &volume.clamp(0.0, 130.0).to_string());
+        let volume = volume.clamp(0.0, LOUDEST);
+        let louder = (volume > 100.0).then_some(volume);
+        let was = {
+            let mut shared = self.shared.lock().expect("player");
+            shared.state.volume = volume;
+            std::mem::replace(&mut shared.louder, louder)
+        };
+        if louder.is_some() || was.is_some() {
+            let filter = louder.map(amplify).unwrap_or_default();
+            self.mpv.ask(LOUDER, &["af", "set", &filter]);
+        }
+        self.mpv.set("volume", &volume.min(100.0).to_string());
     }
 
     pub fn set_muted(&self, muted: bool) {
@@ -262,6 +282,15 @@ impl Drop for Player {
     }
 }
 
+/// As much louder as mpv would make it, with the peaks held under what the sound card can take:
+/// mpv's own volume cuts them off, which is heard as crackling.
+fn amplify(volume: f64) -> String {
+    let gain = (volume / 100.0).powi(3);
+    format!(
+        "@louder:lavfi=[volume=volume={gain:.3}:precision=float,alimiter=limit=0.95:level=disabled]"
+    )
+}
+
 fn id(track: Option<i64>) -> String {
     track.map_or_else(|| "no".into(), |id| id.to_string())
 }
@@ -291,12 +320,17 @@ impl Mpv {
 
     /// Queued: they run in this order, and none is waited for.
     fn command(&self, args: &[&str]) {
+        self.ask(0, args);
+    }
+
+    /// The same, with a number that its answer comes back with.
+    fn ask(&self, number: u64, args: &[&str]) {
         let strings: Vec<_> = args.iter().map(|arg| c(arg)).collect();
         let mut pointers: Vec<*const c_char> = strings.iter().map(|arg| arg.as_ptr()).collect();
         pointers.push(ptr::null());
         // SAFETY: a list of strings that ends with null; mpv copies it.
         let code = unsafe {
-            (self.library.functions.command_async)(self.handle, 0, pointers.as_mut_ptr())
+            (self.library.functions.command_async)(self.handle, number, pointers.as_mut_ptr())
         };
         if code < 0 {
             // Its name alone: the rest may be a link.
@@ -353,6 +387,12 @@ impl Mpv {
                     _ => {}
                 }
             }
+            event::COMMAND_REPLY if event.error < 0 && event.reply == LOUDER => {
+                // Without its limiter, then.
+                if let Some(volume) = shared.louder.take() {
+                    self.set("volume", &volume.to_string());
+                }
+            }
             event::COMMAND_REPLY if event.error < 0 => {
                 tracing::debug!("mpv refused a command: {}", self.library.error(event.error));
             }
@@ -372,7 +412,11 @@ impl Mpv {
                 let name = unsafe { CStr::from_ptr(property.name) }.to_str();
                 // SAFETY: the data is of the format it says.
                 let value = unsafe { Value::read(property) };
-                state.set(name.unwrap_or_default(), value);
+                match name.unwrap_or_default() {
+                    // Its part of a volume that's above what it's told of.
+                    "volume" if shared.louder.is_some() => {}
+                    name => state.set(name, value),
+                }
             }
             _ => {}
         }
@@ -446,6 +490,7 @@ impl State {
         match name {
             "pause" => self.paused = value.flag(),
             "paused-for-cache" => self.buffering = value.flag(),
+            "seeking" => self.seeking = value.flag(),
             "eof-reached" => match (&self.phase, value.flag()) {
                 (Phase::Showing, true) => self.phase = Phase::Ended,
                 (Phase::Ended, false) => self.phase = Phase::Showing,

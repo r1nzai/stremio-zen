@@ -170,23 +170,7 @@ impl<'a> Card<'a> {
                         })),
                 )
             })
-            .children(self.progress.map(|progress| {
-                div()
-                    .absolute()
-                    .left(px(12.0))
-                    .right(px(12.0))
-                    .bottom(px(8.0))
-                    .h(px(3.0))
-                    .rounded_full()
-                    .bg(white().opacity(0.25))
-                    .child(
-                        div()
-                            .h_full()
-                            .w(gpui::relative(progress.clamp(0.02, 1.0)))
-                            .rounded_full()
-                            .bg(t.primary.color(1.0)),
-                    )
-            }))
+            .children(self.progress.map(|done| progress(done, 12.0, cx)))
             // The hairline is on top, so it shows on any picture.
             .child(
                 div()
@@ -201,6 +185,25 @@ impl<'a> Card<'a> {
             .on_click(move |_, window, cx| open(window, cx))
             .into_any_element()
     }
+}
+
+/// How far it's watched, along the bottom of its picture.
+pub fn progress(done: f32, inset: f32, cx: &App) -> impl IntoElement + use<> {
+    div()
+        .absolute()
+        .left(px(inset))
+        .right(px(inset))
+        .bottom(px(8.0))
+        .h(px(3.0))
+        .rounded_full()
+        .bg(white().opacity(0.25))
+        .child(
+            div()
+                .h_full()
+                .w(gpui::relative(done.clamp(0.02, 1.0)))
+                .rounded_full()
+                .bg(cx.theme().tokens.primary.color(1.0)),
+        )
 }
 
 pub fn look(

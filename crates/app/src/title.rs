@@ -6,7 +6,7 @@ use std::{
 };
 
 use aiostreams::{SearchData, play_best};
-use bridge::{Details, Episode, Title};
+use bridge::{Details, Episode, Left, Title, ToWatch};
 use gpui::{
     AnyElement, AppContext, Context, FontWeight, IntoElement, Pixels, Point, ScrollHandle,
     SharedString, Size, Window, div, linear_color_stop, linear_gradient, prelude::*, px, size,
@@ -19,7 +19,7 @@ use zen::{
 
 use crate::{
     board::{episode, still},
-    card::{look, picture},
+    card::{look, picture, progress},
     frame::{MARGIN, SIDE, TOP},
     menus::{What, episode_menu, with_menu},
     root::Root,
@@ -40,8 +40,8 @@ pub struct TitlePage {
     details: Option<Result<Details, String>>,
     /// The film, or the episode chosen.
     video: Option<String>,
-    /// What was left halfway, and at which second.
-    left: Option<(String, f64)>,
+    /// Where the account has it, up to now.
+    left: Option<Left>,
     season: u32,
     pub streams: Streams,
     /// Play was pressed before there was anything to play.
@@ -75,7 +75,7 @@ pub enum Showing {
 }
 
 impl TitlePage {
-    pub fn new(title: Title, video: Option<String>, left: Option<(String, f64)>) -> Self {
+    pub fn new(title: Title, video: Option<String>, left: Option<Left>) -> Self {
         Self {
             season: video
                 .as_deref()
@@ -157,10 +157,28 @@ impl TitlePage {
 
     /// The second to start at.
     fn start(&self) -> f64 {
-        match &self.left {
-            Some((video, at)) if self.video.as_ref() == Some(video) => *at,
-            _ => 0.0,
-        }
+        let left = self.left.as_ref();
+        left.filter(|left| self.is_film() || self.video.as_ref() == Some(&left.video))
+            .map_or(0.0, |left| left.at)
+    }
+
+    /// Where to go on in a series: at what was left, or after it if that was watched.
+    fn next_up(&self) -> Option<&Episode> {
+        let episodes = self.episodes();
+        let left = self.left.as_ref();
+        let at = left.and_then(|left| episodes.iter().position(|e| e.id == left.video));
+        let Some(at) = at else {
+            return episodes.first();
+        };
+        let now = chrono::Utc::now();
+        let next = episodes.get(at + 1).filter(|next| {
+            let left = &episodes[at];
+            left.watched
+                && self.left.as_ref().is_some_and(|left| left.at == 0.0)
+                && (left.season == 0) == (next.season == 0)
+                && next.released.is_none_or(|released| released <= now)
+        });
+        next.or(episodes.get(at))
     }
 
     fn name(&self) -> String {
@@ -182,11 +200,17 @@ impl Root {
         let Some(page) = &mut self.title else {
             return;
         };
-        page.details = self.bridge.read(|model| model.details());
+        let was = page.details.is_some();
+        (page.details, page.left) = self
+            .bridge
+            .read(|model| (model.details(), model.left(&page.title)));
+        if !was && let Some(season) = page.chosen().map(|episode| episode.season) {
+            page.season = season;
+        }
         if page.video.is_none()
-            && let Some(first) = page.episodes().first()
+            && let Some(next) = page.next_up()
         {
-            let (id, season) = (first.id.clone(), first.season);
+            let (id, season) = (next.id.clone(), next.season);
             page.season = season;
             let play_soon = page.play_soon;
             self.choose(id, window, cx);
@@ -342,6 +366,20 @@ impl Root {
                 return;
             }
         };
+        let keep = ToWatch {
+            kind: page.title.kind.clone(),
+            title: page.title.key().to_owned(),
+            video: page.video.clone().unwrap_or_default(),
+            addon: match self.addons.iter().find(|addon| is_aiostreams(addon)) {
+                Some(addon) => addon.link.clone(),
+                // Only with the account that's for testing.
+                None => link.clone(),
+            },
+            link: link.clone(),
+            filename: stream.filename.clone(),
+            size: stream.size.map(|size| size as u64),
+            binge_group: stream.binge_group.clone(),
+        };
         let media = Media {
             url: link.into(),
             headers: stream.request_headers.clone(),
@@ -350,7 +388,7 @@ impl Root {
         };
         let mut asked = Asked {
             media,
-            video: page.video.clone(),
+            keep,
             name: page.name(),
             about: stream.summary(),
             backdrop: page.backdrop(),
@@ -385,7 +423,8 @@ impl Root {
         match Watch::start(&asked.media, window) {
             Ok(playing) => {
                 let art = self.art.clone();
-                let watch = cx.new(|cx| Watch::new(playing, asked, art, window, cx));
+                let bridge = self.bridge.clone();
+                let watch = cx.new(|cx| Watch::new(playing, asked, art, bridge, window, cx));
                 self.start_watching(watch, window, cx);
             }
             Err(WatchError(why)) => {
@@ -717,6 +756,8 @@ impl Root {
                 let when = at
                     .released
                     .map(|released| released.format("%b %-d, %Y").to_string());
+                let left = page.left.as_ref();
+                let left = left.filter(|left| left.video == at.id && left.at > 0.0);
                 let row = div()
                     .id(SharedString::from(format!("episode {}", at.id)))
                     .pressable(at.name.clone(), cx)
@@ -738,6 +779,7 @@ impl Root {
                             .rounded(px(8.0))
                             .bg(t.muted.color(0.5))
                             .children(still)
+                            .children(left.map(|left| progress(left.progress, 8.0, cx)))
                             .children(at.watched.then(|| {
                                 div()
                                     .absolute()
@@ -789,16 +831,12 @@ impl Root {
                             }
                         }),
                     );
-                let left = page
-                    .left
-                    .as_ref()
-                    .is_some_and(|(video, seconds)| *video == at.id && *seconds > 0.0);
                 with_menu(
                     SharedString::from(format!("episode-menu {}", at.id)),
                     12.0,
                     true,
                     row.into_any_element(),
-                    episode_menu(&this, at, left),
+                    episode_menu(&this, at, left.is_some()),
                     cx,
                 )
             })
@@ -814,6 +852,10 @@ impl Root {
                 .into_any_element(),
         ))
     }
+}
+
+fn is_aiostreams(addon: &bridge::Addon) -> bool {
+    aiostreams::Account::from_manifest(&addon.link).is_some()
 }
 
 fn beside(view: Size<Pixels>) -> bool {

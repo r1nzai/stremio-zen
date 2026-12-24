@@ -176,7 +176,7 @@ impl Root {
                 card.named = true;
                 card.note = Some(left(resume)).filter(|note| !note.is_empty());
                 let (this, title) = (this.clone(), resume.title.clone());
-                let from = Some((resume.video.clone(), resume.at));
+                let from = Some(resume.video.clone());
                 let menu = title_menu(&this, &title, from.clone());
                 let (gone, removed) = (this.clone(), title.clone());
                 card.remove = Some(Box::new(move |window, cx| {

@@ -8,15 +8,16 @@
 
 use std::time::{Duration, Instant};
 
+use bridge::{Bridge, Moment, ToWatch, Watching};
 use futures::{StreamExt, channel::mpsc::unbounded};
 use gpui::{
     AnyElement, Bounds, Context, CursorStyle, DispatchPhase, Entity, EventEmitter, FocusHandle,
-    FontWeight, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent,
-    MouseUpEvent, Pixels, Render, Role, Task, Window, WindowBackgroundAppearance,
-    WindowControlArea, black, canvas, div, linear_color_stop, linear_gradient, prelude::*, px,
-    white,
+    FontWeight, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, MouseExitEvent,
+    MouseMoveEvent, MouseUpEvent, Pixels, Point, Render, Role, Task, Window,
+    WindowBackgroundAppearance, WindowControlArea, black, canvas, div, linear_color_stop,
+    linear_gradient, prelude::*, px, white,
 };
-use player::{Library, Media, Options, Phase, Player, State, Track, TrackKind};
+use player::{LOUDEST, Library, Media, Options, Phase, Player, State, Track, TrackKind};
 use url::Url;
 use zen::{
     ActiveTheme, Button, ButtonSize, ButtonVariant, Icon, IconName, Menu, MenuEntry,
@@ -41,6 +42,10 @@ const PATIENCE: Duration = Duration::from_millis(400);
 /// As tall as `PlayerBar` is with buttons in it.
 const BAR: f32 = 65.0;
 const STEP: f64 = 10.0;
+/// A seek that hasn't got there by now went somewhere else.
+const LOST: Duration = Duration::from_secs(20);
+/// What a key did is shown this long.
+const TOLD: Duration = Duration::from_millis(1000);
 const FADE: Duration = Duration::from_millis(180);
 
 pub enum Happened {
@@ -56,14 +61,28 @@ pub enum Happened {
 #[derive(Clone)]
 pub struct Asked {
     pub media: Media,
-    /// The film's or the episode's id.
-    pub video: Option<String>,
+    /// The same for the library, where the position is kept.
+    pub keep: ToWatch,
     pub name: String,
     pub about: String,
     pub backdrop: Option<Url>,
 }
 
 pub struct WatchError(pub String);
+
+struct GoingTo {
+    time: f64,
+    asked: Instant,
+}
+
+/// Told on the picture, where it's looked for.
+struct Did {
+    text: String,
+    icon: Icon,
+    /// How far keys pressed one after another have gone in all.
+    by: f64,
+    _goes: Task<()>,
+}
 
 pub struct Playing {
     player: Player,
@@ -79,6 +98,9 @@ pub struct Watch {
     under: Option<player::window::VideoWindow>,
     state: State,
     asked: Asked,
+    bridge: Bridge,
+    /// Keeps the position. None once it's closing.
+    kept: Option<Watching>,
     /// Small, in a corner of the pages. None when it has the window.
     mini: Option<Mini>,
     /// Where it was the last time it was small.
@@ -89,9 +111,20 @@ pub struct Watch {
     focus: FocusHandle,
     controls: bool,
     menu_open: bool,
+    pointer: Option<Point<Pixels>>,
+    /// The pointer is on a bar.
+    on_controls: bool,
+    /// One of its buttons is down.
+    pressed: bool,
+    /// The keyboard went to one of the controls.
+    tabbed_to: bool,
     hide: Option<Task<()>>,
     waiting_since: Option<Instant>,
     first_picture: Option<u64>,
+    /// Where a seek is going. Shown as if it were there, and the next one goes on from it.
+    going_to: Option<GoingTo>,
+    /// What a key just did, shown for a moment.
+    did: Option<Did>,
     was_fullscreen: bool,
     _changes: Task<()>,
 }
@@ -139,6 +172,7 @@ impl Watch {
         playing: Playing,
         asked: Asked,
         art: Entity<Art>,
+        bridge: Bridge,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -182,6 +216,8 @@ impl Watch {
             player: Some(player),
             #[cfg(windows)]
             under: Some(under),
+            kept: Some(bridge.watching(asked.keep.clone())),
+            bridge,
             asked,
             mini: None,
             place: Place::default(),
@@ -191,9 +227,15 @@ impl Watch {
             focus,
             controls: true,
             menu_open: false,
+            pointer: None,
+            on_controls: false,
+            pressed: false,
+            tabbed_to: false,
             hide: None,
             waiting_since: Some(Instant::now()),
             first_picture: None,
+            going_to: None,
+            did: None,
             was_fullscreen: window.is_fullscreen(),
             _changes: listen,
         }
@@ -207,7 +249,7 @@ impl Watch {
     /// The film or episode it's on, unless it's on its way out.
     pub fn video(&self) -> Option<&str> {
         self.player.as_ref()?;
-        self.asked.video.as_deref()
+        Some(&self.asked.keep.video)
     }
 
     pub fn time(&self) -> f64 {
@@ -232,11 +274,22 @@ impl Watch {
 
     /// Plays something else in the same place, with the same mpv.
     pub fn play_instead(&mut self, asked: Asked, window: &mut Window, cx: &mut Context<Self>) {
+        if self.player.is_none() {
+            return;
+        }
+        // The one before is saved before this one begins.
+        self.save();
         let Some(player) = &self.player else {
             return;
         };
         player.load(&asked.media);
+        self.going_to = None;
+        // A boost was for that one's sound. Another title mustn't start with it.
+        if asked.keep.title != self.asked.keep.title && self.state.volume > 100.0 {
+            player.set_volume(100.0);
+        }
         self.state = player.state();
+        self.kept = Some(self.bridge.watching(asked.keep.clone()));
         self.asked = asked;
         self.first_picture = None;
         self.waiting_since = Some(Instant::now());
@@ -253,14 +306,12 @@ impl Watch {
         if self.state.phase != Phase::Showing || self.state.duration.is_some_and(over) {
             return self.close(window, cx);
         }
+        self.keep();
         self.leave_fullscreen(window);
         self.mini = Some(Mini::at(self.place));
         self.hide = None;
         self.pointed_at = false;
-        #[cfg(windows)]
-        if let Some(under) = &self.under {
-            under.hide_pointer(false);
-        }
+        self.show_pointer(true);
         cx.emit(Happened::Shrunk);
         cx.notify();
     }
@@ -316,11 +367,19 @@ impl Watch {
         let Some(player) = &self.player else {
             return;
         };
-        let state = player.state();
+        let mut state = player.state();
+        if let Some(going) = &self.going_to {
+            let there = !state.seeking && (state.time - going.time).abs() < 1.5;
+            if there || going.asked.elapsed() > LOST {
+                self.going_to = None;
+            } else {
+                state.time = going.time;
+            }
+        }
         if state == self.state {
             return;
         }
-        let waits = state.phase == Phase::Loading || state.buffering;
+        let waits = state.phase == Phase::Loading || state.buffering || state.seeking;
         if !waits {
             self.waiting_since = None;
         } else if self.waiting_since.is_none() {
@@ -338,11 +397,37 @@ impl Watch {
         }
         let over = state.phase == Phase::Ended;
         self.state = state;
+        self.keep();
         cx.notify();
         // Nobody left it in a corner to look at its last picture.
         if over && self.mini.is_some() {
             self.close(window, cx);
         }
+    }
+
+    /// Tells the library how far it is.
+    fn keep(&mut self) {
+        let Some(kept) = &mut self.kept else {
+            return;
+        };
+        let state = &self.state;
+        match state.phase {
+            Phase::Idle | Phase::Loading => {}
+            Phase::Showing | Phase::Ended => kept.follow(Moment {
+                time: state.time,
+                duration: state.duration,
+                speed: state.speed,
+                paused: state.paused,
+                ended: state.phase == Phase::Ended,
+            }),
+            Phase::Failed(_) => kept.broke(),
+        }
+    }
+
+    /// Saves where it is and stops keeping it.
+    pub fn save(&mut self) {
+        self.keep();
+        self.kept = None;
     }
 
     /// Changes something and shows it at once, without waiting to hear it back.
@@ -355,32 +440,107 @@ impl Watch {
 
     /// Shows the controls, and has them go again.
     fn wake(&mut self, cx: &mut Context<Self>) {
-        if !self.controls {
-            self.controls = true;
-            #[cfg(windows)]
-            if let Some(under) = &self.under {
-                under.hide_pointer(false);
-            }
-        }
+        self.controls = true;
+        self.show_pointer(true);
         self.linger(cx);
         cx.notify();
     }
 
+    /// Hides them once nobody has done anything for a while, and the pointer with them.
     fn linger(&mut self, cx: &mut Context<Self>) {
         self.hide = Some(cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(LINGER).await;
-            let _ = this.update(cx, |this, cx| {
-                let still = this.state.phase == Phase::Showing && !this.state.paused;
-                if still && !this.menu_open && this.mini.is_none() {
-                    this.controls = false;
-                    #[cfg(windows)]
-                    if let Some(under) = &this.under {
-                        under.hide_pointer(true);
+            loop {
+                cx.background_executor().timer(LINGER).await;
+                let used = this.update(cx, |this, cx| {
+                    if this.in_use() {
+                        return true;
                     }
-                    cx.notify();
+                    let still = this.state.phase == Phase::Showing && !this.state.paused;
+                    if still && this.mini.is_none() {
+                        this.controls = false;
+                        this.show_pointer(false);
+                        cx.notify();
+                    }
+                    false
+                });
+                if !used.unwrap_or(false) {
+                    return;
                 }
-            });
+            }
         }));
+    }
+
+    /// Whether the controls are being used, or could be at any moment.
+    fn in_use(&self) -> bool {
+        self.menu_open || self.pressed || self.on_controls || self.tabbed_to
+    }
+
+    /// The one place that says whether the pointer shows.
+    fn show_pointer(&self, show: bool) {
+        #[cfg(windows)]
+        if let Some(under) = &self.under {
+            under.hide_pointer(!show);
+        }
+        #[cfg(not(windows))]
+        let _ = show;
+    }
+
+    /// Hears the pointer over everything: the picture hears nothing of it while it's on the bar.
+    fn hear_pointer(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let this = cx.weak_entity();
+        canvas(
+            |_, _, _| {},
+            move |_, _, window, _| {
+                let (moves, presses, lets_go) = (this.clone(), this.clone(), this.clone());
+                window.on_mouse_event(move |event: &MouseMoveEvent, phase, window, cx| {
+                    if phase == DispatchPhase::Capture {
+                        let _ = moves.update(cx, |this, cx| {
+                            // Windows also tells of moves that weren't any.
+                            if this.pointer.replace(event.position) == Some(event.position) {
+                                return;
+                            }
+                            let below = window.viewport_size().height - event.position.y;
+                            this.on_controls = event.position.y < px(TOP) || below < px(BAR);
+                            this.pressed = event.pressed_button.is_some();
+                            this.wake(cx);
+                        });
+                    }
+                });
+                window.on_mouse_event(move |_: &MouseDownEvent, phase, _, cx| {
+                    if phase == DispatchPhase::Capture {
+                        let _ = presses.update(cx, |this, cx| {
+                            this.pressed = true;
+                            this.wake(cx);
+                        });
+                    }
+                });
+                window.on_mouse_event(move |_: &MouseUpEvent, phase, window, cx| {
+                    if phase == DispatchPhase::Capture {
+                        let _ = lets_go.update(cx, |this, cx| {
+                            this.pressed = false;
+                            this.wake(cx);
+                            // What was clicked doesn't keep the keys: after a click on the volume
+                            // the arrows would be the slider's.
+                            cx.defer_in(window, |this, window, cx| {
+                                if !this.menu_open && this.mini.is_none() {
+                                    this.focus.focus(window, cx);
+                                }
+                            });
+                        });
+                    }
+                });
+                window.on_mouse_event(move |_: &MouseExitEvent, phase, _, cx| {
+                    if phase == DispatchPhase::Capture {
+                        let _ = this.update(cx, |this, _| {
+                            this.pointer = None;
+                            this.on_controls = false;
+                        });
+                    }
+                });
+            },
+        )
+        .absolute()
+        .size_0()
     }
 
     pub fn pause(&mut self, cx: &mut Context<Self>) {
@@ -395,16 +555,71 @@ impl Watch {
         });
     }
 
-    fn seek(&mut self, by: f64, cx: &mut Context<Self>) {
-        self.with(cx, |player, state| {
-            player.seek_by(by);
-            state.time = (state.time + by).max(0.0);
+    /// Goes there. What's asked while it's still on its way elsewhere counts from there.
+    fn seek_to(&mut self, to: f64, cx: &mut Context<Self>) {
+        let to = to.clamp(0.0, self.state.duration.unwrap_or(f64::MAX));
+        self.going_to = Some(GoingTo {
+            time: to,
+            asked: Instant::now(),
         });
+        self.with(cx, |player, state| {
+            player.seek_to(to);
+            state.time = to;
+        });
+    }
+
+    fn seek(&mut self, by: f64, cx: &mut Context<Self>) {
+        self.seek_to(self.state.time + by, cx);
+        let before = self.did.as_ref().map_or(0.0, |did| did.by);
+        let by = if before * by > 0.0 { before + by } else { by };
+        let (icon, way) = if by < 0.0 {
+            (IconName::Backward, "back")
+        } else {
+            (IconName::Forward, "on")
+        };
+        let to = zen::format_duration(self.state.time);
+        self.tell(
+            format!("{} s {way}  ·  {to}", by.abs()),
+            Icon::new(icon),
+            by,
+            cx,
+        );
+    }
+
+    fn tell(&mut self, text: String, icon: Icon, by: f64, cx: &mut Context<Self>) {
+        let goes = cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(TOLD).await;
+            let _ = this.update(cx, |this, cx| {
+                this.did = None;
+                cx.notify();
+            });
+        });
+        self.did = Some(Did {
+            text,
+            icon,
+            by,
+            _goes: goes,
+        });
+        cx.notify();
+    }
+
+    fn volume_by(&mut self, by: f64, cx: &mut Context<Self>) {
+        self.volume_to(self.state.volume + by, cx);
+    }
+
+    fn volume_to(&mut self, to: f64, cx: &mut Context<Self>) {
+        self.volume(to, cx);
+        self.tell(
+            format!("Volume {:.0}%", self.state.volume),
+            Icon::new(IconName::SpeakerWave),
+            0.0,
+            cx,
+        );
     }
 
     fn volume(&mut self, to: f64, cx: &mut Context<Self>) {
         self.with(cx, |player, state| {
-            state.volume = to.clamp(0.0, 100.0);
+            state.volume = to.clamp(0.0, LOUDEST);
             player.set_volume(state.volume);
             if state.muted {
                 state.muted = false;
@@ -421,9 +636,12 @@ impl Watch {
     }
 
     fn close(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // While its state is still what it was.
+        self.save();
         let Some(player) = self.player.take() else {
             return;
         };
+        self.show_pointer(true);
         if self.mini.is_none() {
             self.leave_fullscreen(window);
         }
@@ -443,6 +661,17 @@ impl Watch {
         .detach();
     }
 
+    /// The arrows seek and set the volume whatever was clicked last. The bar's own controls would
+    /// take them: after a click on the volume, left would turn it down.
+    fn arrow(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        if matches!(
+            event.keystroke.key.as_str(),
+            "left" | "right" | "up" | "down"
+        ) {
+            self.key(event, window, cx);
+        }
+    }
+
     fn key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         // An open menu has the keys to itself.
         if self.menu_open || event.keystroke.modifiers.modified() {
@@ -452,8 +681,8 @@ impl Watch {
             "space" | "k" => self.pause(cx),
             "left" | "j" => self.seek(-STEP, cx),
             "right" | "l" => self.seek(STEP, cx),
-            "up" => self.volume(self.state.volume + 5.0, cx),
-            "down" => self.volume(self.state.volume - 5.0, cx),
+            "up" => self.volume_by(5.0, cx),
+            "down" => self.volume_by(-5.0, cx),
             "m" => self.mute(cx),
             "f" | "f11" => window.toggle_fullscreen(),
             "escape" if window.is_fullscreen() => window.toggle_fullscreen(),
@@ -574,10 +803,7 @@ impl Watch {
                     let this = cx.weak_entity();
                     move |to, _, cx| {
                         let _ = this.update(cx, |this, cx| {
-                            this.with(cx, |player, state| {
-                                player.seek_to(to);
-                                state.time = to;
-                            });
+                            this.seek_to(to, cx);
                         });
                     }
                 })
@@ -601,18 +827,43 @@ impl Watch {
                 .on_click(cx.listener(|this, _, _, cx| this.mute(cx))),
             )
             .child(
-                div().w(px(96.0)).flex_none().child(
-                    Slider::new("volume")
-                        .label("Volume")
-                        .range(0.0, 100.0)
-                        .value(if state.muted { 0.0 } else { state.volume })
-                        .on_change({
-                            let this = cx.weak_entity();
-                            move |to, _, cx| {
-                                let _ = this.update(cx, |this, cx| this.volume(to, cx));
-                            }
-                        }),
-                ),
+                div()
+                    .relative()
+                    .w(px(144.0))
+                    .flex_none()
+                    // As loud as the film is by itself.
+                    .child(
+                        div()
+                            .absolute()
+                            .left_1_2()
+                            .top_0()
+                            .bottom_0()
+                            .flex()
+                            .items_center()
+                            .child(
+                                div()
+                                    .w(px(2.0))
+                                    .h(px(12.0))
+                                    .ml(px(-1.0))
+                                    .rounded_full()
+                                    .bg(white().opacity(0.45)),
+                            ),
+                    )
+                    .child(
+                        Slider::new("volume")
+                            .label("Volume")
+                            .range(0.0, LOUDEST)
+                            .value(if state.muted { 0.0 } else { state.volume })
+                            .value_text(|volume| format!("{volume:.0}%"))
+                            .on_change({
+                                let this = cx.weak_entity();
+                                move |to, _, cx| {
+                                    let _ = this.update(cx, |this, cx| {
+                                        this.volume_to(settled(to), cx);
+                                    });
+                                }
+                            }),
+                    ),
             )
             .children(self.tracks(TrackKind::Audio, cx))
             .children(self.tracks(TrackKind::Subtitle, cx))
@@ -631,6 +882,15 @@ impl Watch {
     }
 }
 
+/// The slider holds on to 100 a little, so that it's easy to let go there.
+fn settled(volume: f64) -> f64 {
+    if (volume - 100.0).abs() < 4.0 {
+        100.0
+    } else {
+        volume.round()
+    }
+}
+
 impl Render for Watch {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         if self.mini.is_some() {
@@ -640,6 +900,7 @@ impl Render for Watch {
         if let Some(under) = &self.under {
             under.place(None);
         }
+        self.tabbed_to = window.last_input_was_keyboard() && !self.focus.is_focused(window);
         let view = window.viewport_size();
         let state = &self.state;
         // Until there's a picture, the title's own; once there is, nothing in front of it.
@@ -720,8 +981,8 @@ impl Render for Watch {
             .size_full()
             .text_color(white())
             .track_focus(&self.focus)
+            .capture_key_down(cx.listener(Self::arrow))
             .on_key_down(cx.listener(Self::key))
-            .on_mouse_move(cx.listener(|this, _, _, cx| this.wake(cx)))
             .when(covered || failed.is_some(), |whole| whole.bg(black()))
             .children(still.map(|still| {
                 div()
@@ -760,6 +1021,30 @@ impl Render for Watch {
                     })),
             )
             .child(top)
+            .child(self.hear_pointer(cx))
+            .children(self.did.as_ref().map(|did| {
+                div()
+                    .absolute()
+                    .top(px(TOP + 36.0))
+                    .left_0()
+                    .right_0()
+                    .flex()
+                    .justify_center()
+                    .child(
+                        div()
+                            .h(px(40.0))
+                            .px(px(16.0))
+                            .flex()
+                            .items_center()
+                            .gap(px(10.0))
+                            .rounded_full()
+                            .bg(black().opacity(0.72))
+                            .tabular_nums()
+                            .font_weight(FontWeight::MEDIUM)
+                            .child(did.icon.clone().size(px(18.0)))
+                            .child(did.text.clone()),
+                    )
+            }))
             .when(
                 !covered && !matches!(self.state.phase, Phase::Failed(_)),
                 |whole| {

@@ -4,7 +4,10 @@ use std::{
     future::Future,
     path::Path,
     pin::Pin,
-    sync::OnceLock,
+    sync::{
+        OnceLock,
+        atomic::{AtomicUsize, Ordering},
+    },
     time::{Duration, Instant},
 };
 
@@ -36,6 +39,8 @@ pub(crate) struct Shared {
     /// Jobs that must keep their order: core's writes to storage.
     in_order: mpsc::UnboundedSender<Job>,
     changes: UnboundedSender<Change>,
+    /// What's being told to a server, rather than asked.
+    sending: AtomicUsize,
 }
 
 /// Core's [`Env`] on this machine.
@@ -72,6 +77,7 @@ impl DesktopEnv {
             http,
             in_order,
             changes,
+            sending: AtomicUsize::new(0),
         };
         SHARED
             .set(shared)
@@ -82,20 +88,41 @@ impl DesktopEnv {
         SHARED.get().expect("DesktopEnv::init comes first")
     }
 
-    /// Waits, for a moment, until what core has asked to be written is: before the app quits.
-    pub(crate) fn finish_writes(patience: Duration) {
+    /// Waits, for a moment, until what core has asked to be written and sent is: before the app
+    /// quits. What isn't sent by then goes with the next start's sync.
+    pub(crate) fn finish(patience: Duration) {
         let shared = Self::shared();
         let (done, written) = oneshot::channel();
         let _ = shared.in_order.send(Box::pin(async {
             let _ = done.send(());
         }));
+        let sent = async {
+            while shared.sending.load(Ordering::Acquire) > 0 {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        };
+        let all = async { tokio::join!(written, sent) };
         let _ = shared
             .tokio
-            .block_on(async { tokio::time::timeout(patience, written).await });
+            .block_on(async { tokio::time::timeout(patience, all).await });
+    }
+}
+
+/// Counts for as long as it's held.
+struct Sending(&'static AtomicUsize);
+
+impl Drop for Sending {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::Release);
     }
 }
 
 impl Shared {
+    fn sending(&'static self) -> Sending {
+        self.sending.fetch_add(1, Ordering::Acquire);
+        Sending(&self.sending)
+    }
+
     /// The body of an answer: from disk when it's kept there, with a refresh behind it if it's old.
     async fn get(
         &'static self,
@@ -197,6 +224,8 @@ impl Env for DesktopEnv {
         // As the official web app sends it: JSON, and nothing for null or a GET.
         let body = serde_json::to_vec(&body)
             .map(|body| (parts.method != Method::GET && body != b"null").then_some(body));
+        // From now, not from when it's first run: the app may be on its way out.
+        let sending = (parts.method != Method::GET).then(|| Self::shared().sending());
         async move {
             let body = body?;
             if body.is_some() {
@@ -209,6 +238,7 @@ impl Env for DesktopEnv {
             let answer = Self::shared()
                 .get(parts.method, url, parts.headers, body)
                 .await?;
+            drop(sending);
             read(&answer)
         }
         .boxed()

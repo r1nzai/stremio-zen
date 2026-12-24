@@ -1,5 +1,5 @@
 //! The parts of core this app uses. Not among them: the streaming server (there is none), casting,
-//! downloads, live TV and profiles. The player's part comes with the player.
+//! downloads, live TV and profiles.
 
 use stremio_core::{
     Model,
@@ -11,6 +11,7 @@ use stremio_core::{
         installed_addons_with_filters::InstalledAddonsWithFilters,
         library_with_filters::{LibraryWithFilters, NotRemovedFilter},
         meta_details::MetaDetails,
+        player::Player,
     },
     runtime::Effects,
     types::resource::MetaItemPreview,
@@ -28,6 +29,7 @@ pub struct AppModel {
     pub discover: CatalogWithFilters<MetaItemPreview>,
     pub library: LibraryWithFilters<NotRemovedFilter>,
     pub meta_details: MetaDetails,
+    pub player: Player,
     pub installed_addons: InstalledAddonsWithFilters,
 }
 
@@ -46,6 +48,7 @@ impl AppModel {
             discover,
             library,
             meta_details: Default::default(),
+            player: Default::default(),
             installed_addons,
         };
         (model, one.join(two).join(three).join(four))

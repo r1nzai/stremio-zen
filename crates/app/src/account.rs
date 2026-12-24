@@ -88,6 +88,8 @@ impl Root {
                         .variant(ButtonVariant::Outline)
                         .child("Sign out")
                         .on_click(cx.listener(|this, _, _, cx| {
+                            // It's this account's, not the next one's.
+                            this.save_position(cx);
                             this.bridge.sign_out();
                             cx.notify();
                         })),

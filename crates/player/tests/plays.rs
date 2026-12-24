@@ -74,6 +74,13 @@ fn plays_pauses_seeks_and_ends() {
     });
     assert_eq!(player.state().phase, Phase::Showing);
 
+    // Above 100 mpv itself stays at 100, and what's asked is still what's told.
+    player.set_volume(150.0);
+    std::thread::sleep(Duration::from_millis(200));
+    assert_eq!(player.state().volume, 150.0);
+    player.set_volume(40.0);
+    until(&player, &changes, "took it back", |s| s.volume == 40.0);
+
     // Another file, from the middle, plays on although the last was paused; the volume stays.
     player.load(&Media {
         start: 1.5,

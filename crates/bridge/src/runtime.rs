@@ -19,8 +19,8 @@ use stremio_core::{
         meta_details,
     },
     runtime::{
-        Env, EnvError, Runtime, RuntimeAction, RuntimeEvent,
-        msg::{Action, ActionCatalogsWithExtra, ActionCtx, ActionLoad, Event},
+        Effects, Env, EnvError, Runtime, RuntimeAction, RuntimeEvent,
+        msg::{Action, ActionCatalogsWithExtra, ActionCtx, ActionLoad, Event, Internal, Msg},
     },
     types::{
         addon::{ExtraValue, ResourcePath},
@@ -37,7 +37,7 @@ use stremio_core::{
     },
 };
 
-use crate::{AppModel, DesktopEnv, Field, HostTiming};
+use crate::{AppModel, DesktopEnv, Field, HostTiming, watching};
 
 /// Core panics when this many events wait to be read, so it's far more than ever will.
 const EVENTS: usize = 100_000;
@@ -76,8 +76,13 @@ impl Bridge {
         let (send, changes) = unbounded();
         let started = DesktopEnv::init(folder, send.clone())
             .and_then(|()| DesktopEnv::shared().tokio.block_on(load()));
-        let ctx = started.map_err(|error| StartError(error.to_string()))?;
-        let (model, effects) = AppModel::new(ctx);
+        let (ctx, recovered) = started.map_err(|error| StartError(error.to_string()))?;
+        let (model, mut effects) = AppModel::new(ctx);
+        if recovered {
+            // Written where the rest is; the next sync takes it to the account.
+            let changed = Msg::Internal(Internal::LibraryChanged(false));
+            effects = effects.join(Effects::msg(changed));
+        }
         // Core spawns through the Env, but its own futures may expect to be inside a runtime.
         let _inside = DesktopEnv::shared().tokio.enter();
         let (runtime, events) = Runtime::new(model, effects.into_iter().collect(), EVENTS);
@@ -174,9 +179,9 @@ impl Bridge {
         DesktopEnv::shared().tokio.handle().clone()
     }
 
-    /// Before the app quits: what core wants written gets written.
+    /// Before the app quits: what core wants written gets written, and what it's sending gets sent.
     pub fn finish(&self) {
-        DesktopEnv::finish_writes(Duration::from_secs(2));
+        DesktopEnv::finish(Duration::from_secs(2));
     }
 
     fn load(&self, field: Field, extra: Vec<ExtraValue>) {
@@ -198,8 +203,8 @@ impl Bridge {
     }
 }
 
-/// Core's state as it was left.
-async fn load() -> Result<Ctx, EnvError> {
+/// Core's state as it was left, and whether a crash had kept a position from being saved.
+async fn load() -> Result<(Ctx, bool), EnvError> {
     async fn read<T>(key: &str) -> Result<Option<T>, EnvError>
     where
         T: for<'de> serde::Deserialize<'de> + Send + 'static,
@@ -215,6 +220,7 @@ async fn load() -> Result<Ctx, EnvError> {
             library.merge_bucket(bucket);
         }
     }
+    let recovered = watching::recover(&mut library, read(watching::LEFT).await?);
     let streams = read(STREAMS_STORAGE_KEY).await?;
     let content = read(CONTENT_SETTINGS_STORAGE_KEY).await?;
     let presets = read(STREAM_PRESETS_STORAGE_KEY).await?;
@@ -222,7 +228,7 @@ async fn load() -> Result<Ctx, EnvError> {
     let notifications = read(NOTIFICATIONS_STORAGE_KEY).await?;
     let searches = read(SEARCH_HISTORY_STORAGE_KEY).await?;
     let dismissed = read(DISMISSED_EVENTS_STORAGE_KEY).await?;
-    Ok(Ctx::new(
+    let ctx = Ctx::new(
         profile,
         library,
         streams.unwrap_or_else(|| StreamsBucket::new(uid.clone())),
@@ -235,7 +241,8 @@ async fn load() -> Result<Ctx, EnvError> {
             .unwrap_or_else(|| NotificationsBucket::new::<DesktopEnv>(uid.clone(), vec![])),
         searches.unwrap_or_else(|| SearchHistoryBucket::new(uid.clone())),
         dismissed.unwrap_or_else(|| DismissedEventsBucket::new(uid)),
-    ))
+    );
+    Ok((ctx, recovered))
 }
 
 async fn forward(

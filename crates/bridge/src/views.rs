@@ -13,7 +13,10 @@ use stremio_core::{
 };
 use url::Url;
 
-use crate::AppModel;
+use crate::{
+    AppModel,
+    watching::{Left, left},
+};
 
 /// Something to watch, as a poster shows it.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -29,6 +32,14 @@ pub struct Title {
     pub imdb: Option<String>,
     pub rating: Option<String>,
     pub about: Option<String>,
+}
+
+impl Title {
+    /// What its page is opened with, and its library record kept under: the id that every stream
+    /// addon understands, where there's one.
+    pub fn key(&self) -> &str {
+        self.imdb.as_deref().unwrap_or(&self.id)
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -121,7 +132,7 @@ impl AppModel {
         self.continue_watching
             .items
             .iter()
-            .map(|item| resume(&item.library_item, item.notifications))
+            .map(|item| resume(self.live(&item.library_item), item.notifications))
             .collect()
     }
 
@@ -349,10 +360,15 @@ fn details(item: &MetaItem, watched: impl Fn(&str) -> bool) -> Details {
 
 fn resume(item: &LibraryItem, new_episodes: usize) -> Resume {
     let state = &item.state;
+    let Left {
+        video,
+        at,
+        progress,
+    } = left(item);
     Resume {
-        video: state.video_id.clone().unwrap_or_else(|| item.id.clone()),
-        progress: (item.progress() / 100.0) as f32,
-        at: state.time_offset as f64 / 1000.0,
+        video,
+        progress,
+        at,
         minutes_left: (state.duration > 0)
             .then(|| (state.duration.saturating_sub(state.time_offset) / 60_000) as u32),
         new_episodes,

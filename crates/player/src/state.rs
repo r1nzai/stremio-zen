@@ -8,12 +8,14 @@ pub struct State {
     pub paused: bool,
     /// Waiting for the network.
     pub buffering: bool,
+    /// On its way to another time.
+    pub seeking: bool,
     /// Seconds.
     pub time: f64,
     pub duration: Option<f64>,
     /// How far it's read ahead, in seconds from the start.
     pub buffered: f64,
-    /// 0 to 100, or more to amplify.
+    /// 0 to 100, and up to [`crate::LOUDEST`] to amplify.
     pub volume: f64,
     pub muted: bool,
     pub speed: f64,
@@ -33,6 +35,7 @@ impl Default for State {
             phase: Phase::Idle,
             paused: false,
             buffering: false,
+            seeking: false,
             time: 0.0,
             duration: None,
             buffered: 0.0,

@@ -7,7 +7,10 @@ use stremio_core::{
     types::{library::LibraryItem, resource::MetaItemPreview},
 };
 
-use crate::{AppModel, Bridge, Field, Title};
+use crate::{
+    AppModel, Bridge, Field, Title,
+    watching::{Left, left},
+};
 
 /// How a title stands in the account.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -34,12 +37,18 @@ impl AppModel {
         }
     }
 
-    /// The account's own record of it, under the addon's id or the IMDb one.
+    /// Where it was left, or what's next: nothing for a title nobody has begun.
+    pub fn left(&self, title: &Title) -> Option<Left> {
+        self.kept(title)
+            .filter(|item| item.state.last_watched.is_some() || item.state.time_offset > 0)
+            .map(left)
+    }
+
+    /// The account's own record of it, under the id it's opened with or the addon's own.
     fn kept(&self, title: &Title) -> Option<&LibraryItem> {
         let items = &self.ctx.library.items;
-        items
-            .get(&title.id)
-            .or_else(|| items.get(title.imdb.as_ref()?))
+        let item = items.get(title.key()).or_else(|| items.get(&title.id))?;
+        Some(self.live(item))
     }
 
     /// The title as its addon described it, which is what core wants to keep.

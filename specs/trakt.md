@@ -30,6 +30,7 @@ Every row plays through AIOStreams in one tap.
 Rules:
 
 - **Never scrobble twice.** Core's `TraktPlaying` and `TraktPaused` events are dropped. If Trakt is also linked in the Stremio account, say so, since other Stremio apps will scrobble by themselves.
+- **Addons can scrobble too.** Core tells installed addons that ask for the `player` resource when something starts, pauses and stops. Without our own Trakt that's as good as in the official app, and it's sent. Once ours is connected it's held back, in `DesktopEnv`, or a Trakt addon and we would both scrobble. *Which addons ask for it is still to be seen on Rinzai's account.*
 - **No analytics to Stremio.**
 - Scrobbles that fail are queued on disk and sent later, in order.
 - Trakt items map to IMDb ids, which core and AIOStreams use; anime falls back to AIOStreams' anime mapping.

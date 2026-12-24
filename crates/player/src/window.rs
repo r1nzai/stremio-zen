@@ -27,12 +27,12 @@ use windows::{
             Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass},
             WindowsAndMessaging::{
                 CreateWindowExW, DefWindowProcW, DestroyWindow, GWL_STYLE, GWLP_HWNDPARENT,
-                GetClientRect, GetWindowLongPtrW, HTTRANSPARENT, IsIconic, IsWindowVisible,
-                IsZoomed, RegisterClassW, SW_HIDE, SWP_HIDEWINDOW, SWP_NOACTIVATE, SWP_NOCOPYBITS,
-                SWP_SHOWWINDOW, SetCursor, SetWindowLongPtrW, SetWindowPos, ShowWindow,
-                WM_NCDESTROY, WM_NCHITTEST, WM_SETCURSOR, WM_WINDOWPOSCHANGED, WNDCLASSW,
-                WS_CAPTION, WS_CLIPCHILDREN, WS_DISABLED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
-                WS_POPUP,
+                GetClientRect, GetCursorPos, GetWindowLongPtrW, HTCLIENT, HTTRANSPARENT, IsIconic,
+                IsWindowVisible, IsZoomed, PostMessageW, RegisterClassW, SW_HIDE, SWP_HIDEWINDOW,
+                SWP_NOACTIVATE, SWP_NOCOPYBITS, SWP_SHOWWINDOW, SetCursor, SetWindowLongPtrW,
+                SetWindowPos, ShowWindow, WM_MOUSEMOVE, WM_NCDESTROY, WM_NCHITTEST, WM_SETCURSOR,
+                WM_WINDOWPOSCHANGED, WNDCLASSW, WS_CAPTION, WS_CLIPCHILDREN, WS_DISABLED,
+                WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_POPUP, WindowFromPoint,
             },
         },
     },
@@ -140,12 +140,27 @@ impl VideoWindow {
         }
     }
 
-    /// Hides the pointer over the app's window, or gives it back at its next move.
+    /// Hides the pointer over the app's window, or gives it back.
     pub fn hide_pointer(&self, hide: bool) {
-        self.inner.no_pointer.set(hide);
-        if hide {
-            // SAFETY: no cursor is one that's allowed.
-            unsafe { SetCursor(None) };
+        if self.inner.no_pointer.replace(hide) == hide {
+            return;
+        }
+        let app = self.inner.app;
+        // SAFETY: queries, no cursor (which is one that's allowed), and a message to our own window.
+        unsafe {
+            let mut at = POINT::default();
+            // Over another window, the pointer is that one's.
+            if GetCursorPos(&mut at).is_err() || WindowFromPoint(at) != app {
+                return;
+            }
+            if hide {
+                SetCursor(None);
+            } else {
+                // GPUI answers it with the pointer it wants. Without, it would come back only at the
+                // move after this one.
+                let on = LPARAM(HTCLIENT as isize | (WM_MOUSEMOVE as isize) << 16);
+                let _ = PostMessageW(Some(app), WM_SETCURSOR, WPARAM(app.0 as usize), on);
+            }
         }
     }
 }

@@ -72,10 +72,23 @@ Each line is something only the PC can tell. Write what you see beside it, or ju
 - [ ] Drag the window, resize it, maximize it, press F for fullscreen and Esc to leave. The picture and the controls never come apart, and nothing flashes.
 - [ ] Move it to another monitor, if there is one.
 - [ ] Alt + Tab shows one window. Minimize and restore bring both back.
-- [ ] The controls and the pointer go after 2.5 seconds and come back when the pointer moves.
 - [ ] HDR looks as it does in the official app.
 - [ ] `log.txt` says `decoded by d3d11va` after playing something.
 - [ ] Closing the window ends the program.
+
+**The bar, the pointer and the keys** (0.6.0), in a window and in fullscreen
+- [ ] Leave the pointer on the picture: it goes with the bar after 2.5 seconds. Move it slowly: both come back at once and stay.
+- [ ] Leave it on the bar for 10 seconds: both stay. Move it slowly along the bar, over the buttons: it never flickers.
+- [ ] Hold the seek bar's knob for 10 seconds without moving: nothing goes.
+- [ ] Click the volume, then press Left twice: it goes 20 seconds back, says so, and the volume stays.
+- [ ] On a big 4K release: press Left ten times quickly. It goes back 100 seconds; note how long until the picture moves.
+- [ ] Volume to 200% on something quiet: louder, and it doesn't crackle.
+
+**Where it was left** (0.6.0). This writes to your real account.
+- [ ] Watch five minutes, press Back until it closes: Continue watching has it, with the time left. Play it again: it goes on from there.
+- [ ] The official app has the same time. Watch on there, start this app again: it goes on from there too.
+- [ ] End the app in Task Manager while something plays. Start it: it's at most 5 seconds behind.
+- [ ] Skip to the last minute of an episode you did watch, and let it end: it has a tick, and Continue watching has the next one.
 
 **The small player** (0.5.0)
 - [ ] Back while something plays: it goes on in the bottom right corner, with no black or white flash.

@@ -123,7 +123,7 @@ pub fn with_menu(
 pub fn title_menu(
     this: &WeakEntity<Root>,
     title: &Title,
-    from: Option<(String, f64)>,
+    from: Option<String>,
 ) -> impl Fn(&mut Window, &mut App) -> Vec<MenuEntry> + 'static {
     let (this, title) = (this.clone(), title.clone());
     move |_, cx| {
@@ -144,7 +144,8 @@ pub fn title_menu(
             };
         let plays = {
             let (this, title, from) = (this.clone(), title.clone(), from.clone());
-            let left = from.as_ref().is_some_and(|(_, at)| *at > 0.0);
+            let left = root.read(cx).bridge.read(|model| model.left(&title));
+            let left = left.is_some_and(|left| left.at > 0.0);
             MenuItem::new(if left { "Resume" } else { "Play" })
                 .icon(icon(IconName::Play))
                 .on_select(move |window, cx| {
