@@ -477,7 +477,8 @@ impl Watch {
         } else if self.waiting_since.is_none() {
             self.waiting_since = Some(Instant::now());
         }
-        if self.state.phase == Phase::Loading && state.phase == Phase::Showing {
+        // A quick one can be showing before the first look at it.
+        if state.phase == Phase::Showing && self.first_picture.is_none() {
             self.first_picture = state.first_frame_ms;
             tracing::info!(
                 "showing after {:?} ms, {:?}, decoded by {}",

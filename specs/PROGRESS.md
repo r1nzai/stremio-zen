@@ -1,6 +1,6 @@
 # Progress
 
-**Phase 1, the spike.** Version 0.11.0. Last updated 2026-12-24.
+**Phase 1, the spike.** Version 0.11.1. Last updated 2026-12-24.
 
 The spike runs on Rinzai's PC. Seen there in screenshots on 2026-12-24: the window with its own title bar, Board with real addons and posters, Continue Watching, a series with its episodes, and 26 releases from their own AIOStreams. They have since played something there: the controls, the audio and subtitle menus and the volume work well enough to complain about. **Not told yet: how the picture itself behaves**, and everything else in [WINDOWS.md](WINDOWS.md).
 
@@ -59,7 +59,7 @@ Seen working on Linux, with the made-up addons of `tools/demo.py`, unless it say
 
 1. Rinzai tries playing and what's new since 0.1.0 on the PC, and measures both apps ([WINDOWS.md](WINDOWS.md)).
 2. From that: keep the two windows, or the one-line change in the GPUI fork ([player.md](player.md)); and tighten the targets in [00-bar.md](00-bar.md).
-3. Pulled forward by Rinzai's feedback, to reach the PC all at once: "dont give me a version until everything is built". So `main` stays at 0.5.1 until every row above without "phase 8" is done and tested together. All of it is built; what's left is trying it together.
+3. Pulled forward by Rinzai's feedback, to reach the PC all at once: "dont give me a version until everything is built". So `main` went from 0.5.1 to 0.11.1 at once, with every row above without "phase 8". All of it is built and was tried together on 2026-12-24: on Linux, hundreds of random keys and clicks while playing, and the player opened and closed ten times over without memory growing; and under Wine every test but those that need libmpv, and the one that reads the process's memory, which Wine doesn't tell. The whole app builds for Windows here but GPUI doesn't start under Wine, so its look and feel there are still the PC's to show.
 4. Then the rest of phase 2 on, in [phases.md](phases.md)' order.
 
 ## First measurements
@@ -95,7 +95,8 @@ General parts the app needs that Zen for GPUI v0.57.0 doesn't export. They're ma
 - A row that scrolls sideways with arrows, draws only what's in view and doesn't snap. `Carousel` draws every slide. Here: `shelf.rs`.
 - Window buttons for an app that draws its own title bar. Here: `frame.rs`.
 - `Tooltip` has no padding of its own, so every use sets the same three styles; Zen's showcase leaves them out too. A default would do.
-- Icons: link, a circled minus for *Mark as unwatched*, home, window minimize, maximize and restore, fullscreen, subtitles, person.
+- Icons: link, a circled minus for *Mark as unwatched*, home, window minimize, maximize and restore, fullscreen, subtitles, person, a filled bookmark.
+- `Backdrop` drifts six times a second for as long as the window is open, and each step draws the whole window again. It could rest while the window isn't the active one. (Without a graphics card, as on the Linux machine, that's a whole processor core; with one it should hardly show. M12 will tell.)
 - `Side` has Below and Beside; a player bar would like its menus Above by choice (they do flip up by themselves).
 
 In GPUI: no way to hide the pointer until it moves, which the player needs.

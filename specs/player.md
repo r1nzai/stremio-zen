@@ -130,7 +130,7 @@ Rinzai, 2026-12-24: "Subtitles menu needs a lot of work, it is much worse than t
 
 **Subtitles**
 - *Off*, then each language with how many there are, the wanted ones first; one is open and lists its variants. Six at most, and the rest on asking.
-- They come from the film's file, from AIOStreams with the release, from every installed addon with subtitles, and from a file of one's own (*Open a file*, or dropped on the picture). Each says where it's from, and whether it's for the hard of hearing or for foreign parts only.
+- They come from the film's file, from AIOStreams with the release, from every installed addon with subtitles, and from a file of one's own (*Open a file*, or dropped on the picture; up to 50 MB, and one with no lines in it is refused). Each says where it's from, and whether it's for the hard of hearing or for foreign parts only.
 - Core asks the addons, once, with the film's OpenSubtitles hash, size and file name. The hash is worked out from the first and last 64 KB of the file, which the link is asked for; after 4 s without them they're asked without it.
 - An addon's file is fetched here and handed to mpv from disk: its server never gets the video's headers, a page that isn't subtitles is caught, and its lines are known for the two below.
 

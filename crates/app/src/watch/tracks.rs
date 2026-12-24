@@ -19,6 +19,8 @@ use zen::{Icon, IconName};
 use super::Watch;
 
 /// Addons get this long before one in a language that's wanted less is taken.
+/// Larger than any text, and than nearly all subtitles made of pictures.
+const LARGEST_FILE: u64 = 50 << 20;
 const PATIENCE: Duration = Duration::from_secs(10);
 /// Stremio gets this long to say how they fit, before they're listened for.
 const ASKING: Duration = Duration::from_secs(6);
@@ -655,12 +657,16 @@ impl Watch {
             .to_string_lossy()
             .into_owned();
         let key = Key::File(path.to_string_lossy().into_owned());
-        let read = std::fs::read(&path).map_err(|error| error.to_string());
-        let cues = read.map(|bytes| subtitles::read(&bytes));
+        let small = std::fs::metadata(&path).map(|file| file.len() <= LARGEST_FILE);
+        let read = small.and_then(|small| {
+            // A film dropped by mistake isn't read to its end.
+            small.then(|| std::fs::read(&path)).transpose()
+        });
+        let cues = read
+            .map(|bytes| subtitles::read(&bytes.unwrap_or_default()))
+            .map_err(|error| error.to_string());
         // Kinds that aren't read here (pictures) are still mpv's to show.
-        let known = [
-            "srt", "vtt", "ass", "ssa", "sub", "sup", "idx", "smi", "txt",
-        ];
+        let known = ["sub", "sup", "idx", "smi"];
         let kind = path
             .extension()
             .unwrap_or_default()
