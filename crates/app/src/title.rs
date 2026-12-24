@@ -14,7 +14,7 @@ use zen::{
 use crate::{
     board::{episode, still},
     card::{look, picture, progress},
-    frame::{MARGIN, SIDE, TOP},
+    frame::{MARGIN, TOP},
     menus::{What, episode_menu, with_menu},
     root::Root,
     streams::{Asks, Streams, named},
@@ -324,7 +324,7 @@ impl Root {
     pub fn title_page(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let t = cx.theme().tokens;
         let view = window.viewport_size();
-        let wide = view.width - px(SIDE);
+        let wide = view.width;
         let beside = beside(view);
         let Some(page) = &mut self.title else {
             return div().into_any_element();
@@ -739,7 +739,7 @@ impl Root {
 }
 
 fn beside(view: Size<Pixels>) -> bool {
-    view.width - px(SIDE) >= px(BESIDE)
+    view.width >= px(BESIDE)
 }
 
 impl TitlePage {

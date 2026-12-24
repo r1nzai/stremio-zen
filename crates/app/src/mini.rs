@@ -13,7 +13,7 @@ use gpui::{
 };
 use zen::ease;
 
-use crate::frame::{SIDE, TOP};
+use crate::frame::TOP;
 
 pub const RADIUS: f32 = 12.0;
 /// From the window's edges, and from the bars.
@@ -91,7 +91,7 @@ impl Place {
 
 fn room(view: Size<Pixels>) -> Bounds<Pixels> {
     Bounds::from_corners(
-        point(px(SIDE + MARGIN), px(TOP + MARGIN)),
+        point(px(MARGIN), px(TOP + MARGIN)),
         point(view.width - px(MARGIN), view.height - px(MARGIN)),
     )
 }
@@ -299,7 +299,7 @@ mod tests {
             let at = place.bounds(view, WIDE);
             assert_eq!(at.right(), view.width - px(MARGIN));
             assert_eq!(at.bottom(), view.height - px(MARGIN));
-            assert!(at.left() >= px(SIDE) && at.top() >= px(TOP), "{at:?}");
+            assert!(at.left() >= px(MARGIN) && at.top() >= px(TOP), "{at:?}");
         }
     }
 
@@ -321,10 +321,7 @@ mod tests {
         let left_top = bounds(point(px(120.0), px(90.0)), home.size);
         mini.place.nearest(left_top, view);
         let now = mini.place.bounds(view, WIDE);
-        assert_eq!(
-            (now.left(), now.top()),
-            (px(SIDE + MARGIN), px(TOP + MARGIN))
-        );
+        assert_eq!((now.left(), now.top()), (px(MARGIN), px(TOP + MARGIN)));
     }
 
     #[test]

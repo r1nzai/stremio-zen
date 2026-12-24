@@ -1,6 +1,6 @@
 # Progress
 
-**Phase 1, the spike.** Version 0.9.0. Last updated 2026-12-24.
+**Phase 1, the spike.** Version 0.10.0. Last updated 2026-12-24.
 
 The spike runs on Rinzai's PC. Seen there in screenshots on 2026-12-24: the window with its own title bar, Board with real addons and posters, Continue Watching, a series with its episodes, and 26 releases from their own AIOStreams. They have since played something there: the controls, the audio and subtitle menus and the volume work well enough to complain about. **Not told yet: how the picture itself behaves**, and everything else in [WINDOWS.md](WINDOWS.md).
 
@@ -8,7 +8,7 @@ The spike runs on Rinzai's PC. Seen there in screenshots on 2026-12-24: the wind
 
 Seen working on Linux, with the made-up addons of `tools/demo.py`, unless it says otherwise.
 
-- **The window.** Zen draws all of it, title bar included. Pages: Board, Search, a title's own, Speed, Updates, Account.
+- **The window.** Zen draws all of it, title bar included, and every way round it is in there. Pages: Board, Search, a title's own, Speed, Updates, Account.
 - **Core.** Upstream stremio-core runs on our DesktopEnv. Addon answers are kept on disk, shown at once and refreshed behind. Tested against a local addon.
 - **Board.** Continue Watching and a row per catalog, five rows ahead of what's in view. A slow or broken addon holds nothing up.
 - **Search.** Each title once, whatever id an addon gives it. Late answers add titles and move none.
@@ -50,14 +50,15 @@ Seen working on Linux, with the made-up addons of `tools/demo.py`, unless it say
 | "i dont see a way to go to the next episode or see the episode list": previous and next, a list over the picture, and Up next ([player.md](player.md)) | 0.7.0 |
 | "Subtitles menu needs a lot of work", "doesnt offer any auto sync or delay adjustment capability", "you also dont let the user choose in multi audio track situations": one panel for subtitles, sound and playback ([player.md](player.md)) | 0.8.0 |
 | "where is the skip intro feature", "i only want it to work if the account has premium": Stremio's times, then the file's chapters ([player.md](player.md)) | 0.9.0 |
-| "isnt the sidebar really a waste of space", "are we not showing watched and in library markers" | after that |
+| "isnt the sidebar really a waste of space here": gone, and all of it is in the title bar ([design.md](design.md)) | 0.10.0 |
+| "are we not showing watched and in library markers in the home screen posters?" | after that |
 | "lets also see if we can do a PIP mode", "no last phase is fine": phase 8, with what's known of it in [player.md](player.md) | phase 8 |
 
 ## Next
 
 1. Rinzai tries playing and what's new since 0.1.0 on the PC, and measures both apps ([WINDOWS.md](WINDOWS.md)).
 2. From that: keep the two windows, or the one-line change in the GPUI fork ([player.md](player.md)); and tighten the targets in [00-bar.md](00-bar.md).
-3. Pulled forward by Rinzai's feedback, to reach the PC all at once: "dont give me a version until everything is built". So `main` stays at 0.5.1 until every row above without "phase 8" is done and tested together. What's left: the side bar into the title bar, with markers on posters.
+3. Pulled forward by Rinzai's feedback, to reach the PC all at once: "dont give me a version until everything is built". So `main` stays at 0.5.1 until every row above without "phase 8" is done and tested together. What's left: markers on posters.
 4. Then the rest of phase 2 on, in [phases.md](phases.md)' order.
 
 ## First measurements

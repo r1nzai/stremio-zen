@@ -9,8 +9,9 @@ use std::{
 use bridge::{Addon, Bridge, Change, Event, Field, Title};
 use futures::{StreamExt, channel::mpsc::UnboundedReceiver};
 use gpui::{
-    AppContext, Context, Entity, FocusHandle, IntoElement, KeyDownEvent, ParentElement, Render,
-    SharedString, Styled, Task, Window, WindowBackgroundAppearance, div, prelude::*, px,
+    AppContext, Context, Entity, FocusHandle, IntoElement, KeyDownEvent, MouseButton,
+    NavigationDirection, ParentElement, Render, SharedString, Styled, Task, Window,
+    WindowBackgroundAppearance, div, prelude::*, px,
 };
 use zen::{ActiveTheme, Backdrop, PageTransition, Toast, Toaster, Tone};
 
@@ -18,7 +19,7 @@ use crate::{
     account::AccountForm,
     art::Art,
     board::Board,
-    frame::MARGIN,
+    frame::{MARGIN, place},
     menus::Later,
     mini::with_hole,
     search::Search,
@@ -43,6 +44,21 @@ pub enum Page {
     Speed,
     Updates,
     Account,
+}
+
+impl Page {
+    /// Opened from another page, and left for it again.
+    pub fn has_a_way_back(self) -> bool {
+        matches!(
+            self,
+            Self::Title | Self::Speed | Self::Updates | Self::Account
+        )
+    }
+
+    /// Opened from the menu at the right: from one to another, the way back stays the same.
+    fn is_in_the_menu(self) -> bool {
+        self.has_a_way_back() && self != Self::Title
+    }
 }
 
 pub struct Root {
@@ -243,16 +259,11 @@ impl Root {
             || self.page == Page::Search && self.search.waiting() > 0
     }
 
-    pub fn can_go_back(&self) -> bool {
-        self.page == Page::Title
-    }
-
     pub fn go(&mut self, page: Page, window: &mut Window, cx: &mut Context<Self>) {
-        if page == Page::Title && self.page != Page::Title {
-            self.before.push(self.page);
-        }
-        if page != Page::Title {
+        if !page.has_a_way_back() {
             self.before.clear();
+        } else if self.page != page && !(self.page.is_in_the_menu() && page.is_in_the_menu()) {
+            self.before.push(self.page);
         }
         if page == Page::Search {
             self.search.focus.focus(window, cx);
@@ -262,11 +273,13 @@ impl Root {
     }
 
     pub fn back(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.back_to_episodes(cx) {
+        if !self.page.has_a_way_back() || self.page == Page::Title && self.back_to_episodes(cx) {
             return;
         }
         let page = self.before.pop().unwrap_or(Page::Board);
-        self.title = None;
+        if self.page == Page::Title {
+            self.title = None;
+        }
         self.page = page;
         self.focus.focus(window, cx);
         cx.notify();
@@ -372,7 +385,8 @@ impl Root {
     fn key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let key = &event.keystroke;
         match key.key.as_str() {
-            "escape" if self.can_go_back() => self.back(window, cx),
+            "escape" if self.page.has_a_way_back() => self.back(window, cx),
+            "left" if key.modifiers.alt => self.back(window, cx),
             "f" | "k" | "l" if key.modifiers.control => self.search.focus.focus(window, cx),
             "space" | "enter" if key.modifiers.control => {
                 let Some(watch) = self.watch.clone() else {
@@ -382,6 +396,10 @@ impl Root {
                     "space" => watch.pause(cx),
                     _ => watch.grow(window, cx),
                 });
+            }
+            digit if key.modifiers.control && place(digit).is_some() => {
+                self.focus.focus(window, cx);
+                self.go(place(digit).unwrap_or(self.page), window, cx);
             }
             "f11" => window.toggle_fullscreen(),
             _ => return,
@@ -439,26 +457,21 @@ impl Render for Root {
                 div()
                     .absolute()
                     .inset_0()
-                    .flex()
-                    .child(self.side_bar(window, cx))
                     .child(
-                        div()
-                            .relative()
-                            .flex_1()
-                            .min_w_0()
-                            .h_full()
-                            .child(
-                                PageTransition::new("page", SharedString::from(which))
-                                    .size_full()
-                                    .child(page),
-                            )
-                            .child(self.top_bar(window, cx)),
-                    ),
+                        PageTransition::new("page", SharedString::from(which))
+                            .size_full()
+                            .child(page),
+                    )
+                    .child(self.top_bar(window, cx)),
             )
             .into_any_element();
         let whole = whole
             .track_focus(&self.focus)
-            .on_key_down(cx.listener(Self::key));
+            .on_key_down(cx.listener(Self::key))
+            .on_mouse_down(
+                MouseButton::Navigate(NavigationDirection::Back),
+                cx.listener(|this, _, window, cx| this.back(window, cx)),
+            );
         match (hole, &self.watch) {
             (Some(hole), Some(watch)) => whole
                 .child(with_hole(pages, hole))

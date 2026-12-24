@@ -13,16 +13,26 @@ Built from Zen v0.57.0 for GPUI, in Zen's own look: dark glass, hairline borders
 ## Frame
 
 ```
-┌──────┬──────────────────────────────────────────────┐
-│      │  Board                    ⌕ Search   ◐  — ▢ ✕ │
-│ side │                                                │
-│ nav  │  content scrolls under a glass header          │
-│ 72px │                                                │
-└──────┴──────────────────────────────────────────────┘
+┌────────────────────────────────────────────────────────┐
+│ ⌂ Board            ⌕ Search films and series   (S)  — ▢ ✕ │
+│                                                        │
+│ content scrolls under the glass, the whole width       │
+└────────────────────────────────────────────────────────┘
 ```
 
-- `SideNav`: 72 px of icons, 232 px with labels when the window is 1400 px or wider. Board, Discover, Library, Calendar, Addons, Settings. **No Search**: its box is in the title bar on every page, reached with Ctrl+K, and a second way in was one too many (Rinzai, 2026-12-24: "search is redundant here"). Speed and Updates sit at its foot, with a dot on Updates when there's a new version. An icon's tooltip is padded and starts clear of the bar.
-- `Header` as the title bar: page name, search, window buttons. Glass, over the content.
+**Everything is in the title bar.** There was a side bar of 72 px too, with four icons in it. Rinzai, 2026-12-24: "isnt the sidebar really a waste of space here since we already have things to show up top?" It was: 5% of a 1320 px window for one page to go to and three that are opened now and then. Since 0.10.0 the posters have it. In code: `app/src/frame.rs`.
+
+- **Left: the places**, in the order of Ctrl+1, 2, 3. Board now; Discover and Library stand beside it once they exist, and never before.
+- **Middle: the search box**, on every page, and Ctrl+K. No Search among the places: a second way in was one too many ("search is redundant here").
+- **Right: the account**, its first letter in a circle, or a figure when signed out. Its menu says who is signed in and holds Account and addons, Updates and Speed, and Settings once built. A dot on the circle says there's a new version, and so does a badge on Updates in the menu.
+- **Then the window's buttons**, as wide as Windows', with its snap layouts. What's empty between all these drags the window.
+- **A page with a name of its own** (a title, Account, Updates, Speed) has Back and the name after the places, which shrink to their icons and stay where they were. Back, Esc, Alt+Left and the mouse's back button leave it for the page it was opened from: from a title to Account and back is the same title, where it was.
+- **Narrow**, under 972 px, the search box steps aside for a name, as an icon; pressing that or Ctrl+K brings it back. The smallest window, 720 px, has room for three places as icons, Back, a name, the icon and the account.
+- The account's menu opens over the small player, wherever that is.
+- What it replaces isn't lost: nothing that was in the side bar is more than one press further away, and all of it has a place in the keyboard's order.
+
+Checked on Linux at 720, 960 and 1320 px, on every page, signed in and out. *PC:* dragging, double click, snap layouts ([WINDOWS.md](WINDOWS.md)).
+
 - `Backdrop` behind everything. On Details, the title's backdrop replaces it.
 - `Toaster` at the bottom for results of actions, never for errors that need a decision.
 - Spacing in Zen's 4 px steps; 32 px page margin; Geist at 14 px, titles larger.
@@ -47,7 +57,7 @@ No spotlight that rotates by itself.
 
 ## Details
 
-Two panes side by side, each scrolling by itself, in a window from 1072 px wide:
+Two panes side by side, each scrolling by itself, in a window from 1000 px wide:
 
 - **Left**, up to 1120 px: the name, one line of facts (year, runtime, IMDb rating, genres), the main button, what it's about, then the seasons and their episodes.
 - **Right**, 46% of the room, 500 to 1080 px: the releases of the film, or of the episode picked, on glass. It says which episode they're for. Picking another episode changes them in place, from the top.
@@ -56,7 +66,7 @@ Two panes side by side, each scrolling by itself, in a window from 1072 px wide:
 
 **Narrower**, one pane at a time: pressing an episode shows its releases in the list's place, and Back or Esc returns to the list, where it was. *Releases* beside the main button does the same. A film has no list to choose from, so its releases just follow under it.
 
-- **The title bar** says the name, and under it the episode picked, year, runtime and rating, as soon as the name has scrolled off the page, or when a narrow window shows only releases. The search box stays centred, 220 to 380 px wide. In a window under 972 px it steps aside for the name as an icon; pressing that or Ctrl+K brings it back.
+- **The title bar** says the name, and under it the episode picked, year, runtime and rating, as soon as the name has scrolled off the page, or when a narrow window shows only releases. The search box stays centred, 220 to 380 px wide, and steps aside in a narrow window ([Frame](#frame)).
 - **The backdrop** stays put behind everything, fades into the page below and to the left, and goes dark as the page scrolls over it. Nothing is read off a bright picture.
 - **Main button**: *Play*, *Resume*, or *Play S2 E5*. Beside it, small: what will play.
 - Episodes: still, number and name, two lines of what happens, date. One that isn't out yet is dimmed. Double click plays.
@@ -108,7 +118,7 @@ Under 700 px the sound and the languages go in the second line, before the sourc
 
 ## From Zen, and from us
 
-In Zen v0.57.0 (*confirmed* in its exports): SideNav, Header, Toolbar, Carousel, Card, Badge, Pills, Segmented, Select, Menu, ContextMenu, Popover, Tooltip, Dialog, ConfirmDialog, Alert, Toaster, Skeleton, EmptyState, VirtualList and `virtual_rows`, PlayerBar, SeekBar, Slider, ProgressRing, Spinner, Kbd, CommandPalette, Input, Toggle, ThemeSettings, PageTransition, Motion, ImageViewer.
+In Zen v0.57.0 (*confirmed* in its exports): Header, Toolbar, Carousel, Card, Badge, Pills, Segmented, Select, Menu, ContextMenu, Popover, Tooltip, Dialog, ConfirmDialog, Alert, Toaster, Skeleton, EmptyState, VirtualList and `virtual_rows`, PlayerBar, SeekBar, Slider, ProgressRing, Spinner, Kbd, CommandPalette, Input, Toggle, ThemeSettings, PageTransition, Motion, ImageViewer.
 
 Ours, app-specific: poster card, continue-watching card, stream row, episode row, details hero, player overlay.
 

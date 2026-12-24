@@ -13,7 +13,7 @@ use zen::{
 use crate::{
     board::waiting,
     card::{self, Card},
-    frame::{MARGIN, SIDE, TOP},
+    frame::{MARGIN, TOP},
     menus::{title_menu, with_menu},
     root::{Page, Root},
     shelf::GAP,
@@ -166,7 +166,7 @@ impl Root {
                 .into_any_element();
         }
         // As many as fit at a poster's width, then a little wider to fill the line.
-        let room = f32::from(window.viewport_size().width) - SIDE - 2.0 * MARGIN;
+        let room = f32::from(window.viewport_size().width) - 2.0 * MARGIN;
         let columns = (((room + GAP) / (card::width(Shape::Poster) + GAP)) as usize).max(1);
         let w = ((room + GAP) / columns as f32 - GAP).floor();
         let h = (w * 1.5).floor();

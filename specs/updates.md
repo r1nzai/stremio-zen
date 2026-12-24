@@ -5,7 +5,7 @@ Rinzai: "lets keep our pattern of updating from source". The pattern is Kaze's a
 ## What it does
 
 - **Looks** 15 seconds after the start and then once an hour, by asking GitHub's public API to compare the commit the app was built from (`build.rs`) with the newest on `main`. It sends nothing else. *Look by itself* turns it off.
-- **Says so** with a dot on Updates in the side bar and one toast, never over a film. The Updates page shows the count and what the newest commits say.
+- **Says so** with a dot on the account's button in the title bar, a badge on Updates in its menu, and one toast, never over a film. The Updates page shows the count and what the newest commits say.
 - **Nothing is fetched or built until *Update from source* is pressed.** Then `tools/update-from-source.ps1` checks the checkout, hidden. If it can't update, the page says why in a sentence. If it can, it runs again in a console window of its own where the build shows.
 - **Builds before replacing.** The `update` profile has its own folder, `target\update`, so the running copy isn't in the linker's way. A build that fails leaves the copy there was, and stays on offer.
 - **Replaces while it runs.** Windows lets a running exe be renamed, not overwritten: the old one becomes `stremio-zen.exe.old`, the new one takes its name, and if that fails the old one comes back. The next start deletes the `.old`.

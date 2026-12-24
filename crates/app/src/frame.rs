@@ -1,119 +1,171 @@
-//! What's round every page: the bar down the side, and the title bar, which is the app's own.
+//! What's round every page: the title bar, which is the app's own and holds all the ways round it.
 
 use gpui::{
     AnyElement, App, Context, CursorStyle, FontWeight, Hsla, IntoElement, MouseButton,
     SharedString, Window, WindowControlArea, div, prelude::*, px, rgb, white,
 };
 use zen::{
-    ActiveTheme, Align, GlassExt, Icon, IconName, Input, PressableExt, Side, Spinner, TextSize,
-    Tooltip, ZenTextExt,
+    ActiveTheme, Align, Badge, Icon, IconName, Input, Menu, MenuEntry, MenuItem, PressableExt,
+    Spinner, TextSize, Tooltip, ZenTextExt,
 };
 
 use crate::root::{Page, Root};
 
-pub const SIDE: f32 = 72.0;
 pub const TOP: f32 = 56.0;
 /// From a page's edges to what's in it.
 pub const MARGIN: f32 = 32.0;
-/// Narrower than this, a title's name and the search box take turns.
-const TIGHT: f32 = 900.0;
+/// Narrower than this, a page's name and the search box take turns.
+const TIGHT: f32 = 972.0;
+/// The pages the title bar leads to, each with its key: Ctrl and its place in the row.
+const PLACES: [(Page, &str, &str); 1] = [(Page::Board, "Board", "home.svg")];
+
+/// The page Ctrl and a digit go to.
+pub fn place(key: &str) -> Option<Page> {
+    let at: usize = key.parse().ok()?;
+    Some(PLACES.get(at.checked_sub(1)?)?.0)
+}
 
 impl Root {
-    pub fn side_bar(&self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let theme = *cx.theme();
-        let t = theme.tokens;
-        let link = |id: &'static str, icon: Icon, page: Page, cx: &mut Context<Self>| {
-            let active = self.page == page;
+    /// Where to go, at the left. With their names on the pages they lead to; on one that has a
+    /// name of its own to say, the icons alone, in the same place.
+    fn places(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let t = cx.theme().tokens;
+        let named = !self.page.has_a_way_back();
+        let mut row = div().flex_none().flex().items_center().gap(px(4.0));
+        for (at, (page, name, icon)) in PLACES.into_iter().enumerate() {
+            let here = self.page == page;
             let button = div()
-                .id(id)
-                .pressable(id, cx)
-                .relative()
-                .size(px(44.0))
+                .id(name)
+                .pressable(name, cx)
+                .h(px(36.0))
+                .px(px(if named { 12.0 } else { 8.0 }))
                 .flex()
                 .items_center()
-                .justify_center()
-                .rounded(px(12.0))
-                .text_color(if active {
+                .gap(px(8.0))
+                .rounded_full()
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(if here {
                     t.foreground.color(1.0)
                 } else {
                     t.muted_foreground.color(1.0)
                 })
-                .when(active, |b| b.bg(t.primary.color(0.18)))
-                .hover(|s| s.bg(t.tint.color(0.07)).text_color(t.foreground.color(1.0)))
-                .child(icon.size(px(22.0)))
-                .children((page == Page::Updates && self.updates.waiting()).then(|| {
-                    div()
-                        .absolute()
-                        .top(px(9.0))
-                        .right(px(9.0))
-                        .size(px(8.0))
-                        .rounded_full()
-                        .bg(t.primary.color(1.0))
-                }))
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    this.go(page, window, cx);
-                }));
-            Tooltip::new((id, 1usize))
-                .side(Side::Beside)
-                // Clear of the bar.
-                .offset((SIDE - 44.0) / 2.0 + 6.0)
-                .px_3()
-                .py(px(6.0))
-                .text(TextSize::Xs)
-                .align(Align::Center)
-                .trigger(button)
-                .child(id)
-        };
-        div()
+                .when(here, |b| b.bg(t.primary.color(0.18)))
+                .hover(|s| s.bg(t.tint.color(0.1)).text_color(t.foreground.color(1.0)))
+                .child(Icon::path(icon).size(px(20.0)))
+                .children(named.then_some(name))
+                .on_click(cx.listener(move |this, _, window, cx| this.go(page, window, cx)));
+            row = row.child(hint(name, format!("{name} (Ctrl+{})", at + 1), button));
+        }
+        row
+    }
+
+    /// Whose app it is, at the right, and what's opened now and then: a dot says there's a new
+    /// version.
+    fn account_menu(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let t = cx.theme().tokens;
+        let new = self.updates.waiting();
+        let first = self.email.as_ref().and_then(|email| email.chars().next());
+        let button = div()
+            .id("account-button")
+            .pressable(
+                if new {
+                    "Account, new version"
+                } else {
+                    "Account"
+                },
+                cx,
+            )
+            .relative()
             .flex_none()
-            .w(px(SIDE))
-            .h_full()
+            .size(px(36.0))
             .flex()
-            .flex_col()
             .items_center()
-            .gap(px(8.0))
-            .pt(px(6.0))
-            .pb(px(14.0))
-            .glass(&theme)
-            .glass_blur()
-            .border_0()
-            .border_r_1()
-            // As much title bar as the rest of the top.
-            .child(
-                div()
-                    .w_full()
-                    .h(px(TOP - 6.0))
+            .justify_center()
+            .rounded_full()
+            .hover(|s| s.bg(t.tint.color(0.1)))
+            .child(match first {
+                Some(first) => div()
+                    .size(px(28.0))
                     .flex()
                     .items_center()
                     .justify_center()
-                    .window_control_area(WindowControlArea::Drag)
-                    .child(
-                        Icon::new(IconName::Play)
-                            .size(px(24.0))
-                            .color(t.primary.color(1.0)),
-                    ),
+                    .rounded_full()
+                    .bg(t.primary.color(0.24))
+                    .text(TextSize::Sm)
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(first.to_uppercase().to_string())
+                    .into_any_element(),
+                None => Icon::path("person.svg").size(px(20.0)).into_any_element(),
+            })
+            .children(new.then(|| {
+                div()
+                    .absolute()
+                    .top(px(2.0))
+                    .right(px(2.0))
+                    .size(px(10.0))
+                    .rounded_full()
+                    .border_2()
+                    .border_color(t.background.color(1.0))
+                    .bg(t.primary.color(1.0))
+            }));
+        let this = cx.entity().downgrade();
+        let item = |name: &'static str, icon: Icon, page: Page| {
+            let this = this.clone();
+            MenuItem::new(name)
+                .icon(icon.size(px(16.0)))
+                .on_select(move |window, cx| {
+                    let _ = this.update(cx, |this, cx| this.go(page, window, cx));
+                })
+        };
+        let who = div()
+            .min_w_0()
+            .child(
+                div()
+                    .truncate()
+                    .child(self.email.clone().unwrap_or("Not signed in".into())),
             )
-            .child(link("Board", Icon::path("home.svg"), Page::Board, cx))
-            .child(div().flex_1())
-            .child(link("Speed", Icon::path("gauge.svg"), Page::Speed, cx))
-            .child(link(
-                "Updates",
-                Icon::new(IconName::ArrowPath),
-                Page::Updates,
-                cx,
+            .child(
+                div()
+                    .text(TextSize::Xs)
+                    .text_color(t.muted_foreground.color(1.0))
+                    .child(if self.email.is_some() {
+                        "Stremio account"
+                    } else {
+                        "Your addons and library come with an account"
+                    }),
+            );
+        Menu::new("account-menu")
+            .aria_label("Account")
+            .min_w(px(240.0))
+            .max_w(px(320.0))
+            .offset(6.0)
+            .trigger(button)
+            .item(MenuEntry::header([who.into_any_element()]))
+            .separator()
+            .item(item(
+                if self.email.is_some() {
+                    "Account and addons"
+                } else {
+                    "Sign in"
+                },
+                Icon::path("person.svg"),
+                Page::Account,
             ))
-            .child(link("Account", Icon::path("person.svg"), Page::Account, cx))
+            .item(
+                item("Updates", Icon::new(IconName::ArrowPath), Page::Updates)
+                    .children(new.then(|| Badge::new().child("New version"))),
+            )
+            .item(item("Speed", Icon::path("gauge.svg"), Page::Speed))
     }
 
     pub fn top_bar(&self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let t = cx.theme().tokens;
         let name = match self.page {
-            Page::Board => "Board",
-            Page::Search => "Search",
+            // Lit in the row of places, and said by the box.
+            Page::Board | Page::Search | Page::Title => "",
             Page::Speed => "Speed",
             Page::Updates => "Updates",
             Page::Account => "Account",
-            Page::Title => "",
         };
         // A title's name and facts, once they've left the page.
         let title = self.title.as_ref().filter(|_| self.page == Page::Title);
@@ -147,9 +199,9 @@ impl Root {
                 .child(name),
         };
         // Where the name and the search box don't both fit, the box waits behind its icon.
-        let room = window.viewport_size().width - px(SIDE);
+        let room = window.viewport_size().width;
         let small = room < px(TIGHT) && shown > 0.0 && !self.search.focus.is_focused(window);
-        let back = self.can_go_back().then(|| {
+        let back = self.page.has_a_way_back().then(|| {
             icon_button("back", "Back", Icon::new(IconName::ArrowLeft), cx)
                 .on_click(cx.listener(|this, _, window, cx| this.back(window, cx)))
         });
@@ -181,7 +233,8 @@ impl Root {
                     .border_b_1()
                     .border_color(t.tint.color(0.05))
             })
-            .pl(px(MARGIN - 8.0))
+            // The first icon stands on the page's margin.
+            .pl(px(MARGIN - if back.is_some() { 8.0 } else { 12.0 }))
             .child(
                 div()
                     .flex_1()
@@ -189,6 +242,7 @@ impl Root {
                     .flex()
                     .items_center()
                     .gap(px(8.0))
+                    .child(self.places(cx))
                     .children(back)
                     .child(
                         div()
@@ -222,20 +276,21 @@ impl Root {
                     .justify_end()
                     .gap(px(12.0))
                     .children(self.busy().then(|| Spinner::new().size(px(16.0))))
+                    .child(self.account_menu(cx))
                     .child(window_buttons(t.foreground.color(1.0), window, cx)),
             )
     }
 }
 
 /// Says what a button without words does, once the pointer rests on it.
-pub fn hint(id: &'static str, says: &'static str, button: impl IntoElement) -> Tooltip {
+pub fn hint(id: &'static str, says: impl Into<SharedString>, button: impl IntoElement) -> Tooltip {
     Tooltip::new((id, 1usize))
         .px_3()
         .py(px(6.0))
         .text(TextSize::Xs)
         .align(Align::Center)
         .trigger(button)
-        .child(says)
+        .child(says.into())
 }
 
 /// A round button with an icon, for the bars.

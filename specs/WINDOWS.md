@@ -34,7 +34,7 @@ Each line is something only the PC can tell. Write what you see beside it, or ju
 
 **The window (B4)**
 - [x] It opens with its own title bar and no second one.
-- [ ] Drag it by the top, double click the top, Win + arrows.
+- [ ] Drag it by the empty parts of the title bar, on both sides of the search box; double click there; Win + arrows. Board, Back and the account press at once and never drag.
 - [ ] Rest the pointer on the maximize button: Windows 11's layouts show.
 - [ ] Maximized, no edge is cut off.
 
@@ -47,7 +47,7 @@ Each line is something only the PC can tell. Write what you see beside it, or ju
 **Updating from source** ([updates.md](updates.md), 0.2.0)
 - [ ] `git status` in the folder says `main` (0.5.1).
 - [ ] *Updates* shows the version and says it's up to date.
-- [ ] With something new on GitHub: a dot on *Updates*, a toast, and what's new on the page.
+- [ ] With something new on GitHub: a dot on the account's button at the top right, a toast, and what's new on the page.
 - [ ] *Update from source* opens a build window. The app can be used meanwhile, and restarts itself into the new version. Your account and posters are still there.
 - [ ] Press it while something plays: the film goes on, and *Restart now* shows once you leave it.
 - [ ] Beside the exe there's no `stremio-zen.exe.old` a minute later.
