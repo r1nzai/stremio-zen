@@ -1,8 +1,8 @@
 # Progress
 
-**Phase 1, the spike.** Version 0.1.0. Last updated 2026-12-24.
+**Phase 1, the spike.** Version 0.1.1. Last updated 2026-12-24.
 
-The spike is written and works on Linux. It compiles for Windows, and nothing has run there yet: that's the next step, in [WINDOWS.md](WINDOWS.md).
+The spike runs on Rinzai's PC. Seen there in screenshots on 2026-12-24: the window with its own title bar, Board with real addons and posters, Continue Watching, a series with its episodes, and 26 releases from their own AIOStreams. **Not seen yet: playback**, and everything else in [WINDOWS.md](WINDOWS.md).
 
 ## Done
 
@@ -19,6 +19,18 @@ Seen working on Linux, with the made-up addons of `tools/demo.py`, unless it say
 - **Pictures.** Decoded at the size shown; 64 MB in memory at most, 300 MB on disk.
 - **Speed page.** Memory, start, addon times, AIOStreams' time and the time to a picture.
 - `tools/measure.ps1` for both apps. *Never run: there's no PowerShell here.*
+
+## From Rinzai's first look
+
+| Asked | Version |
+| --- | --- |
+| "whats with the duplicates here": Trakt's history row showed a series once for every episode watched. Now each title is in a row once | 0.1.1 |
+| "search is redundant here": out of the side bar, and Ctrl+K reaches the box in the title bar | 0.1.1 |
+| Continue Watching said "0 min left" for a title that's there for a new episode, or whose length nobody saved | 0.1.1 |
+| Updating from source, as in the other apps | next |
+| The title page: name and details in the header once scrolled, episodes and releases side by side | next |
+| A right-click menu; removing from Continue Watching | next |
+| A floating mini player | next |
 
 ## Next
 
@@ -50,8 +62,6 @@ After playing, Linux's allocator keeps what mpv gave back, so the figure stays u
 ## Unverified
 
 - Anything on Windows but the test above under Wine.
-- Signing in to Stremio, and real addons, Cinemeta included: this was built without a network that reaches them.
-- A real AIOStreams. The client is written from its source.
 - mpv's picture through the GPU, HDR and hardware decoding.
 - Everything marked *inferred* or *PC* in the specs.
 

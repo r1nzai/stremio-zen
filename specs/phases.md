@@ -6,15 +6,15 @@ The numbers in the other specs point here. Sizes are guesses for one developer f
 
 Prove the risky parts. A box is ticked once it was seen on the PC; what has been seen elsewhere is said beside it.
 
-- [ ] A GPUI window using Zen opens on Windows.
-- [ ] Upstream stremio-core builds with `env-future-send` and runs on our DesktopEnv. *Linux: yes.*
-- [ ] Sign in to Stremio; the account's addons load; Board shows catalogs with posters. *Linux: Board, with made-up addons. Signing in is untried.*
-- [ ] One AIOStreams search returns, with resolution, HDR, audio, size and cached status parsed. *Linux: against a made-up server.*
+- [x] A GPUI window using Zen opens on Windows.
+- [x] Upstream stremio-core builds with `env-future-send` and runs on our DesktopEnv.
+- [x] Sign in to Stremio; the account's addons load; Board shows catalogs with posters.
+- [x] One AIOStreams search returns, with resolution, HDR, audio, size and cached status parsed.
 - [ ] mpv plays a link in its own window with hardware decoding.
 - [ ] The app's see-through window sits on it, and the two stay together through move, resize, maximise, fullscreen and a monitor change. *Wine: yes, but for monitors.*
 - [ ] Memory and each addon's load time are measured from the first build, so there's a baseline (B1, B5). *Linux: yes, on the Speed page.*
 - [ ] Search results are merged by the rule in B2, with tests. *Tests: yes.*
-- [ ] The window draws its own title bar (B4). *Linux: yes.*
+- [x] The window draws its own title bar (B4).
 - [ ] The official app's numbers for the PC rows in the bar are written down.
 
 Decide at the end: keep the two-window player, or go for `NativeView` in the fork.

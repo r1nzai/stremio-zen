@@ -21,7 +21,7 @@ Built from Zen v0.57.0 for GPUI, in Zen's own look: dark glass, hairline borders
 └──────┴──────────────────────────────────────────────┘
 ```
 
-- `SideNav`: 72 px of icons, 232 px with labels when the window is 1400 px or wider. Board, Discover, Library, Calendar, Addons, Settings.
+- `SideNav`: 72 px of icons, 232 px with labels when the window is 1400 px or wider. Board, Discover, Library, Calendar, Addons, Settings. **No Search**: its box is in the title bar on every page, reached with Ctrl+K, and a second way in was one too many (Rinzai, 2026-12-24: "search is redundant here").
 - `Header` as the title bar: page name, search, window buttons. Glass, over the content.
 - `Backdrop` behind everything. On Details, the title's backdrop replaces it.
 - `Toaster` at the bottom for results of actions, never for errors that need a decision.
@@ -39,9 +39,9 @@ The part seen most, so it gets the most care.
 
 ## Board
 
-1. **Continue Watching**: landscape cards, 16:9, episode still or backdrop, "S2 E5 · 21 min left", progress bar. A click plays. This row is why the app is opened, so it's on top and biggest.
+1. **Continue Watching**: landscape cards, 16:9, episode still or backdrop, "S2 E5 · 21 min left", progress bar. Without a saved length there's no time and no bar; a title there for a new episode says so. A click plays. This row is why the app is opened, so it's on top and biggest.
 2. **Up Next** and **Recommended** from Trakt (phase 6).
-3. A row per catalog: `Carousel` without snapping to one, title on the left, See all on the right. Arrows show on hover.
+3. A row per catalog, each title in it once, where it came first: a history has an entry for every episode watched. Repeats in *different* rows stay. A row that's short for it asks its addon for up to 5 pages: `Carousel` without snapping to one, title on the left, See all on the right. Arrows show on hover.
 
 No spotlight that rotates by itself.
 

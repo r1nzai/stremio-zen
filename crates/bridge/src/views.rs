@@ -47,6 +47,8 @@ pub struct Row {
     pub name: String,
     pub addon: String,
     pub state: RowState,
+    /// It was mostly one title over and over, and its addon may have more.
+    pub short: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -66,7 +68,10 @@ pub struct Resume {
     pub video: String,
     /// 0 to 1.
     pub progress: f32,
-    pub minutes_left: u32,
+    /// None when nobody saved how long it is.
+    pub minutes_left: Option<u32>,
+    /// Episodes that came out since it was last watched. It can be here for these alone.
+    pub new_episodes: usize,
     /// Seconds in, where it was left.
     pub at: f64,
 }
@@ -115,7 +120,7 @@ impl AppModel {
         self.continue_watching
             .items
             .iter()
-            .map(|item| resume(&item.library_item))
+            .map(|item| resume(&item.library_item, item.notifications))
             .collect()
     }
 
@@ -198,6 +203,7 @@ fn rows(catalogs: &CatalogsWithExtra, ctx: &Ctx) -> Vec<Row> {
                 })
                 .and_then(|catalog| catalog.name.clone())
                 .unwrap_or_else(|| path.id.clone());
+            let mut short = false;
             Some(Row {
                 key: format!("{}|{}|{}", first.request.base, path.r#type, path.id),
                 name: format!("{name} · {}", kind_name(&path.r#type)),
@@ -207,18 +213,59 @@ fn rows(catalogs: &CatalogsWithExtra, ctx: &Ctx) -> Vec<Row> {
                     Some(Loadable::Loading) => RowState::Loading,
                     Some(Loadable::Err(ResourceError::EmptyContent)) => RowState::Ready(vec![]),
                     Some(Loadable::Err(error)) => RowState::Failed(error.to_string()),
-                    Some(Loadable::Ready(_)) => RowState::Ready(
-                        pages
+                    Some(Loadable::Ready(_)) => {
+                        let all: Vec<_> = pages
                             .iter()
                             .filter_map(|page| page.content.as_ref()?.ready())
                             .flatten()
                             .map(title)
-                            .collect(),
-                    ),
+                            .collect();
+                        let given = all.len();
+                        let titles = once(all);
+                        let last = pages.last().and_then(|page| page.content.as_ref()?.ready());
+                        short = titles.len() < ENOUGH
+                            && titles.len() < given
+                            && pages.len() < PAGES
+                            && last.is_some_and(|last| !last.is_empty());
+                        RowState::Ready(titles)
+                    }
                 },
+                short,
             })
         })
         .collect()
+}
+
+/// A row with fewer titles than this looks empty on a wide screen.
+const ENOUGH: usize = 15;
+/// Asked for at most, to fill one.
+const PAGES: usize = 5;
+
+/// Each title once, where it came first. A history has an entry for every episode watched, all of
+/// them the same series; the first is the latest.
+fn once(titles: Vec<Title>) -> Vec<Title> {
+    let mut kept: Vec<Title> = Vec::with_capacity(titles.len());
+    for title in titles {
+        if !kept.iter().any(|before| same(before, &title)) {
+            kept.push(title);
+        }
+    }
+    kept
+}
+
+/// Whether one addon's two entries are one title. Stricter than Search's rule, which has to match
+/// what different addons call it.
+fn same(a: &Title, b: &Title) -> bool {
+    if a.kind != b.kind {
+        return false;
+    }
+    if let (Some(a), Some(b)) = (&a.imdb, &b.imdb) {
+        return a == b;
+    }
+    a.id == b.id
+        || a.name == b.name
+            && a.year == b.year
+            && (a.year.is_some() || a.poster.is_some() && a.poster == b.poster)
 }
 
 fn kind_name(kind: &str) -> String {
@@ -293,13 +340,15 @@ fn details(item: &MetaItem) -> Details {
     }
 }
 
-fn resume(item: &LibraryItem) -> Resume {
+fn resume(item: &LibraryItem, new_episodes: usize) -> Resume {
     let state = &item.state;
     Resume {
         video: state.video_id.clone().unwrap_or_else(|| item.id.clone()),
         progress: (item.progress() / 100.0) as f32,
         at: state.time_offset as f64 / 1000.0,
-        minutes_left: (state.duration.saturating_sub(state.time_offset) / 60_000) as u32,
+        minutes_left: (state.duration > 0)
+            .then(|| (state.duration.saturating_sub(state.time_offset) / 60_000) as u32),
+        new_episodes,
         title: Title {
             id: item.id.clone(),
             kind: item.r#type.clone(),
@@ -351,12 +400,51 @@ mod tests {
     }
 
     #[test]
+    fn a_history_shows_each_series_once() {
+        let entry = |id: &str, imdb: Option<&str>, name: &str, year, poster: &str| Title {
+            id: id.into(),
+            kind: "series".into(),
+            name: name.into(),
+            imdb: imdb.map(Into::into),
+            year,
+            poster: poster.parse().ok(),
+            ..Title::default()
+        };
+        let poster = "https://a.example/1.jpg";
+        let titles = once(vec![
+            entry("tt0000001", Some("tt0000001"), "One", None, ""),
+            entry("tt0000001", Some("tt0000001"), "One", None, ""),
+            // An id for each episode, and nothing else to tell by but what's shown.
+            entry("trakt:9:1", None, "Two", Some(2024), ""),
+            entry("trakt:9:2", None, "Two", Some(2024), ""),
+            entry("trakt:7:1", None, "Three", None, poster),
+            entry("trakt:7:2", None, "Three", None, poster),
+            entry("tt0000001", Some("tt0000001"), "One", None, ""),
+            // Namesakes, by their year and by their ids.
+            entry("trakt:5:1", None, "Two", Some(1999), ""),
+            entry("tt0000002", Some("tt0000002"), "One", None, ""),
+        ]);
+        let ids: Vec<_> = titles.iter().map(|title| &*title.id).collect();
+        assert_eq!(
+            ids,
+            [
+                "tt0000001",
+                "trakt:9:1",
+                "trakt:7:1",
+                "trakt:5:1",
+                "tt0000002"
+            ]
+        );
+    }
+
+    #[test]
     fn a_row_being_read_again_keeps_its_posters() {
         let row = |key: &str, state| Row {
             key: key.into(),
             name: String::new(),
             addon: String::new(),
             state,
+            short: false,
         };
         let ready = RowState::Ready(vec![Title::default()]);
         let old = [row("a", ready.clone()), row("b", RowState::Loading)];

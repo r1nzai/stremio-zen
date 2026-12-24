@@ -284,7 +284,7 @@ impl Root {
         let key = &event.keystroke;
         match key.key.as_str() {
             "escape" if self.can_go_back() => self.back(window, cx),
-            "f" | "k" if key.modifiers.control => self.search.focus.focus(window, cx),
+            "f" | "k" | "l" if key.modifiers.control => self.search.focus.focus(window, cx),
             "f11" => window.toggle_fullscreen(),
             _ => return,
         }

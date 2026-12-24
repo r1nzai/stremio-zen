@@ -94,7 +94,12 @@ impl Root {
             .get(wanted.clone())
             .is_some_and(|rows| rows.iter().any(waiting))
         {
-            self.bridge.load_rows(Field::Board, wanted);
+            self.bridge.load_rows(Field::Board, wanted.clone());
+        }
+        for at in wanted {
+            if self.board.rows.get(at).is_some_and(|row| row.short) {
+                self.bridge.load_more(at);
+            }
         }
     }
 
@@ -163,14 +168,9 @@ impl Root {
                     Card::poster(format!("resume-{at}"), &resume.title, resume.title.shape);
                 card.size = STILL;
                 card.picture = still(&resume.title);
-                card.progress = Some(resume.progress);
+                card.progress = Some(resume.progress).filter(|progress| *progress > 0.0);
                 card.named = true;
-                card.note = Some(match episode(&resume.video) {
-                    Some((season, number)) => {
-                        format!("S{season} E{number} · {} min left", resume.minutes_left)
-                    }
-                    None => format!("{} min left", resume.minutes_left),
-                });
+                card.note = Some(left(resume)).filter(|note| !note.is_empty());
                 let (this, title) = (this.clone(), resume.title.clone());
                 let from = Some((resume.video.clone(), resume.at));
                 card.draw(
@@ -249,6 +249,25 @@ impl Root {
     }
 }
 
+/// Where it was left, as far as that's known.
+fn left(resume: &Resume) -> String {
+    let mut parts = vec![];
+    if resume.at > 0.0 {
+        parts.extend(episode(&resume.video).map(|(season, number)| format!("S{season} E{number}")));
+        parts.extend(
+            resume
+                .minutes_left
+                .map(|minutes| format!("{minutes} min left")),
+        );
+    }
+    parts.extend(match resume.new_episodes {
+        0 => None,
+        1 => Some("New episode".into()),
+        n => Some(format!("{n} new episodes")),
+    });
+    parts.join(" · ")
+}
+
 /// A row of nothing yet, in the shape of what's coming.
 pub fn waiting(id: &str) -> AnyElement {
     div()
@@ -301,6 +320,27 @@ pub fn episode(id: &str) -> Option<(u32, u32)> {
 
 #[cfg(test)]
 mod tests {
+    use bridge::Resume;
+
+    #[test]
+    fn says_only_what_is_known_of_where_it_was_left() {
+        let resume = |at, minutes_left, new_episodes| Resume {
+            title: Default::default(),
+            video: "tt0903747:2:5".into(),
+            progress: 0.0,
+            minutes_left,
+            new_episodes,
+            at,
+        };
+        assert_eq!(
+            super::left(&resume(600.0, Some(21), 0)),
+            "S2 E5 · 21 min left"
+        );
+        assert_eq!(super::left(&resume(600.0, None, 0)), "S2 E5");
+        // There for a new episode alone.
+        assert_eq!(super::left(&resume(0.0, None, 1)), "New episode");
+    }
+
     #[test]
     fn reads_an_episode_out_of_its_id() {
         assert_eq!(super::episode("tt0903747:2:5"), Some((2, 5)));

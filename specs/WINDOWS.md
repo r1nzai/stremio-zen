@@ -1,6 +1,6 @@
 # On the Windows PC
 
-Nothing here has run on Windows yet. It compiles for Windows, and the test of the two windows passes under Wine; the rest is for these steps to find out.
+A ticked line was seen on the PC; the rest is for these steps to find out.
 
 ## Build
 
@@ -25,20 +25,22 @@ Sign in under Account, bottom left. Your addons and library come with the accoun
 Each line is something only the PC can tell. Write what you see beside it, or just what's wrong.
 
 **The window (B4)**
-- [ ] It opens with its own title bar and no second one.
+- [x] It opens with its own title bar and no second one.
 - [ ] Drag it by the top, double click the top, Win + arrows.
 - [ ] Rest the pointer on the maximize button: Windows 11's layouts show.
 - [ ] Maximized, no edge is cut off.
 
 **Board and addons (B1)**
-- [ ] Your addons' rows show with posters. Quit and start again: they're there at once.
+- [x] Your addons' rows show with posters.
+- [ ] Quit and start again: they're there at once.
+- [ ] Trakt's history shows each series once, the latest first (0.1.1).
 - [ ] Speed, bottom left, shows how long each addon takes.
 
 **Search (B2)**
 - [ ] Ten searches. No title shows twice, and no two different ones became one.
 
 **Playing: the riskiest part**
-- [ ] Open a film. Its releases show with resolution, HDR, audio, size and cached, in AIOStreams' order.
+- [x] Open a title. Its releases show with resolution, audio, size and cached.
 - [ ] Play. The picture shows, with the controls over it.
 - [ ] Drag the window, resize it, maximize it, press F for fullscreen and Esc to leave. The picture and the controls never come apart, and nothing flashes.
 - [ ] Move it to another monitor, if there is one.

@@ -77,12 +77,6 @@ impl Root {
                     ),
             )
             .child(link("Board", Icon::path("home.svg"), Page::Board, cx))
-            .child(link(
-                "Search",
-                Icon::new(IconName::Search),
-                Page::Search,
-                cx,
-            ))
             .child(div().flex_1())
             .child(link("Speed", Icon::path("gauge.svg"), Page::Speed, cx))
             .child(link("Account", Icon::path("person.svg"), Page::Account, cx))
@@ -102,7 +96,7 @@ impl Root {
                 .on_click(cx.listener(|this, _, window, cx| this.back(window, cx)))
         });
         let search = Input::new("search")
-            .placeholder("Search films and series")
+            .placeholder("Search films and series   Ctrl K")
             .aria_label("Search")
             .track_focus(&self.search.focus)
             .on_change(cx.listener(|this, text: &SharedString, window, cx| {

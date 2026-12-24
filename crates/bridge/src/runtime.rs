@@ -136,6 +136,14 @@ impl Bridge {
         );
     }
 
+    /// Asks the addon of Board's `row` for the next page of it.
+    pub fn load_more(&self, row: usize) {
+        self.dispatch(
+            Some(Field::Board),
+            Action::CatalogsWithExtra(ActionCatalogsWithExtra::LoadNextPage(row)),
+        );
+    }
+
     /// Reads Board's rows again, from what's on disk by now.
     pub fn reload_board(&self, rows: Range<usize>) {
         self.dispatch(Some(Field::Board), Action::Unload);
