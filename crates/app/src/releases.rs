@@ -1,0 +1,314 @@
+//! What can be played: AIOStreams' results for the film or the episode picked, in its order.
+
+use aiostreams::{Stream, play_best};
+use gpui::{AnyElement, Context, FontWeight, IntoElement, Pixels, Window, div, prelude::*, px};
+use zen::{
+    ActiveTheme, Alert, Badge, BadgeVariant, EmptyState, Pill, Pills, PressableExt, ScrollArea,
+    Skeleton, TextSize, ZenTextExt, virtual_rows,
+};
+
+use crate::{
+    root::Root,
+    title::{Showing, Streams, TitlePage},
+};
+
+const RELEASE: f32 = 62.0;
+/// Wide enough for the sound to have a column of its own.
+const COLUMNS: f32 = 700.0;
+
+impl Root {
+    /// The releases, `room` across: scrolling by themselves if they stand `alone`, else part of
+    /// the page they're on.
+    pub fn releases(
+        &self,
+        room: Pixels,
+        alone: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let Some(page) = &self.title else {
+            return div().into_any_element();
+        };
+        let muted = cx.theme().tokens.muted_foreground.color(1.0);
+        // Which episode's they are: the list they came from may be out of sight.
+        let which = page.number().map(|number| match page.chosen() {
+            Some(episode) => format!("{number}  ·  {}", episode.name),
+            None => number,
+        });
+        let head = div()
+            .flex_none()
+            .pb(px(12.0))
+            .flex()
+            .items_baseline()
+            .gap(px(10.0))
+            .child(
+                div()
+                    .flex_none()
+                    .text(TextSize::Lg)
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child("Releases"),
+            )
+            .children(which.map(|which| {
+                div()
+                    .min_w_0()
+                    .truncate()
+                    .text(TextSize::Sm)
+                    .text_color(muted)
+                    .child(which)
+            }));
+        let body = match &page.streams {
+            Streams::None | Streams::Waiting => div()
+                .flex()
+                .flex_col()
+                .gap(px(6.0))
+                .children((0..8).map(|n| {
+                    Skeleton::new(("release-wait", n as usize))
+                        .w_full()
+                        .h(px(RELEASE - 6.0))
+                        .rounded(px(12.0))
+                }))
+                .into_any_element(),
+            Streams::Failed(why) => Alert::new()
+                .title("The releases didn't load")
+                .child(why.clone())
+                .into_any_element(),
+            Streams::Ready(data) if data.results.is_empty() && data.errors.is_empty() => {
+                EmptyState::new("No releases yet")
+                    .description("AIOStreams found nothing for this one.")
+                    .into_any_element()
+            }
+            Streams::Ready(data) => self.release_list(page, data, room, alone, window, cx),
+        };
+        div()
+            .when(alone, |pane| pane.flex_1().min_h_0())
+            .flex()
+            .flex_col()
+            .child(head)
+            .child(body)
+            .into_any_element()
+    }
+
+    fn release_list(
+        &self,
+        page: &TitlePage,
+        data: &aiostreams::SearchData,
+        room: Pixels,
+        alone: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let best = play_best(&data.results, None).map(|choice| choice.index);
+        let fitting =
+            |showing| (0..data.results.len()).filter(move |&at| fits(&data.results[at], showing));
+        let pills = [
+            (Showing::All, "All"),
+            (Showing::Cached, "Cached"),
+            (Showing::FourK, "4K"),
+        ]
+        .map(|(showing, name)| {
+            Pill::new(name)
+                .active(page.showing == showing)
+                .child(format!("{name} {}", fitting(showing).count()))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    if let Some(page) = &mut this.title {
+                        page.showing = showing;
+                        page.releases_scroll.set_offset(gpui::Point::default());
+                        cx.notify();
+                    }
+                }))
+        });
+        let kept: Vec<usize> = fitting(page.showing).collect();
+        let trouble = (!data.errors.is_empty()).then(|| {
+            let sources: Vec<_> = data
+                .errors
+                .iter()
+                .map(|note| match note.description.as_str() {
+                    "" => note.title.clone(),
+                    why => format!("{}: {why}", note.title),
+                })
+                .collect();
+            Alert::new()
+                .title("Some of its sources had trouble")
+                .child(sources.join("\n"))
+        });
+        let mut draw = |rows: std::ops::Range<usize>| {
+            let drawn: Vec<_> = rows
+                .clone()
+                .map(|n| release(kept[n], &data.results[kept[n]], best, room, cx))
+                .collect();
+            div()
+                .child(div().h(px(RELEASE * rows.start as f32)))
+                .children(drawn)
+                .child(div().h(px(RELEASE * (kept.len() - rows.end) as f32)))
+        };
+        let list = if alone {
+            let rows = virtual_rows(&page.releases_scroll, kept.len(), px(RELEASE), window).range;
+            ScrollArea::new("releases")
+                .track_scroll(&page.releases_scroll)
+                .flex_1()
+                // To the pane's edge, so the bar is there and not over the sizes.
+                .mr(px(-10.0))
+                .stable_gutter()
+                .child(draw(rows).pb(px(16.0)))
+                .into_any_element()
+        } else {
+            // The list starts some way down its page, so a little more is drawn than shows.
+            let rows = virtual_rows(&page.scroll, kept.len(), px(RELEASE), window).range;
+            draw(rows.start.saturating_sub(24)..rows.end).into_any_element()
+        };
+        div()
+            .when(alone, |pane| pane.flex_1().min_h_0())
+            .flex()
+            .flex_col()
+            .gap(px(12.0))
+            .children(trouble)
+            .child(div().flex_none().child(Pills::new("showing", pills)))
+            .child(list)
+            .into_any_element()
+    }
+}
+
+fn fits(stream: &Stream, showing: Showing) -> bool {
+    match showing {
+        Showing::All => true,
+        Showing::Cached => stream.cached == Some(true),
+        Showing::FourK => stream.parsed_file.resolution.as_deref() == Some("2160p"),
+    }
+}
+
+fn joined<'a>(parts: impl IntoIterator<Item = &'a Option<String>>) -> String {
+    let parts: Vec<_> = parts.into_iter().flatten().cloned().collect();
+    parts.join(" · ")
+}
+
+/// One release, read across like a table: the same thing at the same place in each.
+fn release(
+    at: usize,
+    stream: &Stream,
+    best: Option<usize>,
+    room: Pixels,
+    cx: &mut Context<Root>,
+) -> impl IntoElement + use<> {
+    let t = cx.theme().tokens;
+    let muted = t.muted_foreground.color(1.0);
+    let file = &stream.parsed_file;
+    let playable = stream.playable();
+    let resolution = match file.resolution.as_deref() {
+        Some("2160p") => "4K".to_owned(),
+        Some(other) => other.to_owned(),
+        None => "·".into(),
+    };
+    let made = match joined([&file.quality, &file.encode, &file.release_group]) {
+        made if made.is_empty() => stream.filename.clone().unwrap_or_default(),
+        made => made,
+    };
+    let sound = file
+        .audio_tags
+        .iter()
+        .chain(file.audio_channels.first())
+        .cloned()
+        .collect::<Vec<_>>()
+        .join(" ");
+    let spoken: Vec<_> = file.languages.iter().take(4).cloned().collect();
+    let spoken = spoken.join(", ");
+    let from = joined([&stream.service, &stream.addon, &stream.indexer]);
+    let columns = room >= px(COLUMNS);
+    let under = if columns {
+        from
+    } else {
+        // Without a column for the sound it's said here, and where it comes from goes last.
+        let parts = [sound.clone(), spoken.clone(), from];
+        let parts: Vec<_> = parts.into_iter().filter(|part| !part.is_empty()).collect();
+        parts.join("  ·  ")
+    };
+    let line = |text: String| {
+        div()
+            .text(TextSize::Xs)
+            .text_color(muted)
+            .truncate()
+            .child(text)
+    };
+    let badge = |text: String| Badge::new().variant(BadgeVariant::Outline).child(text);
+    let state = match (&playable, stream.cached) {
+        (Err(why), _) => div().child(why.reason()),
+        (_, Some(true)) => div()
+            .flex()
+            .items_center()
+            .justify_end()
+            .gap(px(6.0))
+            .child(div().size(px(7.0)).rounded_full().bg(gpui::rgb(0x4ade80)))
+            .child("Cached"),
+        (_, Some(false)) => div().child("Not cached"),
+        (_, None) => div(),
+    };
+    div().h(px(RELEASE)).child(
+        div()
+            .id(("release", at))
+            .pressable(format!("Play {}", stream.summary()), cx)
+            .h(px(RELEASE - 6.0))
+            .px(px(16.0))
+            .flex()
+            .items_center()
+            .gap(px(12.0))
+            .rounded(px(12.0))
+            .bg(t.tint.color(0.04))
+            .border_1()
+            .border_color(t.tint.color(0.06))
+            .when(playable.is_err(), |row| row.opacity(0.45))
+            .hover(|s| s.bg(t.tint.color(0.08)).border_color(t.tint.color(0.16)))
+            .child(
+                div()
+                    .flex_none()
+                    .w(px(60.0))
+                    .text(TextSize::Lg)
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(resolution),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .child(
+                        div()
+                            .h(px(22.0))
+                            .flex()
+                            .items_center()
+                            .gap(px(6.0))
+                            .children(
+                                (best == Some(at)).then(|| Badge::new().flex_none().child("Best")),
+                            )
+                            .children(
+                                file.visual_tags
+                                    .iter()
+                                    .cloned()
+                                    .map(|tag| badge(tag).flex_none()),
+                            )
+                            .child(div().min_w_0().truncate().child(made)),
+                    )
+                    .child(line(under)),
+            )
+            .children(columns.then(|| {
+                div()
+                    .flex_none()
+                    .w(px(170.0))
+                    .child(div().h(px(22.0)).truncate().child(sound))
+                    .child(line(spoken))
+            }))
+            .child(
+                div()
+                    .flex_none()
+                    .w(px(if playable.is_ok() { 92.0 } else { 134.0 }))
+                    .text_right()
+                    .child(div().h(px(22.0)).children(stream.size_label()))
+                    .child(state.text(TextSize::Xs).text_color(muted)),
+            )
+            // The second click of a pair was meant for the episode that stood here.
+            .on_click(
+                cx.listener(move |this, event: &gpui::ClickEvent, window, cx| {
+                    if event.click_count() < 2 {
+                        this.play(Some(at), window, cx);
+                    }
+                }),
+            ),
+    )
+}

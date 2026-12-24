@@ -5,31 +5,34 @@ use std::{
     time::{Duration, Instant},
 };
 
-use aiostreams::{SearchData, Stream, play_best};
+use aiostreams::{SearchData, play_best};
 use bridge::{Details, Episode, Title};
 use gpui::{
-    AnyElement, AppContext, Context, FontWeight, IntoElement, ScrollHandle, SharedString, Window,
-    div, linear_color_stop, linear_gradient, prelude::*, px, size,
+    AnyElement, AppContext, Context, FontWeight, IntoElement, Pixels, Point, ScrollHandle,
+    SharedString, Size, Window, div, linear_color_stop, linear_gradient, prelude::*, px, size,
 };
 use player::Media;
 use zen::{
-    ActiveTheme, Alert, Badge, BadgeVariant, Button, ButtonSize, GlassExt, Icon, IconName, Pill,
-    Pills, PressableExt, ScrollArea, Select, SelectItem, Skeleton, TextSize, Toast, Tone,
-    ZenTextExt, virtual_rows,
+    ActiveTheme, Alert, Button, ButtonSize, ButtonVariant, GlassExt, Icon, IconName, PressableExt,
+    ScrollArea, Select, SelectItem, Skeleton, TextSize, Toast, Tone, ZenTextExt,
 };
 
 use crate::{
     board::{episode, still},
     card::{look, picture},
-    frame::{MARGIN, SIDE},
+    frame::{MARGIN, SIDE, TOP},
     root::Root,
     watch::{Watch, WatchError},
 };
 
 /// Links from a debrid service last hours; what's cached there changes sooner.
 const FRESH: Duration = Duration::from_secs(10 * 60);
-const RELEASE: f32 = 60.0;
-const EPISODE: f32 = 84.0;
+/// With this much width the releases stand beside the title; with less it's one or the other.
+const BESIDE: f32 = 1000.0;
+/// So wide at most is what's read on the left.
+const READ: f32 = 1120.0;
+/// How far the name in the title bar takes to come in.
+const COMES_IN: f32 = 24.0;
 
 pub struct TitlePage {
     pub title: Title,
@@ -39,14 +42,18 @@ pub struct TitlePage {
     /// What was left halfway, and at which second.
     left: Option<(String, f64)>,
     season: u32,
-    streams: Streams,
+    pub streams: Streams,
     /// Play was pressed before there was anything to play.
     play_soon: bool,
-    showing: Showing,
-    scroll: ScrollHandle,
+    pub showing: Showing,
+    pub scroll: ScrollHandle,
+    pub releases_scroll: ScrollHandle,
+    /// One pane fits, and it's a series: its releases show in place of its episodes.
+    one_pane: bool,
+    on_releases: bool,
 }
 
-enum Streams {
+pub enum Streams {
     None,
     Waiting,
     Ready(Arc<SearchData>),
@@ -60,7 +67,7 @@ pub struct Found {
 }
 
 #[derive(Clone, Copy, PartialEq)]
-enum Showing {
+pub enum Showing {
     All,
     Cached,
     FourK,
@@ -81,11 +88,58 @@ impl TitlePage {
             play_soon: false,
             showing: Showing::All,
             scroll: ScrollHandle::new(),
+            releases_scroll: ScrollHandle::new(),
+            one_pane: false,
+            on_releases: false,
         }
     }
 
+    fn only_releases(&self) -> bool {
+        self.one_pane && self.on_releases
+    }
+
     pub fn at_top(&self) -> bool {
-        self.scroll.offset().y > px(-24.0)
+        !self.only_releases() && self.scroll.offset().y > px(-24.0)
+    }
+
+    /// How much of the name shows in the title bar: none while it can be read on the page.
+    pub fn in_header(&self, view: Size<Pixels>) -> f32 {
+        if self.only_releases() {
+            return 1.0;
+        }
+        let gone = self.lead(view) + 40.0 - TOP;
+        ((-self.scroll.offset().y.as_f32() - gone) / COMES_IN).clamp(0.0, 1.0)
+    }
+
+    /// The episode picked, as "S1 E3".
+    pub fn number(&self) -> Option<String> {
+        let (season, number) = self.video.as_deref().and_then(episode)?;
+        Some(format!("S{season} E{number}"))
+    }
+
+    pub fn is_film(&self) -> bool {
+        self.title.kind == "movie"
+    }
+
+    fn details(&self) -> Option<&Details> {
+        self.details.as_ref()?.as_ref().ok()
+    }
+
+    /// Year, length and rating, as far as they're known.
+    pub fn facts(&self) -> Vec<String> {
+        let details = self.details();
+        let year = details.and_then(|d| d.title.year).or(self.title.year);
+        let rating = details
+            .and_then(|d| d.title.rating.clone())
+            .or_else(|| self.title.rating.clone());
+        [
+            year.map(|year| year.to_string()),
+            details.and_then(|d| d.runtime.clone()),
+            rating.map(|rating| format!("IMDb {rating}")),
+        ]
+        .into_iter()
+        .flatten()
+        .collect()
     }
 
     fn episodes(&self) -> &[Episode] {
@@ -95,7 +149,7 @@ impl TitlePage {
         }
     }
 
-    fn chosen(&self) -> Option<&Episode> {
+    pub fn chosen(&self) -> Option<&Episode> {
         let video = self.video.as_ref()?;
         self.episodes().iter().find(|episode| &episode.id == video)
     }
@@ -143,8 +197,41 @@ impl Root {
         };
         page.video = Some(video.clone());
         page.play_soon = false;
+        page.releases_scroll.set_offset(Point::default());
         self.find_streams(video, window, cx);
         cx.notify();
+    }
+
+    /// An episode was pressed: its releases show, beside the list or in its place.
+    fn pick(&mut self, video: String, window: &mut Window, cx: &mut Context<Self>) {
+        self.show_releases(window, cx);
+        let already = |page: &TitlePage| page.video.as_ref() == Some(&video);
+        if !self.title.as_ref().is_some_and(already) {
+            self.choose(video, window, cx);
+        }
+    }
+
+    fn show_releases(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(page) = &mut self.title else {
+            return;
+        };
+        page.on_releases = true;
+        if page.one_pane {
+            // What was pressed goes away, and the keys with it.
+            self.focus.focus(window, cx);
+        }
+        cx.notify();
+    }
+
+    /// Back from the releases to the episodes, where only one of them fits. Says whether it was so.
+    pub fn back_to_episodes(&mut self, cx: &mut Context<Self>) -> bool {
+        let Some(page) = &mut self.title else {
+            return false;
+        };
+        let was = page.only_releases();
+        page.on_releases = false;
+        cx.notify();
+        was
     }
 
     /// Asks AIOStreams for `video`, unless it was asked lately.
@@ -205,7 +292,7 @@ impl Root {
     }
 
     /// Plays the release at `chosen`, or the best one.
-    fn play(&mut self, chosen: Option<usize>, window: &mut Window, cx: &mut Context<Self>) {
+    pub fn play(&mut self, chosen: Option<usize>, window: &mut Window, cx: &mut Context<Self>) {
         let Some(page) = &mut self.title else {
             return;
         };
@@ -272,49 +359,141 @@ impl Root {
 
     pub fn title_page(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let t = cx.theme().tokens;
+        let view = window.viewport_size();
+        let wide = view.width - px(SIDE);
+        let beside = beside(view);
+        let Some(page) = &mut self.title else {
+            return div().into_any_element();
+        };
+        page.one_pane = !beside && !page.is_film();
         let Some(page) = &self.title else {
             return div().into_any_element();
         };
-        let view = window.viewport_size();
-        let wide = view.width - px(SIDE);
-        let tall = (wide * 0.5625).min(view.height * 0.86);
-        let area = size(wide, tall);
+        // The picture stays where it is and goes dark as the page moves over it, so that what's
+        // read is never read off a picture.
+        let area = size(wide, (wide * 0.5625).min(view.height));
         let backdrop = page
             .backdrop()
             .map(|link| look(&self.art, &link, area, window, cx))
             .and_then(|look| picture(look, area, 0.0));
-        let muted = t.muted_foreground.color(1.0);
-        let details = page.details.as_ref().and_then(|d| d.as_ref().ok());
+        let gone = (-page.scroll.offset().y / view.height * 2.5).clamp(0.0, 1.0);
+        let gone = if page.only_releases() { 1.0 } else { gone };
+        let base = |amount| t.background.color(amount);
+        let behind = div()
+            .absolute()
+            .top_0()
+            .left_0()
+            .w(area.width)
+            .h(area.height)
+            .children(backdrop)
+            // In from the left under the words, and down into the page.
+            .child(div().absolute().inset_0().bg(linear_gradient(
+                90.0,
+                linear_color_stop(base(0.82), 0.0),
+                linear_color_stop(base(0.1), 0.75),
+            )))
+            .child(div().absolute().inset_0().bg(linear_gradient(
+                180.0,
+                linear_color_stop(base(0.0), 0.2),
+                linear_color_stop(base(1.0), 0.85),
+            )))
+            .child(div().absolute().inset_0().bg(base(0.9 * gone)));
+        let whole = div().relative().size_full().child(behind);
+        if page.only_releases() {
+            return whole
+                .child(
+                    div()
+                        .absolute()
+                        .inset_0()
+                        .pt(px(TOP + 16.0))
+                        .px(px(MARGIN))
+                        .flex()
+                        .flex_col()
+                        .child(self.releases(wide - px(2.0 * MARGIN), true, window, cx)),
+                )
+                .into_any_element();
+        }
+        let right = if beside {
+            (wide * 0.46).clamp(px(500.0), px(1080.0))
+        } else {
+            px(0.0)
+        };
+        let read = (wide - right).min(px(READ));
+        let left = ScrollArea::new("title")
+            .track_scroll(&page.scroll)
+            .flex_1()
+            .h_full()
+            .child(
+                div()
+                    .max_w(px(READ))
+                    .px(px(MARGIN))
+                    .pt(px(page.lead(view) - TOP))
+                    .pb(px(MARGIN))
+                    .child(self.hero(cx))
+                    .children(self.episode_list(read, window, cx))
+                    .children((!beside && page.is_film()).then(|| {
+                        div().pt(px(28.0)).child(self.releases(
+                            wide - px(2.0 * MARGIN),
+                            false,
+                            window,
+                            cx,
+                        ))
+                    })),
+            );
+        let theme = *cx.theme();
+        whole
+            .child(
+                div()
+                    .absolute()
+                    .inset_0()
+                    // Under the title bar, so that the scrollbar isn't behind its buttons.
+                    .pt(px(TOP))
+                    .flex()
+                    .child(left)
+                    .children(beside.then(|| {
+                        let inside = right - px(20.0 + 2.0 * 16.0);
+                        div()
+                            .flex_none()
+                            .w(right)
+                            .h_full()
+                            .pt(px(8.0))
+                            .pb(px(20.0))
+                            .pr(px(20.0))
+                            .child(
+                                div()
+                                    .size_full()
+                                    .pt(px(16.0))
+                                    .px(px(16.0))
+                                    .flex()
+                                    .flex_col()
+                                    .rounded(px(20.0))
+                                    .overflow_hidden()
+                                    .glass(&theme)
+                                    .glass_blur()
+                                    .child(self.releases(inside, true, window, cx)),
+                            )
+                    })),
+            )
+            .into_any_element()
+    }
+
+    /// The name, the facts, the button and what it's about.
+    fn hero(&self, cx: &mut Context<Self>) -> AnyElement {
+        let t = cx.theme().tokens;
+        let Some(page) = &self.title else {
+            return div().into_any_element();
+        };
+        let details = page.details();
         let about = details
             .and_then(|details| details.title.about.clone())
             .or_else(|| page.title.about.clone());
-        let mut facts: Vec<String> = vec![];
-        facts.extend(
-            details
-                .and_then(|d| d.title.year)
-                .or(page.title.year)
-                .map(|year| year.to_string()),
-        );
-        facts.extend(details.and_then(|d| d.runtime.clone()));
-        facts.extend(
-            details
-                .and_then(|d| d.title.rating.clone())
-                .or_else(|| page.title.rating.clone())
-                .map(|rating| format!("IMDb {rating}")),
-        );
+        let mut facts = page.facts();
         facts.extend(details.filter(|d| !d.genres.is_empty()).map(|d| {
-            d.genres
-                .iter()
-                .take(3)
-                .cloned()
-                .collect::<Vec<_>>()
-                .join(", ")
+            let some: Vec<_> = d.genres.iter().take(3).cloned().collect();
+            some.join(", ")
         }));
-        let hero = div()
-            .relative()
-            .px(px(MARGIN))
-            .pt(tall * 0.42)
-            .max_w(px(820.0))
+        div()
+            .max_w(px(760.0))
             .flex()
             .flex_col()
             .gap(px(12.0))
@@ -330,7 +509,7 @@ impl Root {
                 div()
                     .h(px(20.0))
                     .text(TextSize::Sm)
-                    .text_color(muted)
+                    .text_color(t.muted_foreground.color(1.0))
                     .child(facts.join("  ·  ")),
             )
             .child(self.play_row(cx))
@@ -342,39 +521,6 @@ impl Root {
                     .text_color(t.foreground.color(0.82))
                     .line_clamp(3)
                     .children(about),
-            );
-        let episodes = self.episode_list(window, cx);
-        let releases = self.releases(window, cx);
-        ScrollArea::new("title")
-            .track_scroll(&page.scroll)
-            .size_full()
-            .child(
-                div()
-                    .relative()
-                    .pb(px(MARGIN))
-                    .child(
-                        div()
-                            .absolute()
-                            .top_0()
-                            .left_0()
-                            .w_full()
-                            .h(tall)
-                            .children(backdrop)
-                            // Down into the page, and in from the left under the words.
-                            .child(div().absolute().inset_0().bg(linear_gradient(
-                                90.0,
-                                linear_color_stop(t.background.color(0.78), 0.0),
-                                linear_color_stop(t.background.color(0.0), 0.7),
-                            )))
-                            .child(div().absolute().inset_0().bg(linear_gradient(
-                                180.0,
-                                linear_color_stop(t.background.color(0.1), 0.35),
-                                linear_color_stop(t.background.color(1.0), 1.0),
-                            ))),
-                    )
-                    .child(hero)
-                    .children(episodes)
-                    .child(releases),
             )
             .into_any_element()
     }
@@ -424,12 +570,24 @@ impl Root {
                     .line_clamp(2)
                     .child(what),
             )
+            .children(page.one_pane.then(|| {
+                Button::new("releases")
+                    .variant(ButtonVariant::Outline)
+                    .child("Releases")
+                    .on_click(cx.listener(|this, _, window, cx| this.show_releases(window, cx)))
+            }))
             .into_any_element()
     }
 
-    fn episode_list(&self, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
+    /// The episodes, in `room` across.
+    fn episode_list(
+        &self,
+        room: Pixels,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
         let page = self.title.as_ref()?;
-        if page.title.kind == "movie" {
+        if page.is_film() {
             return None;
         }
         let t = cx.theme().tokens;
@@ -437,11 +595,16 @@ impl Root {
         let inset = |child: AnyElement| {
             div()
                 .relative()
-                .px(px(MARGIN))
                 .pt(px(24.0))
                 .child(child)
                 .into_any_element()
         };
+        let still_size = if room > px(900.0) {
+            size(px(176.0), px(99.0))
+        } else {
+            size(px(128.0), px(72.0))
+        };
+        let height = still_size.height + px(16.0);
         match &page.details {
             None => {
                 return Some(inset(
@@ -452,7 +615,7 @@ impl Root {
                         .children((0..5).map(|n| {
                             Skeleton::new(("episode-wait", n as usize))
                                 .w_full()
-                                .h(px(EPISODE - 8.0))
+                                .h(height - px(8.0))
                                 .rounded(px(12.0))
                         }))
                         .into_any_element(),
@@ -489,7 +652,6 @@ impl Root {
             }))
             .w(px(180.0));
         let now = chrono::Utc::now();
-        let still_size = size(px(120.0), px(EPISODE - 16.0));
         let episodes: Vec<_> = page
             .episodes()
             .iter()
@@ -509,8 +671,10 @@ impl Root {
                 div()
                     .id(SharedString::from(format!("episode {}", at.id)))
                     .pressable(at.name.clone(), cx)
-                    .h(px(EPISODE))
+                    .h(height)
                     .p(px(8.0))
+                    // The still's edge lines up with the words above it.
+                    .mx(px(-8.0))
                     .flex()
                     .items_center()
                     .gap(px(16.0))
@@ -540,7 +704,8 @@ impl Root {
                             )
                             .child(
                                 div()
-                                    .text(TextSize::Xs)
+                                    .pt(px(2.0))
+                                    .text(TextSize::Sm)
                                     .text_color(muted)
                                     .line_clamp(2)
                                     .children(at.about.clone()),
@@ -549,13 +714,15 @@ impl Root {
                     .child(
                         div()
                             .flex_none()
+                            .w(px(88.0))
+                            .text_right()
                             .text(TextSize::Xs)
                             .text_color(muted)
                             .children(when),
                     )
                     .on_click(
                         cx.listener(move |this, event: &gpui::ClickEvent, window, cx| {
-                            this.choose(id.clone(), window, cx);
+                            this.pick(id.clone(), window, cx);
                             if event.click_count() > 1 {
                                 this.play(None, window, cx);
                             }
@@ -573,105 +740,23 @@ impl Root {
                 .into_any_element(),
         ))
     }
+}
 
-    fn releases(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        let t = cx.theme().tokens;
-        let Some(page) = &self.title else {
-            return div().into_any_element();
-        };
-        let body = match &page.streams {
-            Streams::None | Streams::Failed(_) => return div().into_any_element(),
-            Streams::Waiting => div()
-                .flex()
-                .flex_col()
-                .gap(px(6.0))
-                .children((0..6).map(|n| {
-                    Skeleton::new(("release-wait", n as usize))
-                        .w_full()
-                        .h(px(RELEASE - 6.0))
-                        .rounded(px(12.0))
-                }))
-                .into_any_element(),
-            Streams::Ready(data) => {
-                let best = play_best(&data.results, None).map(|choice| choice.index);
-                let count = |showing| {
-                    data.results
-                        .iter()
-                        .filter(|stream| fits(stream, showing))
-                        .count()
-                };
-                let pills = [
-                    (Showing::All, "All"),
-                    (Showing::Cached, "Cached"),
-                    (Showing::FourK, "4K"),
-                ]
-                .map(|(showing, name)| {
-                    Pill::new(name)
-                        .active(page.showing == showing)
-                        .child(format!("{name} {}", count(showing)))
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            if let Some(page) = &mut this.title {
-                                page.showing = showing;
-                                cx.notify();
-                            }
-                        }))
-                });
-                let kept: Vec<usize> = (0..data.results.len())
-                    .filter(|&at| fits(&data.results[at], page.showing))
-                    .collect();
-                let rows = virtual_rows(&page.scroll, kept.len(), px(RELEASE), window);
-                // The list starts some way down its page, so a little more is drawn than shows.
-                let rows = rows.range.start.saturating_sub(24)..rows.range.end;
-                let drawn: Vec<_> = rows
-                    .clone()
-                    .map(|n| release(kept[n], &data.results[kept[n]], best, cx))
-                    .collect();
-                let trouble = (!data.errors.is_empty()).then(|| {
-                    let sources: Vec<_> = data
-                        .errors
-                        .iter()
-                        .map(|note| match note.description.as_str() {
-                            "" => note.title.clone(),
-                            why => format!("{}: {why}", note.title),
-                        })
-                        .collect();
-                    Alert::new()
-                        .title("Some of its sources had trouble")
-                        .child(sources.join("\n"))
-                });
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap(px(12.0))
-                    .children(trouble)
-                    .child(Pills::new("showing", pills))
-                    .child(
-                        div()
-                            .child(div().h(px(RELEASE * rows.start as f32)))
-                            .children(drawn)
-                            .child(div().h(px(RELEASE * (kept.len() - rows.end) as f32))),
-                    )
-                    .into_any_element()
-            }
-        };
-        div()
-            .relative()
-            .px(px(MARGIN))
-            .pt(px(28.0))
-            .child(
-                div()
-                    .pb(px(12.0))
-                    .text(TextSize::Lg)
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(t.foreground.color(1.0))
-                    .child("Releases"),
-            )
-            .child(body)
-            .into_any_element()
-    }
+fn beside(view: Size<Pixels>) -> bool {
+    view.width - px(SIDE) >= px(BESIDE)
 }
 
 impl TitlePage {
+    /// Where the name starts, down the page: under enough of the picture to know it by. A film
+    /// beside its releases has nothing below, so it stands lower.
+    fn lead(&self, view: Size<Pixels>) -> f32 {
+        let high = view.height.as_f32();
+        if self.is_film() && beside(view) {
+            return (high * 0.48).max(TOP + 24.0);
+        }
+        (high * 0.24).clamp(TOP + 24.0, 340.0)
+    }
+
     fn backdrop(&self) -> Option<url::Url> {
         match &self.details {
             Some(Ok(details)) if details.backdrop.is_some() => details.backdrop.clone(),
@@ -680,150 +765,46 @@ impl TitlePage {
     }
 }
 
-fn fits(stream: &Stream, showing: Showing) -> bool {
-    match showing {
-        Showing::All => true,
-        Showing::Cached => stream.cached == Some(true),
-        Showing::FourK => stream.parsed_file.resolution.as_deref() == Some("2160p"),
-    }
-}
+#[cfg(test)]
+mod tests {
+    use super::*;
 
-/// One release, read across like a table: the same thing at the same place in each.
-fn release(
-    at: usize,
-    stream: &Stream,
-    best: Option<usize>,
-    cx: &mut Context<Root>,
-) -> impl IntoElement + use<> {
-    let theme = *cx.theme();
-    let t = theme.tokens;
-    let muted = t.muted_foreground.color(1.0);
-    let file = &stream.parsed_file;
-    let playable = stream.playable();
-    let resolution = match file.resolution.as_deref() {
-        Some("2160p") => "4K".to_owned(),
-        Some(other) => other.to_owned(),
-        None => "·".into(),
-    };
-    let made = [&file.quality, &file.encode, &file.release_group]
-        .into_iter()
-        .flatten()
-        .cloned()
-        .collect::<Vec<_>>()
-        .join(" · ");
-    let sound = file
-        .audio_tags
-        .iter()
-        .chain(file.audio_channels.first())
-        .cloned()
-        .collect::<Vec<_>>()
-        .join(" ");
-    let from = [&stream.service, &stream.addon, &stream.indexer]
-        .into_iter()
-        .flatten()
-        .cloned()
-        .collect::<Vec<_>>()
-        .join(" · ");
-    let first = if made.is_empty() {
-        stream.filename.clone().unwrap_or_default()
-    } else {
-        made
-    };
-    let badge = |text: String| Badge::new().variant(BadgeVariant::Outline).child(text);
-    let two = |top: AnyElement, under: String| {
-        div()
-            .child(top)
-            .child(
-                div()
-                    .text(TextSize::Xs)
-                    .text_color(muted)
-                    .truncate()
-                    .child(under),
-            )
-            .min_w_0()
-    };
-    div().h(px(RELEASE)).child(
-        div()
-            .id(("release", at))
-            .pressable(format!("Play {}", stream.summary()), cx)
-            .h(px(RELEASE - 6.0))
-            .px(px(16.0))
-            .flex()
-            .items_center()
-            .gap(px(16.0))
-            .rounded(px(12.0))
-            .glass(&theme)
-            .when(playable.is_err(), |row| row.opacity(0.45))
-            .hover(|s| s.border_color(t.tint.color(0.2)))
-            .child(
-                div()
-                    .flex_none()
-                    .w(px(64.0))
-                    .text(TextSize::Lg)
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child(resolution),
-            )
-            .child(
-                two(
-                    div()
-                        .h(px(22.0))
-                        .flex()
-                        .items_center()
-                        .gap(px(6.0))
-                        .overflow_hidden()
-                        .children((best == Some(at)).then(|| Badge::new().child("Best")))
-                        .children(file.visual_tags.iter().cloned().map(badge))
-                        .when(file.visual_tags.is_empty(), |row| {
-                            row.child(div().truncate().child(first.clone()))
-                        })
-                        .into_any_element(),
-                    if file.visual_tags.is_empty() {
-                        from.clone()
-                    } else {
-                        first
-                    },
-                )
-                .flex_1(),
-            )
-            .child(
-                two(
-                    div().h(px(22.0)).truncate().child(sound).into_any_element(),
-                    file.languages
-                        .iter()
-                        .take(4)
-                        .cloned()
-                        .collect::<Vec<_>>()
-                        .join(", "),
-                )
-                .w(px(190.0)),
-            )
-            .child(
-                div()
-                    .flex_none()
-                    .w(px(76.0))
-                    .text_right()
-                    .children(stream.size_label()),
-            )
-            .child(
-                two(
-                    match (&playable, stream.cached) {
-                        (Err(why), _) => div().text_color(muted).child(why.reason()),
-                        (_, Some(true)) => div()
-                            .flex()
-                            .items_center()
-                            .gap(px(6.0))
-                            .child(div().size(px(8.0)).rounded_full().bg(gpui::rgb(0x4ade80)))
-                            .child("Cached"),
-                        (_, Some(false)) => div().text_color(muted).child("Not cached"),
-                        (_, None) => div(),
-                    }
-                    .h(px(22.0))
-                    .into_any_element(),
-                    from,
-                )
-                .flex_none()
-                .w(px(170.0)),
-            )
-            .on_click(cx.listener(move |this, _, window, cx| this.play(Some(at), window, cx))),
-    )
+    fn page() -> TitlePage {
+        let title = Title {
+            id: "tt1".into(),
+            imdb: None,
+            kind: "series".into(),
+            name: "One".into(),
+            year: None,
+            poster: None,
+            shape: Default::default(),
+            about: None,
+            rating: None,
+        };
+        TitlePage::new(title, Some("tt1:2:5".into()), None)
+    }
+
+    #[test]
+    fn the_name_is_in_the_title_bar_once_it_has_left_the_page() {
+        let view = size(px(1320.0), px(840.0));
+        let page = page();
+        let shown = |y| {
+            page.scroll.set_offset(gpui::point(px(0.0), px(y)));
+            page.in_header(view)
+        };
+        assert_eq!(shown(0.0), 0.0);
+        assert_eq!(shown(-100.0), 0.0);
+        assert_eq!(shown(-400.0), 1.0);
+    }
+
+    #[test]
+    fn only_a_narrow_window_puts_the_releases_in_the_episodes_place() {
+        let mut page = page();
+        page.on_releases = true;
+        assert!(!page.only_releases());
+        page.one_pane = true;
+        assert!(page.only_releases());
+        assert_eq!(page.in_header(size(px(700.0), px(500.0))), 1.0);
+        assert_eq!(page.number().as_deref(), Some("S2 E5"));
+    }
 }

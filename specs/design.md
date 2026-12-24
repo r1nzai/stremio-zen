@@ -47,27 +47,38 @@ No spotlight that rotates by itself.
 
 ## Details
 
-- Full-bleed backdrop fading into the page, title art or a large title, one line of facts: year, runtime, certificate, IMDb rating, genres.
-- **Main button**, bright, on the left: *Play*, *Resume · 48 min left*, or *Play S2 E5*. Under it, small: what will play, "4K · Dolby Vision · Atmos · 18.2 GB · cached", and *Change*.
-- Beside it: watchlist, watched, trailer when there is one. Icon buttons with tooltips.
-- Series: seasons as `Segmented` (a `Select` past eight), episodes as rows with still, title, date, length and progress. The next one to watch is marked and in view.
-- *Change* opens the stream list as a sheet from the right.
+Two panes side by side, each scrolling by itself, in a window from 1072 px wide:
+
+- **Left**, up to 1120 px: the name, one line of facts (year, runtime, IMDb rating, genres), the main button, what it's about, then the seasons and their episodes.
+- **Right**, 46% of the room, 500 to 1080 px: the releases of the film, or of the episode picked, on glass. It says which episode they're for. Picking another episode changes them in place, from the top.
+
+**Why not one under the other** (Rinzai, 2026-12-24: "are you sure stacking the episode and sources list verically is the best move?"): it wasn't. A whole season stood between picking an episode and seeing its releases, and rows ran the full width of the window with nothing in the middle. The name and the button are in the left pane rather than across the top, so that the releases have the window's full height.
+
+**Narrower**, one pane at a time: pressing an episode shows its releases in the list's place, and Back or Esc returns to the list, where it was. *Releases* beside the main button does the same. A film has no list to choose from, so its releases just follow under it.
+
+- **The title bar** says the name, and under it the episode picked, year, runtime and rating, as soon as the name has scrolled off the page, or when a narrow window shows only releases. The search box stays centred, 220 to 380 px wide. In a window under 972 px it steps aside for the name as an icon; pressing that or Ctrl+K brings it back.
+- **The backdrop** stays put behind everything, fades into the page below and to the left, and goes dark as the page scrolls over it. Nothing is read off a bright picture.
+- **Main button**: *Play*, *Resume*, or *Play S2 E5*. Beside it, small: what will play.
+- Episodes: still, number and name, two lines of what happens, date. One that isn't out yet is dimmed. Double click plays.
+- Later: title art, watchlist, watched marks, progress on each episode, the next one to watch brought into view.
 
 ## Stream list
 
 One row per release, 56 px, read across like a table:
 
 ```
-4K   DV · HDR10+   TrueHD Atmos 7.1   EN HI   18.2 GB   ● Cached   FraMeSToR
-     BluRay REMUX · HEVC                                TorBox · Torrentio
+4K   DV  HDR10+  BluRay REMUX · HEVC · FraMeSToR     TrueHD Atmos 7.1     18.2 GB
+     TorBox · Torrentio                              English, Hindi       ● Cached
 ```
 
-- Resolution is large and first. HDR and audio are `Badge`s. Size lines up on the right. Cached is a filled dot and a word, never colour alone.
-- Above: `Pills` for Cached, 4K, HDR and language, with counts. They hide rows and never reorder.
-- The release Play best would take is marked **Best**; the last one used is marked **Last used**.
-- AIOStreams' errors: one `Alert` above the list. Its statistics: a `Disclosure` below.
+Under 700 px the sound and the languages go in the second line, before the source. Each thing is said once.
+
+- Resolution is large and first. HDR tags are `Badge`s. Size lines up on the right. Cached is a filled dot and a word, never colour alone.
+- Above: `Pills` for Cached and 4K, with counts; HDR and language later. They hide rows and never reorder.
+- The release Play best would take is marked **Best**; later, the last one used is marked **Last used**.
+- AIOStreams' errors: one `Alert` above the list. Its statistics, later: a `Disclosure` below.
 - Can't be played: greyed, with the reason in words.
-- `VirtualList`, so 500 rows scroll like 5.
+- Only the rows in view are drawn, so 500 scroll like 5.
 
 ## Search
 

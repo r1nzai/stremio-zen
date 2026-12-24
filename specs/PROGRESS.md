@@ -1,6 +1,6 @@
 # Progress
 
-**Phase 1, the spike.** Version 0.2.0. Last updated 2026-12-24.
+**Phase 1, the spike.** Version 0.3.0. Last updated 2026-12-24.
 
 The spike runs on Rinzai's PC. Seen there in screenshots on 2026-12-24: the window with its own title bar, Board with real addons and posters, Continue Watching, a series with its episodes, and 26 releases from their own AIOStreams. **Not seen yet: playback**, and everything else in [WINDOWS.md](WINDOWS.md).
 
@@ -12,7 +12,7 @@ Seen working on Linux, with the made-up addons of `tools/demo.py`, unless it say
 - **Core.** Upstream stremio-core runs on our DesktopEnv. Addon answers are kept on disk, shown at once and refreshed behind. Tested against a local addon.
 - **Board.** Continue Watching and a row per catalog, five rows ahead of what's in view. A slow or broken addon holds nothing up.
 - **Search.** Each title once, whatever id an addon gives it. Late answers add titles and move none.
-- **Title page.** Backdrop, facts, seasons and episodes. One Play button that takes AIOStreams' first cached result, and the full list in its order, with All, Cached and 4K.
+- **Title page.** Episodes on the left and the picked one's releases on the right, each scrolling by itself; one at a time in a narrow window. One Play button that takes AIOStreams' first cached result, and the full list in its order, with All, Cached and 4K. Looked at from 800 to 2489 px wide.
 - **AIOStreams.** Its account is read from the installed addon. Results are kept for 10 minutes. Tested against a made-up server.
 - **Player.** Play, pause, seek, volume, audio and subtitle tracks, fullscreen, keys, controls that fade. It says why something won't play.
 - **The two windows.** mpv's lies under the app's and stays exactly there. Tested under Wine, without GPUI in it.
@@ -30,7 +30,9 @@ Seen working on Linux, with the made-up addons of `tools/demo.py`, unless it say
 | Continue Watching said "0 min left" for a title that's there for a new episode, or whose length nobody saved | 0.1.1 |
 | "your sidebar tooltips have no padding": they do now, and stand clear of the bar. They were ours to pad; these are the app's only tooltips | 0.2.0 |
 | "lets keep our pattern of updating from source": [updates.md](updates.md) | 0.2.0 |
-| The title page: name and details in the header once scrolled, episodes and releases side by side | next |
+| "the header here should say the name and basic details while im scrolled down": it does | 0.3.0 |
+| "are you sure stacking the episode and sources list verically is the best move?": no. Side by side now, and why in [design.md](design.md) | 0.3.0 |
+| Seen in the same screenshot: a release named its source twice, rows ran across the whole window, episodes were read off a bright picture | 0.3.0 |
 | A right-click menu; removing from Continue Watching | next |
 | A floating mini player | next |
 

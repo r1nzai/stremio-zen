@@ -46,7 +46,7 @@ pub struct Root {
     pub art: Entity<Art>,
     pub page: Page,
     before: Vec<Page>,
-    focus: FocusHandle,
+    pub focus: FocusHandle,
     pub board: Board,
     pub search: Search,
     pub title: Option<TitlePage>,
@@ -235,6 +235,9 @@ impl Root {
     }
 
     pub fn back(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.back_to_episodes(cx) {
+            return;
+        }
         let page = self.before.pop().unwrap_or(Page::Board);
         self.title = None;
         self.page = page;

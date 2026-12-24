@@ -9,6 +9,7 @@ mod board;
 mod card;
 mod frame;
 mod measure;
+mod releases;
 mod root;
 mod search;
 mod shelf;

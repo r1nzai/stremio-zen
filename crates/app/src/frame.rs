@@ -15,6 +15,8 @@ pub const SIDE: f32 = 72.0;
 pub const TOP: f32 = 56.0;
 /// From a page's edges to what's in it.
 pub const MARGIN: f32 = 32.0;
+/// Narrower than this, a title's name and the search box take turns.
+const TIGHT: f32 = 900.0;
 
 impl Root {
     pub fn side_bar(&self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
@@ -113,6 +115,40 @@ impl Root {
             Page::Account => "Account",
             Page::Title => "",
         };
+        // A title's name and facts, once they've left the page.
+        let title = self.title.as_ref().filter(|_| self.page == Page::Title);
+        let shown = title.map_or(0.0, |title| title.in_header(window.viewport_size()));
+        let name = match title {
+            Some(title) if shown > 0.0 => {
+                let facts: Vec<_> = title.number().into_iter().chain(title.facts()).collect();
+                div()
+                    .opacity(shown)
+                    .child(
+                        div()
+                            .truncate()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .tracking_tight()
+                            .child(title.title.name.clone()),
+                    )
+                    .child(
+                        div()
+                            .truncate()
+                            .text(TextSize::Xs)
+                            .line_height(px(16.0))
+                            .text_color(t.muted_foreground.color(1.0))
+                            .child(facts.join("  ·  ")),
+                    )
+            }
+            _ => div()
+                .truncate()
+                .text(TextSize::Lg)
+                .font_weight(FontWeight::SEMIBOLD)
+                .tracking_tight()
+                .child(name),
+        };
+        // Where the name and the search box don't both fit, the box waits behind its icon.
+        let room = window.viewport_size().width - px(SIDE);
+        let small = room < px(TIGHT) && shown > 0.0 && !self.search.focus.is_focused(window);
         let back = self.can_go_back().then(|| {
             icon_button("back", "Back", Icon::new(IconName::ArrowLeft), cx)
                 .on_click(cx.listener(|this, _, window, cx| this.back(window, cx)))
@@ -149,23 +185,37 @@ impl Root {
             .child(
                 div()
                     .flex_1()
+                    .min_w_0()
                     .flex()
                     .items_center()
                     .gap(px(8.0))
                     .children(back)
                     .child(
                         div()
+                            .flex_1()
+                            .min_w_0()
                             .pl(px(8.0))
-                            .text(TextSize::Lg)
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .tracking_tight()
+                            .pr(px(16.0))
                             .child(name),
                     ),
             )
-            .child(div().w(px(380.0)).flex_none().child(search))
+            .child(if small {
+                icon_button("find", "Search", Icon::new(IconName::Search), cx)
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.search.focus.focus(window, cx);
+                        cx.notify();
+                    }))
+                    .into_any_element()
+            } else {
+                div()
+                    .w((room * 0.32).clamp(px(220.0), px(380.0)))
+                    .flex_none()
+                    .child(search)
+                    .into_any_element()
+            })
             .child(
                 div()
-                    .flex_1()
+                    .when(!small, |end| end.flex_1())
                     .h_full()
                     .flex()
                     .items_center()

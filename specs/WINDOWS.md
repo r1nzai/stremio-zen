@@ -48,6 +48,11 @@ Each line is something only the PC can tell. Write what you see beside it, or ju
 **Search (B2)**
 - [ ] Ten searches. No title shows twice, and no two different ones became one.
 
+**A title's page** (0.3.0)
+- [ ] Maximized: episodes left, releases right, each with its own scrolling. Picking an episode changes the releases beside it.
+- [ ] Scroll the left side: the name, episode, year and rating come into the title bar, and the picture goes dark.
+- [ ] Snap the window to a third of the screen: pressing an episode shows its releases, and Esc goes back to the same place in the list.
+
 **Playing: the riskiest part**
 - [x] Open a title. Its releases show with resolution, audio, size and cached.
 - [ ] Play. The picture shows, with the controls over it.
