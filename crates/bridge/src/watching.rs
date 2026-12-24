@@ -347,8 +347,9 @@ impl AppModel {
         let ready = |content: &Option<Loadable<_, _>>| matches!(content, Some(Loadable::Ready(_)));
         let path = ResourcePath::without_extra(META_RESOURCE_NAME, &what.kind, &what.title);
         let could = || {
-            let mut addons = self.ctx.profile.addons.iter();
-            let addon = addons.find(|addon| addon.manifest.is_resource_supported(&path))?;
+            let addon = self
+                .there()
+                .find(|addon| addon.manifest.is_resource_supported(&path))?;
             Some(ResourceRequest::new(addon.transport_url.clone(), path))
         };
         answers()

@@ -23,7 +23,10 @@ use stremio_core::{
 use tokio::sync::{mpsc, oneshot};
 use url::Url;
 
-use crate::{cache::AddonCache, runtime::Change, store::Store, timing::Timings, trakt_link};
+use crate::{
+    cache::AddonCache, runtime::Change, store::Store, timing::Timings, trakt_link,
+    views::is_local_files,
+};
 
 type Job = Pin<Box<dyn Future<Output = ()> + Send>>;
 
@@ -258,6 +261,10 @@ impl Env for DesktopEnv {
             let url = address(&parts.uri)?;
             if Self::shared().is_untold(&url) {
                 return Err(EnvError::Other("Not told".into()));
+            }
+            // Core asks every addon of the account that says it knows a title.
+            if is_local_files(&url) {
+                return Err(EnvError::Fetch("It isn't on this PC".into()));
             }
             let answer = Self::shared()
                 .get(parts.method, url, parts.headers, body)

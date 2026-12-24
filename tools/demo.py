@@ -16,6 +16,8 @@ kind, and a made-up Stremio answers for it. The app has to be sent there, and to
 The account is linked to Trakt, with TRAKT=expired it was, and with TRAKT=none it isn't. What the app
 tells Stremio for it is printed.
 
+With ADDONS=FILE the account has the addons in FILE too. Nobody answers for those here.
+
 The same address is a made-up Trakt, for any client ID; put `made-up-app` in Settings. It has no
 sign-in page: open the redirect address yourself, with any `code` and the `state` from the address the
 app opened. What the app tells it is printed. While there's a file called
@@ -618,8 +620,16 @@ def profile():
     addons[0]["manifest"]["description"] = "The official addon for movie and series catalogs"
     # As in every account, and without the server that answers for it.
     addons.append({"transportUrl": "http://127.0.0.1:11470/local-addon/manifest.json", "flags": {"official": True, "protected": True},
-                   "manifest": manifest("org.stremio.local", "Local Files (without catalog support)", [], ["meta", "stream"])
-                   | {"description": "Local add-on to find playable files: .torrent, .mp4, .mkv and .avi", "version": "1.10.0", "idPrefixes": ["local:", "bt:"]}})
+                   "manifest": manifest("org.stremio.local", "Local Files (without catalog support)", [], [
+                       # Word for word what it says it has: streams of every film and episode.
+                       {"name": "meta", "types": ["other"], "idPrefixes": ["local:", "bt:"]},
+                       {"name": "stream", "types": ["movie", "series"], "idPrefixes": ["tt"]},
+                   ]) | {"description": "Local add-on to find playable files: .torrent, .mp4, .mkv and .avi", "version": "1.10.0",
+                         "types": ["movie", "series", "other"], "idPrefixes": None}})
+    # More of them, as Stremio describes them: a file like the one in its stremio-official-addons.
+    if os.environ.get("ADDONS"):
+        with open(os.environ["ADDONS"]) as file:
+            addons += [addon for addon in json.load(file) if addon["manifest"]["id"] != "org.stremio.local"]
     if LINK != "none":
         # What Stremio adds by itself once an account is linked to Trakt.
         lists = [(kind, f"trakt_{list.lower()}", list) for list in ("History", "Watchlist", "Recommendations") for kind in ("movie", "series")]

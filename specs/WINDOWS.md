@@ -6,9 +6,9 @@ A ticked line was seen on the PC; the rest is for these steps to find out.
 
 The quickest way in, since 0.12.0 ([installer.md](installer.md)). It was made on Linux and tried under Wine, so each line is new.
 
-- [ ] Run `StremioZen-0.16.0-setup.exe`. Windows warns, as it isn't signed: *More info*, *Run anyway*. It asks for no administrator.
+- [ ] Run `StremioZen-0.16.1-setup.exe`. Windows warns, as it isn't signed: *More info*, *Run anyway*. It asks for no administrator.
 - [ ] The app opens, signed in, with your Board as it was.
-- [ ] The icon is sharp in the title of Alt+Tab, on the taskbar, in Start and in Installed apps, where the version is 0.16.0.
+- [ ] The icon is sharp in the title of Alt+Tab, on the taskbar, in Start and in Installed apps, where the version is 0.16.1.
 - [ ] Play something: the picture shows with the controls over it.
 - [ ] Start it a second time from Start: the first window comes to the front.
 - [ ] Run the setup again while a film plays: it closes the app, and *Resume* goes on from there.
@@ -66,7 +66,7 @@ Each line is something only the PC can tell. Write what you see beside it, or ju
 
 **Settings and Addons** (0.16.0)
 - [ ] Maximized, each entry of the list at the left uses the window's width, and your addons have their logos.
-- [ ] A title with *Some sources had trouble* doesn't name Local Files.
+- [ ] A title with *Some sources had trouble* doesn't name Local Files (0.16.1).
 
 **Picture in picture** (0.15.0)
 - [ ] Press W while something plays: it goes on in a small window at the bottom right, over your other apps.

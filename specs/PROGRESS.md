@@ -1,6 +1,6 @@
 # Progress
 
-**Phase 1, the spike.** Version 0.16.0. Last updated 2026-12-24.
+**Phase 1, the spike.** Version 0.16.1. Last updated 2026-12-24.
 
 The spike runs on Rinzai's PC. Seen there in screenshots on 2026-12-24: the window with its own title bar, Board with real addons and posters, Continue Watching, a series with its episodes, and 26 releases from their own AIOStreams. They have since played something there: the controls, the audio and subtitle menus and the volume work well enough to complain about. **Not told yet: how the picture itself behaves**, and everything else in [WINDOWS.md](WINDOWS.md).
 
@@ -80,7 +80,7 @@ Seen working on Linux, with the made-up addons of `tools/demo.py`, unless it say
 | Found on the way: the title bar's icons couldn't be read on a title with a bright picture | 0.15.0 |
 | "but trakt is already integrated into my stremio account": it's used as it is ([trakt.md](trakt.md#through-the-stremio-account)) | 0.16.0 |
 | "what even is this ui and layout", of Addons, and "most of your settings pages are like that": one layout for all of them ([design.md](design.md#settings-and-the-like)) | 0.16.0 |
-| "no need to show this", of the trouble with Local Files ([addons.md](addons.md)) | 0.16.0 |
+| "no need to show this", of the trouble with Local Files ([addons.md](addons.md)). 0.16.0 said so and still showed it on a title's releases ("oh ffs") | 0.16.1 |
 | "stremio zen doesnt show up in kaze while open", "yes its in alt tab but as an empty window": one window without an owner, and stills of the film ([player.md](player.md#as-other-programs-see-it)). *The PC has the last word* | 0.16.0 |
 | "the video does the change instantly while the rest animtes", on minimizing and maximizing: both at once now, while something plays ([player.md](player.md#moving-together-and-one-window)) | 0.16.0 |
 | Found on the way: at 2560 x 1440 the Calendar left a third of the window empty | 0.16.0 |
@@ -126,6 +126,7 @@ After playing, Linux's allocator keeps what mpv gave back, so the figure stays u
 - Changing the settings of a real AIOStreams, and its rating posters.
 - Picture in picture on Windows itself: whether the picture and its controls stay together while it's dragged. Under Wine they do.
 - Everything marked *inferred* or *PC* in the specs.
+- What's tried here is tried on made-up addons. `ADDONS=FILE tools/demo.py` adds Stremio's official ones as they describe themselves; real ones may differ in more than that.
 
 ## Zen gaps
 

@@ -212,11 +212,14 @@ impl AppModel {
         }))
     }
 
-    /// Those that can answer here.
-    pub fn addons(&self) -> Vec<Addon> {
+    /// Those that can answer here. Whoever picks an addon to ask, or to show, picks among these.
+    pub(crate) fn there(&self) -> impl Iterator<Item = &Descriptor> {
         let addons = self.ctx.profile.addons.iter();
-        let there = addons.filter(|addon| !is_local_files(addon));
-        there.map(Addon::from).collect()
+        addons.filter(|addon| !is_local_files(&addon.transport_url))
+    }
+
+    pub fn addons(&self) -> Vec<Addon> {
+        self.there().map(Addon::from).collect()
     }
 
     pub fn email(&self) -> Option<&str> {
@@ -226,11 +229,11 @@ impl AppModel {
 }
 
 /// Stremio's Local Files. The official app's own server answers for it, on this PC, and there's no
-/// such server here: nothing asks it, and nothing speaks of it.
-pub(crate) fn is_local_files(addon: &Descriptor) -> bool {
-    let link = &addon.transport_url;
-    addon.manifest.id == "org.stremio.local"
-        && matches!(link.host_str(), Some("127.0.0.1" | "localhost" | "[::1]"))
+/// such server here: nothing asks it, and nothing speaks of it. `link` is the addon's own, or
+/// something that's asked of it.
+pub(crate) fn is_local_files(link: &Url) -> bool {
+    matches!(link.host_str(), Some("127.0.0.1" | "localhost" | "[::1]"))
+        && link.path().starts_with("/local-addon/")
 }
 
 /// `new`, with what `old` had where a row is only being read again: a refresh mustn't blink.

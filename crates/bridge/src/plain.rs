@@ -85,8 +85,7 @@ impl AppModel {
     /// The addons that may have streams of a film or an episode.
     pub fn have_streams(&self, kind: &str, video: &str) -> Vec<Addon> {
         let path = ResourcePath::without_extra(STREAM_RESOURCE_NAME, kind, video);
-        let addons = self.ctx.profile.addons.iter();
-        addons
+        self.there()
             .filter(|addon| addon.manifest.is_resource_supported(&path))
             .map(Addon::from)
             .collect()

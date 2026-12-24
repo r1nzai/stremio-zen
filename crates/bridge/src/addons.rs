@@ -10,7 +10,7 @@ use url::Url;
 
 use crate::{
     AppModel, Bridge, DesktopEnv,
-    views::{is_local_files, kind_name, said},
+    views::{kind_name, said},
 };
 
 /// An addon, installed or not. Its link can hold a password: it isn't for the log or the screen.
@@ -145,9 +145,7 @@ pub fn addon_link(text: &str) -> Option<Url> {
 
 impl AppModel {
     pub fn plugins(&self) -> Vec<Plugin> {
-        let addons = self.ctx.profile.addons.iter();
-        let there = addons.filter(|addon| !is_local_files(addon));
-        there.cloned().map(Plugin).collect()
+        self.there().cloned().map(Plugin).collect()
     }
 
     /// The lists of addons there are, each for all kinds where it can be.
