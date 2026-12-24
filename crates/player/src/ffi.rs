@@ -33,8 +33,17 @@ pub struct RawEndFile {
     // More follows, which isn't read.
 }
 
+#[repr(C)]
+pub struct RawLog {
+    pub prefix: *const c_char,
+    pub level: *const c_char,
+    pub text: *const c_char,
+    pub log_level: c_int,
+}
+
 pub mod event {
     pub const SHUTDOWN: i32 = 1;
+    pub const LOG_MESSAGE: i32 = 2;
     pub const COMMAND_REPLY: i32 = 5;
     pub const START_FILE: i32 = 6;
     pub const END_FILE: i32 = 7;
@@ -85,6 +94,7 @@ functions! {
     error_string: fn(c_int) -> *const c_char;
     set_option_string: fn(*mut Handle, *const c_char, *const c_char) -> c_int;
     command_async: fn(*mut Handle, u64, *mut *const c_char) -> c_int;
+    request_log_messages: fn(*mut Handle, *const c_char) -> c_int;
     observe_property: fn(*mut Handle, u64, *const c_char, c_int) -> c_int;
     wait_event: fn(*mut Handle, f64) -> *mut RawEvent;
 }

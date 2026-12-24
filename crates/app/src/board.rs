@@ -1,0 +1,299 @@
+//! The first page: what was left halfway, then a row for each catalog.
+
+use std::{collections::HashMap, ops::Range};
+
+use bridge::{Field, Resume, Row, RowState, Title, keep_ready};
+use gpui::{
+    AnyElement, Context, FontWeight, IntoElement, ScrollHandle, SharedString, Window, div,
+    prelude::*, px,
+};
+use url::Url;
+use zen::{
+    ActiveTheme, Button, EmptyState, Icon, ScrollArea, Skeleton, TextSize, ZenTextExt, virtual_rows,
+};
+
+use crate::{
+    card::{self, Card},
+    frame::{MARGIN, TOP},
+    root::{Page, Root},
+    shelf::{GAP, Shelf},
+};
+
+const HEAD: f32 = 44.0;
+const ROW: f32 = HEAD + card::HEIGHT + 32.0;
+/// Rows asked for beyond those in view, so that scrolling down finds them filled.
+const AHEAD: usize = 5;
+const STILL: (f32, f32) = (320.0, 180.0);
+
+#[derive(Default)]
+pub struct Board {
+    pub rows: Vec<Row>,
+    resumes: Vec<Resume>,
+    scroll: ScrollHandle,
+    shelves: HashMap<String, Shelf>,
+    /// The last row in view, of `rows`.
+    seen_to: usize,
+}
+
+impl Board {
+    /// The rows that should be filled by now.
+    pub fn wanted(&self) -> Range<usize> {
+        0..(self.seen_to.max(2) + AHEAD).min(self.rows.len().max(1))
+    }
+
+    pub fn loading(&self) -> bool {
+        self.rows
+            .iter()
+            .any(|row| matches!(row.state, RowState::Loading))
+    }
+
+    /// Rows with something to show or to say, by their place in `rows`.
+    fn shown(&self) -> Vec<usize> {
+        (0..self.rows.len())
+            .filter(|&at| !matches!(&self.rows[at].state, RowState::Ready(none) if none.is_empty()))
+            .collect()
+    }
+}
+
+/// A wide picture of a title. Cinemeta serves one for every IMDb id, and it's Stremio's own.
+pub fn still(title: &Title) -> Option<Url> {
+    let id = title.imdb.as_ref()?;
+    format!("https://images.metahub.space/background/small/{id}/img")
+        .parse()
+        .ok()
+}
+
+impl Root {
+    pub fn read_board(&mut self, cx: &mut Context<Self>) {
+        let (rows, resumes) = self
+            .bridge
+            .read(|model| (model.board_rows(), model.resumes()));
+        self.board.rows = keep_ready(&self.board.rows, rows);
+        self.board.resumes = resumes;
+        self.fill_board(cx);
+    }
+
+    /// Asks for the rows that are wanted and that nobody has asked for.
+    fn fill_board(&mut self, _: &mut Context<Self>) {
+        let wanted = self.board.wanted();
+        let waiting = |row: &Row| matches!(row.state, RowState::Waiting);
+        if self
+            .board
+            .rows
+            .get(wanted.clone())
+            .is_some_and(|rows| rows.iter().any(waiting))
+        {
+            self.bridge.load_rows(Field::Board, wanted);
+        }
+    }
+
+    pub fn board_page(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let shown = self.board.shown();
+        if shown.is_empty() && self.board.resumes.is_empty() {
+            return div()
+                .size_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(
+                    EmptyState::new("Nothing on Board yet")
+                        .icon(Icon::path("home.svg"))
+                        .description("Sign in to bring your addons and library here.")
+                        .child(Button::new("sign-in").child("Sign in").on_click(
+                            cx.listener(|this, _, window, cx| this.go(Page::Account, window, cx)),
+                        )),
+                )
+                .into_any_element();
+        }
+        let resumes = self.resume_row(window, cx);
+        let rows = virtual_rows(&self.board.scroll, shown.len(), px(ROW), window);
+        if let Some(&last) = shown.get(rows.range.end.saturating_sub(1))
+            && last > self.board.seen_to
+        {
+            // `virtual_rows` goes some rows past those in view already.
+            self.board.seen_to = last.saturating_sub(AHEAD);
+            self.fill_board(cx);
+        }
+        let drawn: Vec<_> = rows
+            .range
+            .clone()
+            .map(|at| self.board_row(shown[at], window, cx))
+            .collect();
+        ScrollArea::new("board")
+            .track_scroll(&self.board.scroll)
+            .size_full()
+            .child(
+                div()
+                    .pt(px(TOP + 24.0))
+                    .pb(px(MARGIN))
+                    .children(resumes)
+                    .child(div().h(rows.before))
+                    .children(drawn)
+                    .child(div().h(rows.after)),
+            )
+            .into_any_element()
+    }
+
+    fn resume_row(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
+        if self.board.resumes.is_empty() {
+            return None;
+        }
+        let shelf = self.board.shelves.entry(String::new()).or_default().clone();
+        let (this, art) = (cx.weak_entity(), self.art.clone());
+        let resumes = &self.board.resumes;
+        let row = shelf.draw(
+            "resume",
+            resumes.len(),
+            STILL,
+            MARGIN,
+            |at, window, cx| {
+                let resume = &resumes[at];
+                let mut card =
+                    Card::poster(format!("resume-{at}"), &resume.title, resume.title.shape);
+                card.size = STILL;
+                card.picture = still(&resume.title);
+                card.progress = Some(resume.progress);
+                card.named = true;
+                card.note = Some(match episode(&resume.video) {
+                    Some((season, number)) => {
+                        format!("S{season} E{number} · {} min left", resume.minutes_left)
+                    }
+                    None => format!("{} min left", resume.minutes_left),
+                });
+                let (this, title, video) =
+                    (this.clone(), resume.title.clone(), resume.video.clone());
+                card.draw(
+                    &art,
+                    move |window, cx| {
+                        let _ = this.update(cx, |this, cx| {
+                            this.open(title.clone(), Some(video.clone()), window, cx);
+                        });
+                    },
+                    window,
+                    cx,
+                )
+            },
+            window,
+            cx,
+        );
+        Some(
+            div()
+                .pb(px(32.0))
+                .child(head("Continue watching", "", cx))
+                .child(row)
+                .into_any_element(),
+        )
+    }
+
+    fn board_row(&mut self, at: usize, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let shelf = self
+            .board
+            .shelves
+            .entry(self.board.rows[at].key.clone())
+            .or_default()
+            .clone();
+        let row = &self.board.rows[at];
+        let body = match &row.state {
+            RowState::Ready(titles) => {
+                let shape = titles.first().map(|title| title.shape).unwrap_or_default();
+                let (this, art) = (cx.weak_entity(), self.art.clone());
+                shelf
+                    .draw(
+                        format!("row-{at}"),
+                        titles.len(),
+                        (card::width(shape), card::HEIGHT),
+                        MARGIN,
+                        |n, window, cx| {
+                            let title = &titles[n];
+                            let (this, opens) = (this.clone(), title.clone());
+                            Card::poster(format!("{at}-{n}"), title, shape).draw(
+                                &art,
+                                move |window, cx| {
+                                    let _ = this.update(cx, |this, cx| {
+                                        this.open(opens.clone(), None, window, cx);
+                                    });
+                                },
+                                window,
+                                cx,
+                            )
+                        },
+                        window,
+                        cx,
+                    )
+                    .into_any_element()
+            }
+            RowState::Failed(why) => div()
+                .px(px(MARGIN))
+                .text(TextSize::Sm)
+                .text_color(cx.theme().tokens.muted_foreground.color(1.0))
+                .child(format!("{} didn't answer: {why}", row.addon))
+                .into_any_element(),
+            RowState::Waiting | RowState::Loading => waiting(&format!("wait-{at}")),
+        };
+        div()
+            .h(px(ROW))
+            .child(head(row.name.clone(), row.addon.clone(), cx))
+            .child(body)
+            .into_any_element()
+    }
+}
+
+/// A row of nothing yet, in the shape of what's coming.
+pub fn waiting(id: &str) -> AnyElement {
+    div()
+        .px(px(MARGIN))
+        .flex()
+        .gap(px(GAP))
+        .overflow_hidden()
+        .children((0..12).map(|n| {
+            Skeleton::new(SharedString::from(format!("{id}-{n}")))
+                .flex_none()
+                .w(px(168.0))
+                .h(px(card::HEIGHT))
+                .rounded(px(10.0))
+        }))
+        .into_any_element()
+}
+
+pub fn head(
+    name: impl Into<SharedString>,
+    from: impl Into<SharedString>,
+    cx: &gpui::App,
+) -> gpui::Div {
+    div()
+        .h(px(HEAD))
+        .px(px(MARGIN))
+        .flex()
+        .items_baseline()
+        .gap(px(10.0))
+        .child(
+            div()
+                .text(TextSize::Lg)
+                .font_weight(FontWeight::SEMIBOLD)
+                .tracking_tight()
+                .child(name.into()),
+        )
+        .child(
+            div()
+                .text(TextSize::Xs)
+                .text_color(cx.theme().tokens.muted_foreground.color(1.0))
+                .child(from.into()),
+        )
+}
+
+/// The season and number in an episode's IMDb id: `tt0903747:2:5`. Others count in ways of their
+/// own.
+pub fn episode(id: &str) -> Option<(u32, u32)> {
+    let mut parts = id.strip_prefix("tt")?.split(':').skip(1);
+    Some((parts.next()?.parse().ok()?, parts.next()?.parse().ok()?))
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn reads_an_episode_out_of_its_id() {
+        assert_eq!(super::episode("tt0903747:2:5"), Some((2, 5)));
+        assert_eq!(super::episode("kitsu:123:5"), None);
+        assert_eq!(super::episode("tt0111161"), None);
+    }
+}

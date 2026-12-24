@@ -8,7 +8,7 @@ use stremio_core::{
     },
     types::{
         library::LibraryItem,
-        resource::{MetaItemPreview, PosterShape},
+        resource::{MetaItem, MetaItemPreview, PosterShape},
     },
 };
 use url::Url;
@@ -69,6 +69,29 @@ pub struct Resume {
     pub minutes_left: u32,
 }
 
+/// What a title's own page shows.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Details {
+    pub title: Title,
+    pub backdrop: Option<Url>,
+    pub runtime: Option<String>,
+    pub genres: Vec<String>,
+    /// In order; the specials last. Empty for a film.
+    pub episodes: Vec<Episode>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Episode {
+    /// What the stream addons know it by.
+    pub id: String,
+    pub name: String,
+    pub season: u32,
+    pub number: u32,
+    pub about: Option<String>,
+    pub still: Option<Url>,
+    pub released: Option<chrono::DateTime<chrono::Utc>>,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Addon {
     pub id: String,
@@ -92,6 +115,31 @@ impl AppModel {
             .iter()
             .map(|item| resume(&item.library_item))
             .collect()
+    }
+
+    /// What the title opened last is, from the first addon that knew. None while they're asked.
+    pub fn details(&self) -> Option<Result<Details, String>> {
+        let answers = &self.meta_details.meta_items;
+        let ready = |answer: &'_ _| match answer {
+            Some(Loadable::Ready(item)) => Some(details(item)),
+            _ => None,
+        };
+        if let Some(found) = answers.iter().find_map(|answer| ready(&answer.content)) {
+            return Some(Ok(found));
+        }
+        let waiting = |content: &Option<Loadable<_, ResourceError>>| {
+            matches!(content, None | Some(Loadable::Loading))
+        };
+        if self.meta_details.selected.is_none() || answers.iter().any(|a| waiting(&a.content)) {
+            return None;
+        }
+        Some(Err(answers
+            .iter()
+            .find_map(|answer| answer.content.as_ref()?.err())
+            .map_or_else(
+                || "None of your addons describes this title.".to_owned(),
+                ToString::to_string,
+            )))
     }
 
     pub fn addons(&self) -> Vec<Addon> {
@@ -204,6 +252,42 @@ fn title(item: &MetaItemPreview) -> Title {
         shape: shape(&item.poster_shape),
         rating: link.map(|link| link.name.clone()).filter(|r| !r.is_empty()),
         about: item.description.clone(),
+    }
+}
+
+fn details(item: &MetaItem) -> Details {
+    let about = &item.preview;
+    let mut episodes: Vec<_> = item
+        .videos
+        .iter()
+        .filter_map(|video| {
+            let info = video.series_info.as_ref()?;
+            Some(Episode {
+                id: video.id.clone(),
+                name: video.title.clone(),
+                season: info.season,
+                number: info.episode,
+                about: video.overview.clone().filter(|text| !text.is_empty()),
+                still: video
+                    .thumbnail
+                    .as_deref()
+                    .and_then(|link| link.parse().ok()),
+                released: video.released,
+            })
+        })
+        .collect();
+    episodes.sort_by_key(|episode| (episode.season == 0, episode.season, episode.number));
+    Details {
+        title: title(about),
+        backdrop: about.background.clone(),
+        runtime: about.runtime.clone().filter(|text| !text.is_empty()),
+        genres: about
+            .links
+            .iter()
+            .filter(|link| link.category.eq_ignore_ascii_case("genres"))
+            .map(|link| link.name.clone())
+            .collect(),
+        episodes,
     }
 }
 

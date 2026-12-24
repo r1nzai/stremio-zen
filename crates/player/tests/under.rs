@@ -81,7 +81,10 @@ fn stays_exactly_under() {
         together("shown again");
 
         drop(video);
-        assert!(IsWindow(Some(app)).as_bool(), "the app's window went with it");
+        assert!(
+            IsWindow(Some(app)).as_bool(),
+            "the app's window went with it"
+        );
         assert!(!IsWindow(Some(picture)).as_bool());
         SetWindowPos(app, None, 10, 10, 300, 300, SWP_NOZORDER).unwrap();
         DestroyWindow(app).unwrap();

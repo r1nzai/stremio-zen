@@ -11,7 +11,7 @@ use std::{
 
 use crate::{
     Failure, Library, Phase, State, Track,
-    ffi::{Format, Handle, RawEndFile, RawEvent, RawProperty, c, end, event},
+    ffi::{Format, Handle, RawEndFile, RawEvent, RawLog, RawProperty, c, end, event},
 };
 
 /// Something to play.
@@ -139,6 +139,8 @@ impl Player {
             unsafe { (functions.terminate_destroy)(handle) };
             return Err(Failure::from_code(code, library.error(code)));
         }
+        // SAFETY: mpv copies the level's name.
+        unsafe { (functions.request_log_messages)(handle, c("warn").as_ptr()) };
         for (name, format) in OBSERVED {
             // SAFETY: mpv copies the name.
             unsafe { (functions.observe_property)(handle, 0, c(name).as_ptr(), *format as i32) };
@@ -224,7 +226,8 @@ impl Player {
     }
 
     pub fn set_volume(&self, volume: f64) {
-        self.mpv.set("volume", &volume.clamp(0.0, 130.0).to_string());
+        self.mpv
+            .set("volume", &volume.clamp(0.0, 130.0).to_string());
     }
 
     pub fn set_muted(&self, muted: bool) {
@@ -275,7 +278,10 @@ impl Mpv {
         };
         if code < 0 {
             // An older or a leaner mpv: it does without.
-            tracing::warn!("mpv doesn't take {name}={value}: {}", self.library.error(code));
+            tracing::warn!(
+                "mpv doesn't take {name}={value}: {}",
+                self.library.error(code)
+            );
         }
     }
 
@@ -350,6 +356,15 @@ impl Mpv {
             event::COMMAND_REPLY if event.error < 0 => {
                 tracing::debug!("mpv refused a command: {}", self.library.error(event.error));
             }
+            event::LOG_MESSAGE => {
+                // SAFETY: this event's data is an `mpv_event_log_message`, and its parts are strings.
+                let (from, text) = unsafe {
+                    let log = &*event.data.cast::<RawLog>();
+                    (CStr::from_ptr(log.prefix), CStr::from_ptr(log.text))
+                };
+                let text = without_links(text.to_string_lossy().trim_end());
+                tracing::info!("mpv {}: {text}", from.to_string_lossy());
+            }
             event::PROPERTY_CHANGE => {
                 // SAFETY: this event's data is an `mpv_event_property`.
                 let property = unsafe { &*event.data.cast::<RawProperty>() };
@@ -362,6 +377,17 @@ impl Mpv {
             _ => {}
         }
     }
+}
+
+/// `text` with its web addresses taken out: a stream's is a credential, and logs get passed on.
+fn without_links(text: &str) -> String {
+    text.split(' ')
+        .map(|word| match word.find("://") {
+            Some(_) => "<link>",
+            None => word,
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 /// A property's value; None when it has none just now.
@@ -453,7 +479,11 @@ impl State {
             }
             "dwidth" | "dheight" => {
                 let (mut width, mut height) = self.size.unwrap_or_default();
-                let side = if name == "dwidth" { &mut width } else { &mut height };
+                let side = if name == "dwidth" {
+                    &mut width
+                } else {
+                    &mut height
+                };
                 *side = value.int() as u32;
                 self.size = (width > 0 || height > 0).then_some((width, height));
             }
@@ -466,5 +496,17 @@ impl State {
             "frame-drop-count" => self.dropped_frames = value.int(),
             _ => {}
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn logs_no_links() {
+        let text = "Failed to open 'https://a.example/key/film.mkv?t=1'. Trying again";
+        assert_eq!(
+            super::without_links(text),
+            "Failed to open <link> Trying again"
+        );
     }
 }

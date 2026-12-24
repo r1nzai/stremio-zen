@@ -1,1 +1,134 @@
-fn main() {}
+//! Stremio Zen: the app. See `specs/`.
+
+// No console window beside a finished build's.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+mod account;
+mod art;
+mod board;
+mod card;
+mod frame;
+mod measure;
+mod root;
+mod search;
+mod shelf;
+mod speed;
+mod title;
+mod watch;
+
+use std::{borrow::Cow, fs, path::PathBuf, sync::Mutex, time::Instant};
+
+use gpui::{App, AppContext, Bounds, TitlebarOptions, WindowBounds, WindowOptions, px, size};
+
+struct Assets;
+
+macro_rules! assets {
+    ($($name:literal),* $(,)?) => {
+        impl gpui::AssetSource for Assets {
+            fn load(&self, path: &str) -> gpui::Result<Option<Cow<'static, [u8]>>> {
+                Ok(match path {
+                    $($name => Some(Cow::Borrowed(include_bytes!(concat!("../assets/", $name)))),)*
+                    _ => None,
+                })
+            }
+
+            fn list(&self, _: &str) -> gpui::Result<Vec<gpui::SharedString>> {
+                Ok(vec![$($name.into()),*])
+            }
+        }
+    };
+}
+
+assets!(
+    "fullscreen.svg",
+    "gauge.svg",
+    "home.svg",
+    "maximize.svg",
+    "minimize.svg",
+    "person.svg",
+    "restore.svg",
+    "subtitles.svg",
+    "topo.svg",
+    "windowed.svg",
+);
+
+/// Where everything this app keeps is: `STREMIO_ZEN_DATA`, or the system's place for such things.
+fn data_folder() -> PathBuf {
+    std::env::var_os("STREMIO_ZEN_DATA").map_or_else(
+        || {
+            dirs::data_local_dir()
+                .unwrap_or_else(std::env::temp_dir)
+                .join("stremio-zen")
+        },
+        PathBuf::from,
+    )
+}
+
+/// Into `log.txt` beside the data, from the start each time. Addresses never go in: addon links
+/// and stream links are credentials.
+fn log_to(folder: &std::path::Path) {
+    let filter = tracing_subscriber::EnvFilter::try_from_env("STREMIO_ZEN_LOG")
+        .unwrap_or_else(|_| "warn,stremio_zen=info,bridge=info,player=info".into());
+    let log = tracing_subscriber::fmt().with_env_filter(filter);
+    match fs::File::create(folder.join("log.txt")) {
+        Ok(file) => log.with_ansi(false).with_writer(Mutex::new(file)).init(),
+        Err(_) => log.init(),
+    }
+}
+
+fn main() {
+    let started = Instant::now();
+    let folder = data_folder();
+    if let Err(error) = fs::create_dir_all(&folder) {
+        eprintln!("{} can't be made: {error}", folder.display());
+    }
+    log_to(&folder);
+    let (bridge, changes) = match bridge::Bridge::start(&folder) {
+        Ok(started) => started,
+        Err(error) => {
+            tracing::error!("core didn't start: {}", error.0);
+            eprintln!("Stremio Zen can't start: {}", error.0);
+            std::process::exit(1);
+        }
+    };
+
+    gpui_platform::application()
+        .with_assets(Assets)
+        .run(move |cx: &mut App| {
+            zen::init(cx);
+            let options = WindowOptions {
+                window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
+                    None,
+                    size(px(1320.0), px(840.0)),
+                    cx,
+                ))),
+                window_min_size: Some(size(px(720.0), px(480.0))),
+                titlebar: Some(TitlebarOptions {
+                    title: Some("Stremio Zen".into()),
+                    // The app draws its own.
+                    appears_transparent: true,
+                    traffic_light_position: None,
+                }),
+                window_decorations: Some(gpui::WindowDecorations::Client),
+                app_id: Some("stremio-zen".into()),
+                ..Default::default()
+            };
+            let opened = cx.open_window(options, move |window, cx| {
+                cx.new(|cx| root::Root::new(bridge, changes, folder, started, window, cx))
+            });
+            cx.spawn(async move |cx| {
+                if let Err(error) = opened.await {
+                    tracing::error!("no window: {error:#}");
+                    cx.update(|cx| cx.quit());
+                }
+            })
+            .detach();
+            cx.on_window_closed(|cx, _| {
+                if cx.windows().is_empty() {
+                    cx.quit();
+                }
+            })
+            .detach();
+            cx.activate(true);
+        });
+}

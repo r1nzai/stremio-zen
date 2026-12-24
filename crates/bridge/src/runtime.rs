@@ -9,20 +9,31 @@ use futures::{
 use stremio_core::{
     constants::{
         CONTENT_SETTINGS_STORAGE_KEY, DISMISSED_EVENTS_STORAGE_KEY, LIBRARY_RECENT_STORAGE_KEY,
-        LIBRARY_STORAGE_KEY, NOTIFICATIONS_STORAGE_KEY, PROFILE_STORAGE_KEY,
+        LIBRARY_STORAGE_KEY, META_RESOURCE_NAME, NOTIFICATIONS_STORAGE_KEY, PROFILE_STORAGE_KEY,
         SEARCH_HISTORY_STORAGE_KEY, STREAM_PRESETS_STORAGE_KEY, STREAMING_SERVER_URLS_STORAGE_KEY,
         STREAMS_STORAGE_KEY,
     },
-    models::{catalogs_with_extra::Selected, ctx::Ctx},
+    models::{
+        catalogs_with_extra::Selected,
+        ctx::{Ctx, CtxError},
+        meta_details,
+    },
     runtime::{
         Env, EnvError, Runtime, RuntimeAction, RuntimeEvent,
         msg::{Action, ActionCatalogsWithExtra, ActionCtx, ActionLoad, Event},
     },
     types::{
-        addon::ExtraValue, api::AuthRequest, content_settings::ContentSettingsBucket,
-        events::DismissedEventsBucket, library::LibraryBucket, notifications::NotificationsBucket,
-        profile::Profile, search_history::SearchHistoryBucket, server_urls::ServerUrlsBucket,
-        stream_presets::StreamPresetsBucket, streams::StreamsBucket,
+        addon::{ExtraValue, ResourcePath},
+        api::AuthRequest,
+        content_settings::ContentSettingsBucket,
+        events::DismissedEventsBucket,
+        library::LibraryBucket,
+        notifications::NotificationsBucket,
+        profile::Profile,
+        search_history::SearchHistoryBucket,
+        server_urls::ServerUrlsBucket,
+        stream_presets::StreamPresetsBucket,
+        streams::StreamsBucket,
     },
 };
 
@@ -43,6 +54,15 @@ pub enum Change {
 
 #[derive(Debug)]
 pub struct StartError(pub String);
+
+/// What core says went wrong, in words.
+pub fn error_text(error: &CtxError) -> String {
+    match error {
+        CtxError::API(error) => error.message.clone(),
+        CtxError::Env(error) => error.message(),
+        CtxError::Other(error) => error.message(),
+    }
+}
 
 /// Core, running.
 #[derive(Clone)]
@@ -121,6 +141,19 @@ impl Bridge {
         self.dispatch(Some(Field::Board), Action::Unload);
         self.open_board();
         self.load_rows(Field::Board, rows);
+    }
+
+    /// Asks the addons about one title; [`AppModel::details`] has what they say. No streams: those
+    /// are asked for apart, and later (see `specs/browse.md`).
+    pub fn open_title(&self, kind: &str, id: &str) {
+        self.dispatch(
+            Some(Field::MetaDetails),
+            Action::Load(ActionLoad::MetaDetails(meta_details::Selected {
+                meta_path: ResourcePath::without_extra(META_RESOURCE_NAME, kind, id),
+                stream_path: None,
+                guess_stream: false,
+            })),
+        );
     }
 
     /// How long each addon takes, the slowest first.

@@ -1,0 +1,160 @@
+//! A row that scrolls sideways, drawing only what's in view.
+
+use std::{
+    cell::Cell,
+    rc::Rc,
+    time::{Duration, Instant},
+};
+
+use gpui::{
+    AnyElement, App, Div, ElementId, IntoElement, Pixels, ScrollHandle, SharedString, Window, div,
+    point, prelude::*, px,
+};
+use zen::{Button, ButtonSize, ButtonVariant, Icon, IconName, ease, virtual_columns};
+
+const GLIDE: Duration = Duration::from_millis(420);
+pub const GAP: f32 = 16.0;
+
+/// Where a row is, kept from one frame to the next.
+#[derive(Clone, Default)]
+pub struct Shelf {
+    scroll: ScrollHandle,
+    glide: Rc<Cell<Option<Glide>>>,
+}
+
+#[derive(Clone, Copy)]
+struct Glide {
+    from: Pixels,
+    to: Pixels,
+    since: Instant,
+}
+
+impl Shelf {
+    /// A screenful further, `ahead` or back, ending on a whole item.
+    fn page(&self, ahead: bool, item: Pixels, window: &Window) {
+        let now = self
+            .glide
+            .get()
+            .map_or(self.scroll.offset().x, |glide| glide.to);
+        let items = (self.scroll.bounds().size.width / item).floor().max(1.0);
+        let to = now + item * if ahead { -items } else { items };
+        let to = item * f32::from(to / item).round();
+        self.glide.set(Some(Glide {
+            from: self.scroll.offset().x,
+            to: to.clamp(-self.scroll.max_offset().x, px(0.0)),
+            since: Instant::now(),
+        }));
+        window.request_animation_frame();
+    }
+
+    fn step(&self, window: &Window) {
+        let Some(glide) = self.glide.get() else {
+            return;
+        };
+        let t = (glide.since.elapsed().as_secs_f32() / GLIDE.as_secs_f32()).min(1.0);
+        let x = glide.from + (glide.to - glide.from) * ease::out()(t);
+        self.scroll.set_offset(point(x, self.scroll.offset().y));
+        if t < 1.0 {
+            window.request_animation_frame();
+        } else {
+            self.glide.set(None);
+        }
+    }
+
+    /// `count` items `width` wide and `height` tall, `draw` making those in view, `margin` in from
+    /// the left. Arrows show at its ends while the pointer is over it.
+    #[allow(clippy::too_many_arguments)]
+    pub fn draw(
+        &self,
+        id: impl Into<SharedString>,
+        count: usize,
+        (width, height): (f32, f32),
+        margin: f32,
+        draw: impl FnMut(usize, &mut Window, &mut App) -> AnyElement,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Div {
+        self.step(window);
+        let id = id.into();
+        let mut draw = draw;
+        let item = px(width + GAP);
+        let shown = virtual_columns(&self.scroll, count, item, window);
+        let items: Vec<_> = shown
+            .range
+            .clone()
+            .map(|at| {
+                div()
+                    .flex_none()
+                    .w(item)
+                    .child(draw(at, window, cx))
+                    .into_any_element()
+            })
+            .collect();
+        let (offset, most) = (self.scroll.offset().x, self.scroll.max_offset().x);
+        let group = SharedString::from(format!("{id}-row"));
+        let arrow = |ahead: bool, shown: bool| {
+            shown.then(|| {
+                let (shelf, group) = (self.clone(), group.clone());
+                let button = Button::new(ElementId::from((id.clone(), usize::from(ahead))))
+                    .variant(ButtonVariant::Secondary)
+                    .size(ButtonSize::Icon)
+                    .label(if ahead { "Further" } else { "Back" })
+                    .focusable(false)
+                    .rounded_full()
+                    .child(
+                        Icon::new(if ahead {
+                            IconName::ChevronRight
+                        } else {
+                            IconName::ChevronLeft
+                        })
+                        .size(px(20.0)),
+                    )
+                    .on_click(move |_, window, _| {
+                        shelf.page(ahead, item, window);
+                        window.refresh();
+                    });
+                let place = div()
+                    .absolute()
+                    .top(px((height - 40.0) / 2.0))
+                    .opacity(0.0)
+                    .group_hover(group, |s| s.opacity(1.0))
+                    .child(button);
+                if ahead {
+                    place.right(px(16.0))
+                } else {
+                    place.left(px(16.0))
+                }
+            })
+        };
+        let (back, ahead) = (
+            arrow(false, offset < px(-1.0)),
+            arrow(true, most > px(0.0) && offset > -most + px(1.0)),
+        );
+        let glide = self.glide.clone();
+        div()
+            .relative()
+            .group(group)
+            .child(
+                div()
+                    .id(id)
+                    .flex()
+                    // Room for a card to grow in when pointed at.
+                    .py(px(8.0))
+                    .my(px(-8.0))
+                    .overflow_x_scroll()
+                    .restrict_scroll_to_axis()
+                    .track_scroll(&self.scroll)
+                    // The wheel wins over an arrow's glide.
+                    .on_scroll(move |event, _, _| {
+                        if event.delta.pixel_delta(px(1.0)).x != px(0.0) {
+                            glide.set(None);
+                        }
+                    })
+                    .child(div().flex_none().w(px(margin) + shown.before))
+                    .children(items)
+                    .child(div().flex_none().w(px(margin - GAP) + shown.after)),
+            )
+            .children(back)
+            .children(ahead)
+    }
+}

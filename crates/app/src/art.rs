@@ -1,0 +1,307 @@
+//! Posters and backdrops: fetched once, kept on disk, decoded at the size they're shown, and only
+//! so many of them in memory (specs/00-bar.md, B5).
+
+use std::{
+    collections::{HashMap, hash_map::DefaultHasher},
+    fs,
+    hash::{Hash, Hasher},
+    path::{Path, PathBuf},
+    sync::Arc,
+    time::{Duration, Instant, SystemTime},
+};
+
+use gpui::{Context, ImageFrame, Pixels, RenderImage, Size, Window};
+use tokio::{runtime::Handle, sync::Semaphore};
+use url::Url;
+
+/// Decoded, in bytes. A 168 px poster at 150% is 0.4 MB.
+const IN_MEMORY: usize = 64 << 20;
+const ON_DISK: u64 = 300 << 20;
+/// Shown less than this long ago, it's likely still on screen.
+const IN_USE: Duration = Duration::from_secs(3);
+const FADE: f32 = 0.18;
+
+pub struct Art {
+    pictures: HashMap<Key, Picture>,
+    bytes: usize,
+    loader: Loader,
+}
+
+#[derive(Clone, PartialEq, Eq, Hash)]
+struct Key {
+    link: Url,
+    /// Device pixels.
+    width: u32,
+    height: u32,
+}
+
+struct Picture {
+    state: State,
+    used: Instant,
+}
+
+enum State {
+    Loading,
+    Ready(Arc<RenderImage>, usize, Instant),
+    Missing,
+}
+
+/// What there is to draw now.
+pub enum Look {
+    Loading,
+    /// With how far it has faded in, from 0 to 1.
+    Ready(Arc<RenderImage>, f32),
+    Missing,
+}
+
+#[derive(Clone)]
+struct Loader {
+    http: reqwest::Client,
+    tokio: Handle,
+    folder: PathBuf,
+    /// How many are fetched, and how many decoded, at once.
+    fetching: Arc<Semaphore>,
+    decoding: Arc<Semaphore>,
+}
+
+impl Art {
+    pub fn new(folder: PathBuf, tokio: Handle) -> Self {
+        let _ = fs::create_dir_all(&folder);
+        tokio.spawn_blocking({
+            let folder = folder.clone();
+            move || prune(&folder, ON_DISK)
+        });
+        Self {
+            pictures: HashMap::new(),
+            bytes: 0,
+            loader: Loader {
+                http: reqwest::Client::builder()
+                    .user_agent(concat!("stremio-zen/", env!("CARGO_PKG_VERSION")))
+                    .connect_timeout(Duration::from_secs(8))
+                    .timeout(Duration::from_secs(30))
+                    .build()
+                    .unwrap_or_default(),
+                tokio,
+                folder,
+                fetching: Arc::new(Semaphore::new(16)),
+                decoding: Arc::new(Semaphore::new(3)),
+            },
+        }
+    }
+
+    /// The picture at `link`, to fill `size`; asks for it if it isn't here.
+    pub fn get(
+        &mut self,
+        link: &Url,
+        size: Size<Pixels>,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Look {
+        let device = |length: Pixels| (f32::from(length) * window.scale_factor()).ceil() as u32;
+        let key = Key {
+            link: link.clone(),
+            width: device(size.width).max(1),
+            height: device(size.height).max(1),
+        };
+        if let Some(picture) = self.pictures.get_mut(&key) {
+            picture.used = Instant::now();
+            return match &picture.state {
+                State::Loading => Look::Loading,
+                State::Missing => Look::Missing,
+                State::Ready(image, _, since) => {
+                    let faded = (since.elapsed().as_secs_f32() / FADE).min(1.0);
+                    if faded < 1.0 {
+                        window.request_animation_frame();
+                    }
+                    Look::Ready(image.clone(), faded)
+                }
+            };
+        }
+        self.pictures.insert(
+            key.clone(),
+            Picture {
+                state: State::Loading,
+                used: Instant::now(),
+            },
+        );
+        let loader = self.loader.clone();
+        let job = loader.tokio.clone().spawn({
+            let key = key.clone();
+            async move { loader.load(&key).await }
+        });
+        cx.spawn(async move |this, cx| {
+            let frame = job.await.ok().flatten();
+            let _ = this.update(cx, |this, cx| this.arrived(key, frame, cx));
+        })
+        .detach();
+        Look::Loading
+    }
+
+    /// Decoded pictures in memory, in bytes.
+    pub fn held(&self) -> usize {
+        self.bytes
+    }
+
+    fn arrived(&mut self, key: Key, frame: Option<ImageFrame>, cx: &mut Context<Self>) {
+        let state = match frame {
+            None => State::Missing,
+            Some(frame) => {
+                let bytes = frame.as_bytes().len();
+                self.bytes += bytes;
+                let image = Arc::new(RenderImage::from_frames([frame]));
+                State::Ready(image, bytes, Instant::now())
+            }
+        };
+        let used = self
+            .pictures
+            .get(&key)
+            .map_or_else(Instant::now, |p| p.used);
+        self.pictures.insert(key, Picture { state, used });
+        self.make_room(cx);
+        cx.notify();
+    }
+
+    /// Lets go of what was shown longest ago, here and on the graphics card.
+    fn make_room(&mut self, cx: &mut Context<Self>) {
+        if self.bytes <= IN_MEMORY {
+            return;
+        }
+        let mut idle: Vec<_> = self
+            .pictures
+            .iter()
+            .filter(|(_, picture)| {
+                matches!(picture.state, State::Ready(..)) && picture.used.elapsed() > IN_USE
+            })
+            .map(|(key, picture)| (picture.used, key.clone()))
+            .collect();
+        idle.sort_by_key(|(used, _)| *used);
+        for (_, key) in idle {
+            // A little further than it must, so that not every new one comes here.
+            if self.bytes <= IN_MEMORY / 4 * 3 {
+                break;
+            }
+            if let Some(Picture {
+                state: State::Ready(image, bytes, _),
+                ..
+            }) = self.pictures.remove(&key)
+            {
+                self.bytes -= bytes;
+                cx.drop_image(image, None);
+            }
+        }
+    }
+}
+
+impl Loader {
+    async fn load(self, key: &Key) -> Option<ImageFrame> {
+        let mut hasher = DefaultHasher::new();
+        key.link.hash(&mut hasher);
+        let file = self.folder.join(format!("{:016x}", hasher.finish()));
+        let bytes = match tokio::fs::read(&file).await {
+            Ok(bytes) => bytes,
+            Err(_) => {
+                let bytes = {
+                    let _turn = self.fetching.acquire().await.ok()?;
+                    self.fetch(&key.link).await?
+                };
+                let _ = tokio::fs::write(&file, &bytes).await;
+                bytes
+            }
+        };
+        let _turn = self.decoding.acquire().await.ok()?;
+        let (width, height) = (key.width, key.height);
+        self.tokio
+            .spawn_blocking(move || decode(&bytes, width, height))
+            .await
+            .ok()
+            .flatten()
+    }
+
+    async fn fetch(&self, link: &Url) -> Option<Vec<u8>> {
+        let answer = self.http.get(link.clone()).send().await.ok()?;
+        let answer = answer.error_for_status().ok()?;
+        Some(answer.bytes().await.ok()?.to_vec())
+    }
+}
+
+/// Cut to fill `width` by `height`, the middle kept, and no larger than it is.
+fn decode(bytes: &[u8], width: u32, height: u32) -> Option<ImageFrame> {
+    let picture = image::load_from_memory(bytes).ok()?;
+    let grow = (width as f32 / picture.width() as f32).max(height as f32 / picture.height() as f32);
+    let shrink = 1.0 / grow.max(1.0);
+    let picture = picture.resize_to_fill(
+        ((width as f32 * shrink) as u32).max(1),
+        ((height as f32 * shrink) as u32).max(1),
+        image::imageops::FilterType::CatmullRom,
+    );
+    let mut pixels = picture.into_rgba8();
+    for pixel in pixels.chunks_exact_mut(4) {
+        pixel.swap(0, 2);
+    }
+    let (width, height) = pixels.dimensions();
+    ImageFrame::from_bgra(width, height, pixels.into_raw(), Duration::ZERO).ok()
+}
+
+/// Deletes the files read longest ago until what's left is within `limit`.
+fn prune(folder: &Path, limit: u64) {
+    let mut files: Vec<(SystemTime, u64, PathBuf)> = fs::read_dir(folder)
+        .into_iter()
+        .flatten()
+        .filter_map(|file| {
+            let file = file.ok()?;
+            let about = file.metadata().ok()?;
+            let used = about.accessed().or_else(|_| about.modified()).ok()?;
+            about.is_file().then(|| (used, about.len(), file.path()))
+        })
+        .collect();
+    files.sort();
+    let mut total: u64 = files.iter().map(|(_, size, _)| size).sum();
+    for (_, size, path) in files {
+        if total <= limit {
+            break;
+        }
+        if fs::remove_file(path).is_ok() {
+            total -= size;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn png(width: u32, height: u32) -> Vec<u8> {
+        let mut file = std::io::Cursor::new(vec![]);
+        image::RgbImage::from_pixel(width, height, image::Rgb([200, 100, 50]))
+            .write_to(&mut file, image::ImageFormat::Png)
+            .unwrap();
+        file.into_inner()
+    }
+
+    #[test]
+    fn decodes_to_the_size_shown_and_never_larger() {
+        let size = |bytes: &[u8], w, h| {
+            let size = decode(bytes, w, h).unwrap().size();
+            (size.width.0, size.height.0)
+        };
+        assert_eq!(size(&png(600, 900), 168, 252), (168, 252));
+        assert_eq!(size(&png(900, 900), 168, 252), (168, 252));
+        // A small one keeps its pixels, in the shape asked for.
+        assert_eq!(size(&png(84, 126), 168, 252), (84, 126));
+        assert!(decode(b"<html>", 10, 10).is_none());
+        let frame = decode(&png(2, 2), 2, 2).unwrap();
+        assert_eq!(&frame.as_bytes()[..4], [50, 100, 200, 255]);
+    }
+
+    #[test]
+    fn keeps_the_disk_within_its_limit() {
+        let folder = tempfile::tempdir().unwrap();
+        for name in ["a", "b", "c"] {
+            fs::write(folder.path().join(name), [0; 100]).unwrap();
+        }
+        prune(folder.path(), 250);
+        assert_eq!(fs::read_dir(folder.path()).unwrap().count(), 2);
+        prune(folder.path(), 250);
+        assert_eq!(fs::read_dir(folder.path()).unwrap().count(), 2);
+    }
+}

@@ -54,7 +54,9 @@ fn test_card(seconds: u32) -> Media {
 
 #[test]
 fn plays_pauses_seeks_and_ends() {
-    let Some((player, changes)) = player() else { return };
+    let Some((player, changes)) = player() else {
+        return;
+    };
     player.load(&test_card(60));
     let state = until(&player, &changes, "showed", |s| {
         s.phase == Phase::Showing && s.time > 0.2 && s.size.is_some()
@@ -67,11 +69,16 @@ fn plays_pauses_seeks_and_ends() {
     until(&player, &changes, "paused", |s| s.paused);
     player.set_volume(40.0);
     player.set_speed(2.0);
-    until(&player, &changes, "took both", |s| s.volume == 40.0 && s.speed == 2.0);
+    until(&player, &changes, "took both", |s| {
+        s.volume == 40.0 && s.speed == 2.0
+    });
     assert_eq!(player.state().phase, Phase::Showing);
 
     // Another file, from the middle, plays on although the last was paused; the volume stays.
-    player.load(&Media { start: 1.5, ..test_card(3) });
+    player.load(&Media {
+        start: 1.5,
+        ..test_card(3)
+    });
     assert_eq!(player.state().phase, Phase::Loading);
     let state = until(&player, &changes, "ended", |s| s.phase == Phase::Ended);
     assert_eq!(state.volume, 40.0);
@@ -81,7 +88,9 @@ fn plays_pauses_seeks_and_ends() {
 
 #[test]
 fn sends_the_headers_and_explains_a_dead_link() {
-    let Some((player, changes)) = player() else { return };
+    let Some((player, changes)) = player() else {
+        return;
+    };
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let url = format!("http://{}/film.mkv", listener.local_addr().unwrap());
     let server = std::thread::spawn(move || {
@@ -106,9 +115,17 @@ fn sends_the_headers_and_explains_a_dead_link() {
         ..Media::default()
     });
     let sent = server.join().unwrap();
-    assert!(sent.contains(&"Referer: https://ref.example/".to_owned()), "{sent:?}");
-    assert!(sent.contains(&"X-List: one, two, three".to_owned()), "{sent:?}");
-    let state = until(&player, &changes, "failed", |s| matches!(s.phase, Phase::Failed(_)));
+    assert!(
+        sent.contains(&"Referer: https://ref.example/".to_owned()),
+        "{sent:?}"
+    );
+    assert!(
+        sent.contains(&"X-List: one, two, three".to_owned()),
+        "{sent:?}"
+    );
+    let state = until(&player, &changes, "failed", |s| {
+        matches!(s.phase, Phase::Failed(_))
+    });
     assert_eq!(state.phase, Phase::Failed(Failure::Link));
 
     // It isn't stuck.

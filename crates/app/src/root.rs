@@ -1,0 +1,352 @@
+//! The window: which page shows, and what the pages know.
+
+use std::{
+    collections::HashMap,
+    path::PathBuf,
+    time::{Duration, Instant},
+};
+
+use bridge::{Addon, Bridge, Change, Event, Field, Title};
+use futures::{StreamExt, channel::mpsc::UnboundedReceiver};
+use gpui::{
+    AppContext, Context, Entity, FocusHandle, IntoElement, KeyDownEvent, ParentElement, Render,
+    SharedString, Styled, Task, Window, WindowBackgroundAppearance, div, prelude::*, px,
+};
+use zen::{ActiveTheme, Backdrop, PageTransition, Toast, Toaster, Tone};
+
+use crate::{
+    account::AccountForm,
+    art::Art,
+    board::Board,
+    search::Search,
+    speed::Speed,
+    title::{Found, TitlePage},
+    watch::{Closed, Watch},
+};
+
+/// How long core's news is gathered before the pages read it: less than two frames, and a burst
+/// of a hundred changes becomes one.
+const GATHER: Duration = Duration::from_millis(25);
+/// How long after an addon's answer changed Board is read again.
+const SETTLE: Duration = Duration::from_millis(500);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Page {
+    Board,
+    Search,
+    Title,
+    Speed,
+    Account,
+}
+
+pub struct Root {
+    pub bridge: Bridge,
+    pub art: Entity<Art>,
+    pub page: Page,
+    before: Vec<Page>,
+    focus: FocusHandle,
+    pub board: Board,
+    pub search: Search,
+    pub title: Option<TitlePage>,
+    /// Streams found lately, by film or episode.
+    pub found: HashMap<String, Found>,
+    pub addons: Vec<Addon>,
+    pub email: Option<String>,
+    /// From the installed AIOStreams addon.
+    pub aiostreams: Option<aiostreams::Client>,
+    pub account: AccountForm,
+    pub speed: Speed,
+    pub watch: Option<Entity<Watch>>,
+    refresh: Option<Task<()>>,
+    _changes: Task<()>,
+}
+
+impl Root {
+    pub fn new(
+        bridge: Bridge,
+        changes: UnboundedReceiver<Change>,
+        folder: PathBuf,
+        started: Instant,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let art = cx.new(|_| Art::new(folder.join("art"), bridge.tokio()));
+        cx.observe(&art, |_, _, cx| cx.notify()).detach();
+        cx.on_app_quit(|this, _| {
+            this.bridge.finish();
+            async {}
+        })
+        .detach();
+        let focus = cx.focus_handle();
+        focus.focus(window, cx);
+        let mut this = Self {
+            art,
+            page: Page::Board,
+            before: vec![],
+            focus,
+            board: Board::default(),
+            search: Search::new(cx),
+            title: None,
+            found: HashMap::new(),
+            addons: vec![],
+            email: None,
+            aiostreams: None,
+            account: AccountForm::default(),
+            speed: Speed::new(started),
+            watch: None,
+            refresh: None,
+            _changes: Self::listen(changes, window, cx),
+            bridge,
+        };
+        this.read_profile();
+        this.bridge.open_board();
+        this.read_board(cx);
+        this.bridge.sync();
+        this
+    }
+
+    fn listen(
+        mut changes: UnboundedReceiver<Change>,
+        window: &Window,
+        cx: &Context<Self>,
+    ) -> Task<()> {
+        cx.spawn_in(window, async move |this, cx| {
+            while let Some(first) = changes.next().await {
+                cx.background_executor().timer(GATHER).await;
+                let mut heard = vec![first];
+                while let Ok(more) = changes.try_recv() {
+                    heard.push(more);
+                }
+                let went = this.update_in(cx, |this, window, cx| this.hear(heard, window, cx));
+                if went.is_err() {
+                    return;
+                }
+            }
+        })
+    }
+
+    fn hear(&mut self, heard: Vec<Change>, window: &mut Window, cx: &mut Context<Self>) {
+        let mut fields: Vec<Field> = vec![];
+        for change in heard {
+            match change {
+                Change::State(new) => fields.extend(new),
+                Change::Event(event) => self.hear_event(*event, window, cx),
+                Change::Refreshed => self.refresh_soon(window, cx),
+            }
+        }
+        if fields.contains(&Field::Ctx) {
+            self.read_profile();
+        }
+        if fields.contains(&Field::Board) || fields.contains(&Field::ContinueWatching) {
+            self.read_board(cx);
+        }
+        if fields.contains(&Field::Search) {
+            self.read_search();
+        }
+        if fields.contains(&Field::MetaDetails) {
+            self.read_title(window, cx);
+        }
+        cx.notify();
+    }
+
+    fn hear_event(&mut self, event: Event, window: &mut Window, cx: &mut Context<Self>) {
+        match event {
+            Event::UserAuthenticated { .. } => {
+                self.account.signing_in = false;
+                self.account.password = String::new();
+                self.bridge.sync();
+                Toast::new("Signed in")
+                    .description("Your addons and library are on their way.")
+                    .show(window, cx);
+                if self.page == Page::Account {
+                    self.go(Page::Board, window, cx);
+                }
+            }
+            Event::AddonsPulledFromAPI { .. } => self.refresh_soon(window, cx),
+            Event::Error { error, .. } => {
+                let text = bridge::error_text(&error);
+                tracing::warn!("core: {text}");
+                if std::mem::take(&mut self.account.signing_in) {
+                    self.account.failed = Some(text);
+                } else if !self.account.is_known(&text) {
+                    Toast::new("Something didn't work")
+                        .description(text)
+                        .tone(Tone::Negative)
+                        .show(window, cx);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// Reads Board again once the news has settled.
+    fn refresh_soon(&mut self, window: &Window, cx: &Context<Self>) {
+        self.refresh = Some(cx.spawn_in(window, async move |this, cx| {
+            cx.background_executor().timer(SETTLE).await;
+            let _ = this.update(cx, |this, _| {
+                this.refresh = None;
+                this.bridge.reload_board(this.board.wanted());
+            });
+        }));
+    }
+
+    fn read_profile(&mut self) {
+        let (addons, email) = self
+            .bridge
+            .read(|model| (model.addons(), model.email().map(str::to_owned)));
+        if addons != self.addons {
+            let account = addons
+                .iter()
+                .find_map(|addon| aiostreams::Account::from_manifest(&addon.link))
+                .or_else(from_environment);
+            if account.as_ref() != self.aiostreams.as_ref().map(|client| client.account()) {
+                self.found.clear();
+                self.aiostreams = account.and_then(|account| aiostreams::Client::new(account).ok());
+            }
+        }
+        (self.addons, self.email) = (addons, email);
+    }
+
+    pub fn busy(&self) -> bool {
+        self.page == Page::Board && self.board.loading()
+            || self.page == Page::Search && self.search.waiting() > 0
+    }
+
+    pub fn can_go_back(&self) -> bool {
+        self.page == Page::Title
+    }
+
+    pub fn go(&mut self, page: Page, window: &mut Window, cx: &mut Context<Self>) {
+        if page == Page::Title && self.page != Page::Title {
+            self.before.push(self.page);
+        }
+        if page != Page::Title {
+            self.before.clear();
+        }
+        if page == Page::Search {
+            self.search.focus.focus(window, cx);
+        }
+        self.page = page;
+        cx.notify();
+    }
+
+    pub fn back(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let page = self.before.pop().unwrap_or(Page::Board);
+        self.title = None;
+        self.page = page;
+        self.focus.focus(window, cx);
+        cx.notify();
+    }
+
+    /// Opens a title's page, on `video` if it's known which episode.
+    pub fn open(
+        &mut self,
+        title: Title,
+        video: Option<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        // The id that every stream addon understands, where there's one.
+        let id = title.imdb.clone().unwrap_or_else(|| title.id.clone());
+        self.bridge.open_title(&title.kind, &id);
+        let film = title.kind == "movie";
+        let video = video.or_else(|| film.then_some(id));
+        self.title = Some(TitlePage::new(title, video.clone()));
+        self.go(Page::Title, window, cx);
+        if let Some(video) = video {
+            self.find_streams(video, window, cx);
+        }
+        self.read_title(window, cx);
+    }
+
+    /// Shows `watch` in place of the pages, which wait behind it.
+    pub fn start_watching(
+        &mut self,
+        watch: Entity<Watch>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        cx.subscribe_in(&watch, window, |this, watch, _: &Closed, window, cx| {
+            this.speed.played(watch.read(cx).started_in());
+            this.watch = None;
+            window.set_background_appearance(WindowBackgroundAppearance::Opaque);
+            this.focus.focus(window, cx);
+            cx.notify();
+        })
+        .detach();
+        self.watch = Some(watch);
+        cx.notify();
+    }
+
+    fn key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let key = &event.keystroke;
+        match key.key.as_str() {
+            "escape" if self.can_go_back() => self.back(window, cx),
+            "f" | "k" if key.modifiers.control => self.search.focus.focus(window, cx),
+            "f11" => window.toggle_fullscreen(),
+            _ => return,
+        }
+        cx.stop_propagation();
+    }
+}
+
+/// An account for testing without the addon installed: `STREMIO_ZEN_AIOSTREAMS` is the addon's
+/// link, as it's installed anywhere else.
+fn from_environment() -> Option<aiostreams::Account> {
+    let link = std::env::var("STREMIO_ZEN_AIOSTREAMS").ok()?;
+    aiostreams::Account::from_manifest(&link.parse().ok()?)
+}
+
+impl Render for Root {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.speed.drawn(&self.board);
+        let t = cx.theme().tokens;
+        let whole = div()
+            .relative()
+            .size_full()
+            .text_color(t.foreground.color(1.0))
+            .font_family("Geist")
+            .text_size(px(14.0))
+            .line_height(px(20.0));
+        if let Some(watch) = &self.watch {
+            return whole.child(watch.clone()).child(Toaster::new());
+        }
+        let page = match self.page {
+            Page::Board => self.board_page(window, cx),
+            Page::Search => self.search_page(window, cx),
+            Page::Title => self.title_page(window, cx),
+            Page::Speed => self.speed_page(window, cx),
+            Page::Account => self.account_page(window, cx),
+        };
+        let which = match (&self.page, &self.title) {
+            (Page::Title, Some(title)) => format!("title {}", title.title.id),
+            (page, _) => format!("{page:?}"),
+        };
+        whole
+            .bg(t.background.color(1.0))
+            .track_focus(&self.focus)
+            .on_key_down(cx.listener(Self::key))
+            .child(Backdrop::contours("topo.svg"))
+            .child(
+                div()
+                    .absolute()
+                    .inset_0()
+                    .flex()
+                    .child(self.side_bar(window, cx))
+                    .child(
+                        div()
+                            .relative()
+                            .flex_1()
+                            .min_w_0()
+                            .h_full()
+                            .child(
+                                PageTransition::new("page", SharedString::from(which))
+                                    .size_full()
+                                    .child(page),
+                            )
+                            .child(self.top_bar(window, cx)),
+                    ),
+            )
+            .child(Toaster::new())
+    }
+}

@@ -17,8 +17,8 @@ use windows::{
         Graphics::{
             Dwm::{
                 DWM_WINDOW_CORNER_PREFERENCE, DWMWA_BORDER_COLOR, DWMWA_COLOR_NONE,
-                DWMWA_TRANSITIONS_FORCEDISABLED, DWMWA_WINDOW_CORNER_PREFERENCE,
-                DWMWCP_DONOTROUND, DWMWCP_ROUND, DWMWINDOWATTRIBUTE, DwmSetWindowAttribute,
+                DWMWA_TRANSITIONS_FORCEDISABLED, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND,
+                DWMWCP_ROUND, DWMWINDOWATTRIBUTE, DwmSetWindowAttribute,
             },
             Gdi::{BLACK_BRUSH, ClientToScreen, GetStockObject, HBRUSH},
         },
@@ -29,9 +29,10 @@ use windows::{
                 CreateWindowExW, DefWindowProcW, DestroyWindow, GWL_STYLE, GWLP_HWNDPARENT,
                 GetClientRect, GetWindowLongPtrW, HTTRANSPARENT, IsIconic, IsWindowVisible,
                 IsZoomed, RegisterClassW, SW_HIDE, SWP_HIDEWINDOW, SWP_NOACTIVATE, SWP_NOCOPYBITS,
-                SWP_SHOWWINDOW, SetWindowLongPtrW, SetWindowPos, ShowWindow, WM_NCDESTROY,
-                WM_NCHITTEST, WM_WINDOWPOSCHANGED, WNDCLASSW, WS_CAPTION, WS_CLIPCHILDREN,
-                WS_DISABLED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_POPUP,
+                SWP_SHOWWINDOW, SetCursor, SetWindowLongPtrW, SetWindowPos, ShowWindow,
+                WM_NCDESTROY, WM_NCHITTEST, WM_SETCURSOR, WM_WINDOWPOSCHANGED, WNDCLASSW,
+                WS_CAPTION, WS_CLIPCHILDREN, WS_DISABLED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+                WS_POPUP,
             },
         },
     },
@@ -52,6 +53,7 @@ struct Inner {
     /// Who owned the app's window before.
     owner: isize,
     placed: Cell<Option<Placed>>,
+    no_pointer: Cell<bool>,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -100,6 +102,7 @@ impl VideoWindow {
                 video,
                 owner: SetWindowLongPtrW(app, GWLP_HWNDPARENT, video.0 as isize),
                 placed: Cell::new(None),
+                no_pointer: Cell::new(false),
             });
             let kept = &raw const *inner as usize;
             if !SetWindowSubclass(app, Some(app_proc), SUBCLASS, kept).as_bool() {
@@ -117,6 +120,15 @@ impl VideoWindow {
     /// For mpv's `wid`.
     pub fn handle(&self) -> isize {
         self.inner.video.0 as isize
+    }
+
+    /// Hides the pointer over the app's window, or gives it back at its next move.
+    pub fn hide_pointer(&self, hide: bool) {
+        self.inner.no_pointer.set(hide);
+        if hide {
+            // SAFETY: no cursor is one that's allowed.
+            unsafe { SetCursor(None) };
+        }
     }
 }
 
@@ -167,12 +179,19 @@ impl Inner {
                 return;
             }
             if before.is_none_or(|before| before.round != round) {
-                let corners: DWM_WINDOW_CORNER_PREFERENCE =
-                    if round { DWMWCP_ROUND } else { DWMWCP_DONOTROUND };
+                let corners: DWM_WINDOW_CORNER_PREFERENCE = if round {
+                    DWMWCP_ROUND
+                } else {
+                    DWMWCP_DONOTROUND
+                };
                 attribute(self.video, DWMWA_WINDOW_CORNER_PREFERENCE, &corners);
             }
             let (width, height) = (at.right - at.left, at.bottom - at.top);
-            let show = if width > 0 && height > 0 { SWP_SHOWWINDOW } else { SWP_HIDEWINDOW };
+            let show = if width > 0 && height > 0 {
+                SWP_SHOWWINDOW
+            } else {
+                SWP_HIDEWINDOW
+            };
             let _ = SetWindowPos(
                 self.video,
                 // Directly below the app's.
@@ -192,7 +211,12 @@ impl Inner {
 unsafe fn attribute<T>(window: HWND, name: DWMWINDOWATTRIBUTE, value: &T) {
     // SAFETY: the caller's. What an older Windows doesn't know, it refuses, and nothing is lost.
     let _ = unsafe {
-        DwmSetWindowAttribute(window, name, (&raw const *value).cast(), size_of::<T>() as u32)
+        DwmSetWindowAttribute(
+            window,
+            name,
+            (&raw const *value).cast(),
+            size_of::<T>() as u32,
+        )
     };
 }
 
@@ -204,13 +228,17 @@ unsafe extern "system" fn app_proc(
     _: usize,
     inner: usize,
 ) -> LRESULT {
+    // SAFETY: `VideoWindow` removes this subclass before it frees what this points at.
+    let inner = unsafe { &*(inner as *const Inner) };
+    if message == WM_SETCURSOR && inner.no_pointer.get() {
+        // SAFETY: as in `hide_pointer`.
+        unsafe { SetCursor(None) };
+        return LRESULT(1);
+    }
     // SAFETY: GPUI's own handling comes first, so the window is where it will be.
     let result = unsafe { DefSubclassProc(window, message, wide, long) };
     match message {
-        WM_WINDOWPOSCHANGED => {
-            // SAFETY: `VideoWindow` removes this subclass before it frees what this points at.
-            unsafe { &*(inner as *const Inner) }.follow();
-        }
+        WM_WINDOWPOSCHANGED => inner.follow(),
         WM_NCDESTROY => {
             // SAFETY: the last message there is; Windows asks for this here.
             let _ = unsafe { RemoveWindowSubclass(window, Some(app_proc), SUBCLASS) };
