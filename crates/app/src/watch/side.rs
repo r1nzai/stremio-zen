@@ -737,14 +737,14 @@ pub(super) fn section(name: &'static str, cx: &gpui::App) -> gpui::Div {
         )
 }
 
-pub(super) fn field(name: &'static str, control: impl IntoElement) -> gpui::Div {
+pub(super) fn field(name: impl Into<SharedString>, control: impl IntoElement) -> gpui::Div {
     div()
         .min_h(px(32.0))
         .flex()
         .items_center()
         .justify_between()
         .gap(px(12.0))
-        .child(div().min_w_0().child(name))
+        .child(div().min_w_0().child(name.into()))
         .child(control)
 }
 

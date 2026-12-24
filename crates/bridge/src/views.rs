@@ -89,6 +89,8 @@ pub struct Resume {
     pub new_episodes: usize,
     /// Seconds in, where it was left.
     pub at: f64,
+    /// When it was last watched.
+    pub when: Option<chrono::DateTime<chrono::Utc>>,
 }
 
 /// What a title's own page shows.
@@ -445,9 +447,11 @@ fn resume(item: &LibraryItem, new_episodes: usize) -> Resume {
         video,
         at,
         progress,
+        when,
         ..
     } = left(item);
     Resume {
+        when,
         video,
         progress,
         at,

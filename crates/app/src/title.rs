@@ -16,7 +16,7 @@ use zen::{
 use crate::{
     board::{episode, still},
     card::{look, picture, progress, tick},
-    frame::{MARGIN, TOP},
+    frame::{MARGIN, TOP, hint},
     look::{round, round_card, round_inside},
     menus::{What, episode_menu, with_menu},
     root::Root,
@@ -257,9 +257,9 @@ impl Root {
             return;
         };
         let was = page.details.is_some();
-        (page.details, page.left) = self
-            .bridge
-            .read(|model| (model.details(), model.left(&page.title)));
+        page.details = self.bridge.read(|model| model.details());
+        let ours = self.bridge.read(|model| model.left(&page.title));
+        page.left = self.trakt.left(&page.title, ours);
         if !was && let Some(season) = page.chosen().map(|episode| episode.season) {
             page.season = season;
         }
@@ -375,6 +375,7 @@ impl Root {
         };
         asked.media.start = page.start();
         asked.media.start_of = page.left.as_ref().and_then(|left| left.whole);
+        asked.media.start_rough = page.left.as_ref().is_some_and(|left| left.rough);
         if chosen.is_none()
             && let Some((_, takes)) = takes
         {
@@ -387,6 +388,7 @@ impl Root {
         // Another release of what's playing goes on from the same second.
         if let Some(watch) = self.watching(cx) {
             (asked.media.start, asked.media.start_of) = watch.read(cx).time();
+            asked.media.start_rough = false;
         }
         self.watch_this(asked, window, cx);
     }
@@ -651,6 +653,7 @@ impl Root {
                     .child(label)
                     .on_click(cx.listener(|this, _, window, cx| this.play(None, window, cx))),
             )
+            .child(self.keeps(&page.title, cx))
             .child(
                 div()
                     .flex_1()
@@ -667,6 +670,82 @@ impl Root {
                     .on_click(cx.listener(|this, _, window, cx| this.show_releases(window, cx)))
             }))
             .into_any_element()
+    }
+
+    /// Whether it's in the library, and with Trakt in its watchlist and rated.
+    fn keeps(&self, title: &Title, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let tone = cx.theme().tokens.primary.color(1.0);
+        let button = |id: &'static str, says: String, icon: &'static str, on: bool| {
+            let icon = Icon::path(icon)
+                .size(px(20.0))
+                .when(on, |icon| icon.color(tone));
+            let button = Button::new(id)
+                .variant(ButtonVariant::Ghost)
+                .size(ButtonSize::Icon)
+                .label(says.clone())
+                .child(icon);
+            (id, says, button)
+        };
+        let shown = |(id, says, button): (&'static str, String, Button),
+                     does: fn(&mut Root, Title, &mut Window, &mut Context<Root>),
+                     cx: &mut Context<Self>| {
+            let title = title.clone();
+            let button = button.on_click(
+                cx.listener(move |this, _, window, cx| does(this, title.clone(), window, cx)),
+            );
+            hint(id, says, button)
+        };
+        let library = if self.standing(title).in_library {
+            shown(
+                button("keep", "Remove from library".into(), "bookmark.svg", true),
+                |this, title, window, cx| this.change_later(What::LeaveLibrary, title, window, cx),
+                cx,
+            )
+        } else {
+            let add = button("keep", "Add to library".into(), "bookmark-empty.svg", false);
+            shown(add, Root::add_to_library, cx)
+        };
+        let trakts = self.trakt.is_on() && title.key().starts_with("tt");
+        let watchlist = trakts.then(|| {
+            let says = if self.trakt.in_watchlist(title) {
+                "Remove from Trakt watchlist"
+            } else {
+                "Add to Trakt watchlist"
+            };
+            shown(
+                button(
+                    "list",
+                    says.into(),
+                    "list.svg",
+                    self.trakt.in_watchlist(title),
+                ),
+                |this, title, window, cx| {
+                    let there = this.trakt.in_watchlist(&title);
+                    this.set_in_watchlist(title, !there, window, cx);
+                },
+                cx,
+            )
+        });
+        let rating = trakts.then(|| {
+            let (says, icon) = match self.trakt.rating(title) {
+                Some(rating) => (format!("You gave it {rating} of 10"), "star-full.svg"),
+                None => ("Rate on Trakt".into(), "star.svg"),
+            };
+            let rated = self.trakt.rating(title).is_some();
+            shown(
+                button("rate-it", says, icon, rated),
+                |this, title, _, cx| this.ask_for_rating(title, cx),
+                cx,
+            )
+        });
+        div()
+            .flex_none()
+            .flex()
+            .items_center()
+            .gap(px(4.0))
+            .child(library)
+            .children(watchlist)
+            .children(rating)
     }
 
     /// The episodes, in `room` across.
@@ -751,6 +830,7 @@ impl Root {
                 let chosen = page.video.as_ref() == Some(&at.id);
                 let out = at.released.is_none_or(|released| released <= now);
                 let id = at.id.clone();
+                let watched = at.watched || self.trakt.has_seen(&page.title, at.season, at.number);
                 let still = at
                     .still
                     .as_ref()
@@ -783,7 +863,7 @@ impl Root {
                             .bg(t.muted.color(0.5))
                             .children(still)
                             .children(left.map(|left| progress(left.progress, 8.0, cx)))
-                            .children(at.watched.then(|| tick().top(px(4.0)).right(px(4.0)))),
+                            .children(watched.then(|| tick().top(px(4.0)).right(px(4.0)))),
                     )
                     .child(
                         div()

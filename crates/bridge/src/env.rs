@@ -5,7 +5,7 @@ use std::{
     path::Path,
     pin::Pin,
     sync::{
-        OnceLock,
+        Mutex, OnceLock,
         atomic::{AtomicUsize, Ordering},
     },
     time::{Duration, Instant},
@@ -34,13 +34,15 @@ pub(crate) struct Shared {
     pub tokio: tokio::runtime::Runtime,
     pub timings: Timings,
     pub http: reqwest::Client,
-    store: Store,
+    pub(crate) store: Store,
     cache: AddonCache,
     /// Jobs that must keep their order: core's writes to storage.
     in_order: mpsc::UnboundedSender<Job>,
     changes: UnboundedSender<Change>,
     /// What's being told to a server, rather than asked.
     sending: AtomicUsize,
+    /// Addons that aren't told what's watched, by what their links begin with.
+    pub(crate) untold: Mutex<Vec<String>>,
 }
 
 /// Core's [`Env`] on this machine.
@@ -78,6 +80,7 @@ impl DesktopEnv {
             in_order,
             changes,
             sending: AtomicUsize::new(0),
+            untold: Mutex::default(),
         };
         SHARED
             .set(shared)
@@ -108,8 +111,8 @@ impl DesktopEnv {
     }
 }
 
-/// Counts for as long as it's held.
-struct Sending(&'static AtomicUsize);
+/// Something is on its way. The app waits for it before it quits, for a moment.
+pub struct Sending(&'static AtomicUsize);
 
 impl Drop for Sending {
     fn drop(&mut self) {
@@ -118,7 +121,13 @@ impl Drop for Sending {
 }
 
 impl Shared {
-    fn sending(&'static self) -> Sending {
+    /// Whether that's telling an addon what's watched that isn't to know of it.
+    fn is_untold(&self, url: &Url) -> bool {
+        let untold = self.untold.lock().expect("untold");
+        untold.iter().any(|addon| tells(addon, url.as_str()))
+    }
+
+    pub(crate) fn sending(&'static self) -> Sending {
         self.sending.fetch_add(1, Ordering::Acquire);
         Sending(&self.sending)
     }
@@ -204,6 +213,15 @@ impl Shared {
     }
 }
 
+/// Whether `url` tells the addon under `base` that something is played or was watched.
+fn tells(base: &str, url: &str) -> bool {
+    url.strip_prefix(base).is_some_and(|rest| {
+        let watched = ["action=watched", "action=unwatched"];
+        rest.starts_with("player/")
+            || rest.starts_with("library/") && watched.iter().any(|action| rest.contains(action))
+    })
+}
+
 fn address(uri: &http::Uri) -> Result<Url, EnvError> {
     Url::parse(&uri.to_string()).map_err(|_| EnvError::Fetch("That isn't a web address".into()))
 }
@@ -235,6 +253,9 @@ impl Env for DesktopEnv {
                     .or_insert(HeaderValue::from_static("application/json"));
             }
             let url = address(&parts.uri)?;
+            if Self::shared().is_untold(&url) {
+                return Err(EnvError::Other("Not told".into()));
+            }
             let answer = Self::shared()
                 .get(parts.method, url, parts.headers, body)
                 .await?;
@@ -324,5 +345,24 @@ impl Env for DesktopEnv {
     #[cfg(debug_assertions)]
     fn log(message: String) {
         tracing::debug!(target: "stremio_core", "{message}");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::tells;
+
+    #[test]
+    fn keeps_what_is_watched_from_the_addons_that_are_not_to_know() {
+        let base = "https://trakt.example/me/";
+        for (path, held) in [
+            ("player/movie/tt1/action=start&currentTime=0.json", true),
+            ("library/movie/tt1/action=watched.json", true),
+            ("library/movie/tt1/action=libraryAdd.json", false),
+            ("catalog/movie/watchlist.json", false),
+        ] {
+            assert_eq!(tells(base, &format!("{base}{path}")), held, "{path}");
+        }
+        assert!(!tells(base, "https://other.example/player/movie/tt1.json"));
     }
 }

@@ -12,7 +12,7 @@ use gpui::{
 };
 use zen::{ActiveTheme, ContextMenu, Icon, IconName, MenuEntry, MenuItem, Toast};
 
-use crate::{card::Card, look::round, root::Root};
+use crate::{card::Card, look::round, root::Root, trakt::SETTLES};
 
 /// The toast stays 10 seconds, and longer while it's pointed at.
 const WAITS: Duration = Duration::from_secs(30);
@@ -144,7 +144,7 @@ pub fn title_menu(
             };
         let plays = {
             let (this, title, from) = (this.clone(), title.clone(), from.clone());
-            let left = root.read(cx).bridge.read(|model| model.left(&title));
+            let left = root.read(cx).left_of(&title);
             let left = left.is_some_and(|left| left.at > 0.0);
             MenuItem::new(if left { "Resume" } else { "Play" })
                 .icon(icon(IconName::Play))
@@ -182,6 +182,30 @@ pub fn title_menu(
             )
             .into()
         });
+        if root.read(cx).trakt.is_on() && title.key().starts_with("tt") {
+            let listed = root.read(cx).trakt.in_watchlist(&title);
+            items.push(if listed {
+                item(
+                    "Remove from Trakt watchlist",
+                    icon(IconName::MinusMicro),
+                    |this, t, w, cx| this.set_in_watchlist(t, false, w, cx),
+                )
+                .into()
+            } else {
+                item(
+                    "Add to Trakt watchlist",
+                    icon(IconName::PlusMicro),
+                    |this, t, w, cx| this.set_in_watchlist(t, true, w, cx),
+                )
+                .into()
+            });
+            items.push(
+                item("Rate on Trakt", ours("star.svg"), |this, t, _, cx| {
+                    this.ask_for_rating(t, cx);
+                })
+                .into(),
+            );
+        }
         // Of a series it would mean every episode, here and in Trakt's history: too much for one
         // press. Its episodes have it each.
         if title.kind == "movie" {
@@ -201,7 +225,7 @@ pub fn title_menu(
                 .into()
             });
         }
-        if stands.resuming {
+        if stands.resuming || from.is_some() {
             items.push(MenuEntry::separator());
             items.push(
                 item(
@@ -244,6 +268,10 @@ pub fn episode_menu(
             .on_select(move |window, cx| {
                 let _ = this.update(cx, |this, cx| {
                     this.bridge.set_episode_watched(&id, !watched);
+                    if !watched {
+                        this.tell_trakt_watched("series", &id);
+                        this.refresh_trakt(SETTLES, cx);
+                    }
                     this.read_title(window, cx);
                     cx.notify();
                 });
@@ -393,6 +421,7 @@ impl Root {
             let _ = this.update(cx, |this, cx| {
                 if let Some((what, title)) = this.later.take(id) {
                     this.change_now(what, &title);
+                    this.refresh_trakt(SETTLES, cx);
                     this.read_board(cx);
                     cx.notify();
                 }
@@ -402,11 +431,17 @@ impl Root {
         cx.notify();
     }
 
-    fn change_now(&self, what: What, title: &Title) {
+    fn change_now(&mut self, what: What, title: &Title) {
         match what {
-            What::StopResuming => self.bridge.stop_resuming(title),
+            What::StopResuming => {
+                self.bridge.stop_resuming(title);
+                self.leave_trakts_place(title);
+            }
             What::LeaveLibrary => self.bridge.set_in_library(title, false),
-            What::MarkWatched => self.bridge.set_watched(title, true),
+            What::MarkWatched => {
+                self.bridge.set_watched(title, true);
+                self.tell_trakt_watched(&title.kind, title.key());
+            }
         }
     }
 
@@ -417,7 +452,7 @@ impl Root {
         }
     }
 
-    fn add_to_library(&mut self, title: Title, window: &mut Window, cx: &mut Context<Self>) {
+    pub fn add_to_library(&mut self, title: Title, window: &mut Window, cx: &mut Context<Self>) {
         self.later.drop_for(What::LeaveLibrary, &title);
         self.bridge.set_in_library(&title, true);
         self.read_board(cx);

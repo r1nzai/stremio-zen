@@ -16,6 +16,7 @@ use crate::{
     menus::What,
     root::Root,
     title::{Played, say_instead},
+    trakt::Following,
     watch::{Asked, Watch, WatchError, audio_languages},
 };
 
@@ -341,14 +342,20 @@ impl Root {
         })
     }
 
+    fn told_of(&self, asked: &Asked) -> Option<Following> {
+        let (keep, aiostreams) = (&asked.keep, self.aiostreams.as_ref());
+        self.trakt.follow(&keep.kind, &keep.video, aiostreams)
+    }
+
     /// Plays it, in the player there is or in a new one.
     pub fn watch_this(&mut self, asked: Asked, window: &mut Window, cx: &mut Context<Self>) {
+        let told = self.told_of(&asked);
         if let Some(watch) = self.watch.clone() {
             if watch.read(cx).is_closing() {
                 self.next = Some(asked);
             } else {
                 watch.update(cx, |watch, cx| {
-                    watch.play_instead(asked, cx);
+                    watch.play_instead(asked, told, cx);
                     watch.grow(window, cx);
                 });
             }
@@ -358,7 +365,7 @@ impl Root {
             Ok(playing) => {
                 let art = self.art.clone();
                 let bridge = self.bridge.clone();
-                let watch = cx.new(|cx| Watch::new(playing, asked, art, bridge, window, cx));
+                let watch = cx.new(|cx| Watch::new(playing, asked, told, art, bridge, window, cx));
                 self.start_watching(watch, window, cx);
             }
             Err(WatchError(why)) => {
@@ -429,14 +436,16 @@ impl Root {
             });
             match asked {
                 Ok(mut asked) => {
-                    let left = this.bridge.read(|model| model.left(&asked.title));
+                    let left = this.left_of(&asked.title);
                     if let Some(left) = left.filter(|left| left.video == for_it) {
                         asked.media.start = left.at;
                         asked.media.start_of = left.whole;
+                        asked.media.start_rough = left.rough;
                     }
                     this.later.drop_for(What::StopResuming, &asked.title);
                     this.keep_played(&asked.keep.title, &asked.release, false);
-                    watch.update(cx, |watch, cx| watch.play_instead(asked, cx));
+                    let told = this.told_of(&asked);
+                    watch.update(cx, |watch, cx| watch.play_instead(asked, told, cx));
                 }
                 Err(why) => watch.update(cx, |watch, cx| watch.found_nothing(why, cx)),
             }

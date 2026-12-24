@@ -41,16 +41,18 @@ pub enum Section {
     Sound,
     Subtitles,
     Look,
+    Trakt,
     Keys,
     About,
 }
 
 impl Section {
-    const ALL: [Self; 6] = [
+    const ALL: [Self; 7] = [
         Self::Playback,
         Self::Sound,
         Self::Subtitles,
         Self::Look,
+        Self::Trakt,
         Self::Keys,
         Self::About,
     ];
@@ -61,6 +63,7 @@ impl Section {
             Self::Sound => "Sound",
             Self::Subtitles => "Subtitles",
             Self::Look => "Look",
+            Self::Trakt => "Trakt",
             Self::Keys => "Keys",
             Self::About => "About",
         }
@@ -179,6 +182,7 @@ impl Root {
             Section::Sound => self.sound_settings(cx),
             Section::Subtitles => self.subtitle_settings(cx),
             Section::Look => self.look_settings(cx),
+            Section::Trakt => self.trakt_settings(cx),
             Section::Keys => keys_there_are(cx),
             Section::About => self.about(cx),
         };
@@ -535,7 +539,7 @@ fn heading(name: &'static str, cx: &App) -> gpui::Div {
 }
 
 /// Settings that go together, each on a line of its own.
-fn part(name: &'static str, settings: Vec<Setting>, cx: &mut Context<Root>) -> AnyElement {
+pub fn part(name: &'static str, settings: Vec<Setting>, cx: &mut Context<Root>) -> AnyElement {
     let t = cx.theme().tokens;
     let muted = t.muted_foreground.color(1.0);
     let rows = settings.into_iter().enumerate().map(|(at, setting)| {
@@ -564,7 +568,7 @@ fn part(name: &'static str, settings: Vec<Setting>, cx: &mut Context<Root>) -> A
         .into_any_element()
 }
 
-fn toggle(
+pub fn toggle(
     id: &'static str,
     name: &'static str,
     on: bool,

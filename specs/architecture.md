@@ -8,10 +8,11 @@ crates/
   bridge/       stremio-core on native: DesktopEnv, the app model, the runtime.
   player/       mpv, loaded when needed: typed state and commands. The picture's window on Windows.
   subtitles/    What's in a subtitle file, languages by name, and where lines fit what's heard. No player, no UI.
+  trakt/        Trakt's API: signing in, scrobbling, lists. No UI, no core.
   app/          GPUI: windows, screens, credentials. The `stremio-zen` binary.
 ```
 
-Dependencies point one way: `app` → `bridge`, `aiostreams`, `player`, `subtitles`, and `bridge` → `subtitles` for the hash. The others don't know each other or GPUI, so each can be tested alone, on Linux too.
+Dependencies point one way: `app` → `bridge`, `aiostreams`, `player`, `subtitles`, `trakt`, and `bridge` → `subtitles` for the hash. The others don't know each other or GPUI, so each can be tested alone, on Linux too.
 
 ## Pins
 
@@ -64,13 +65,15 @@ GPUI has its own executor. Work from tokio reaches it through a channel that a G
 | `addons\` | Addon answers, by URL hash |
 | `art\` | Posters and backdrops as they came, by URL hash, 300 MB, oldest used go first |
 | `settings.json` | Our settings that aren't secret: window placement. Later |
+| `core\stremio_zen_trakt.json` | What Trakt last said, for Board's first frame |
+| `trakt.key` | Trakt's tokens, encrypted |
 | `updates.json` | Whether to look for updates, and the source folder ([updates.md](updates.md)) |
 | `log.txt` | The last run's log, with no addresses in it |
 
 ## Credentials
 
 - AIOStreams needs nothing of its own: the installed addon's link holds the user id and an encrypted password, and the API takes both as they are. The link is in core's `profile`, with the account's other addons.
-- Trakt tokens: Windows Credential Manager, through the `keyring` crate. Never in a file.
+- Trakt tokens: `trakt.key`, encrypted for the Windows account ([trakt.md](trakt.md#signing-in)). On Linux, where the app is only developed, a file that only its owner can read.
 - The Stremio session key lives in core's `profile` key. The official web app keeps it in browser storage the same way. Moving it to Credential Manager is phase 4 work.
 - `STREMIO_ZEN_AIOSTREAMS` gives an addon link for one session, for testing; nothing is saved.
 - Links that contain credentials (manifest URLs, debrid links) are treated as secrets: redacted in logs, in `Debug` output and in errors.

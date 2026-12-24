@@ -26,8 +26,18 @@ pub struct Media {
     pub start: f64,
     /// How long the file was that `start` is a place in, if it may have been another.
     pub start_of: Option<f64>,
+    /// Only what share of `start_of` it is counts, and not the seconds.
+    pub start_rough: bool,
     /// Languages in order of preference, as `eng` or `en`. Empty leaves it to the file.
     pub audio: Vec<String>,
+}
+
+impl Media {
+    /// How much of the file comes before where it starts, if that's how it's known.
+    fn share(&self) -> Option<f64> {
+        let whole = self.start_of.filter(|whole| *whole > 0.0)?;
+        (self.start_rough && self.start > 0.0).then(|| (self.start / whole).min(0.99))
+    }
 }
 
 /// How subtitles look. Those with a look of their own (ASS) only take the size and the place,
@@ -279,14 +289,16 @@ impl Player {
             };
             shared.asked_at = Some(Instant::now());
             shared.begun = false;
-            shared.start = (media.start > 0.0).then_some((media.start, media.start_of));
+            // mpv works out a share of the file itself.
+            shared.start = (media.start > 0.0 && media.share().is_none())
+                .then_some((media.start, media.start_of));
             shared.going = None;
             shared.restarted = false;
         }
-        let start = if media.start > 0.0 {
-            format!("{:.3}", media.start)
-        } else {
-            "none".into()
+        let start = match media.share() {
+            Some(share) => format!("{:.3}%", share * 100.0),
+            None if media.start > 0.0 => format!("{:.3}", media.start),
+            None => "none".into(),
         };
         self.mpv.set("start", &start);
         self.mpv.set("alang", &media.audio.join(","));
@@ -522,6 +534,22 @@ impl Mpv {
         }
     }
 
+    /// What it's now. None if there's none.
+    fn number(&self, name: &str) -> Option<f64> {
+        let name = c(name);
+        let mut value = 0.0_f64;
+        // SAFETY: with this format mpv writes a double, and only during the call.
+        let code = unsafe {
+            (self.library.functions.get_property)(
+                self.handle,
+                name.as_ptr(),
+                Format::Double as i32,
+                (&raw mut value).cast(),
+            )
+        };
+        (code >= 0).then_some(value)
+    }
+
     fn listen(&self, shared: &Mutex<Shared>, changed: impl Fn()) {
         loop {
             // SAFETY: only this thread waits, and the event is read before the next wait.
@@ -543,12 +571,18 @@ impl Mpv {
         unsafe { (self.library.functions.terminate_destroy)(self.handle) };
     }
 
-    /// Once it's known how long the file is, goes to where it should have started.
-    fn start_right(&self, shared: &mut Shared, told: &str) {
+    /// Once it's known how long the file is, goes to where it should have started. `timed` when
+    /// mpv has just said where it is.
+    fn start_right(&self, shared: &mut Shared, timed: bool) {
         if !shared.begun {
             return;
         }
-        if let Some(now) = shared.state.duration
+        // The time can come first of the two, though mpv knows both by then. Without asking, a film
+        // left near its end would be taken for watched in a shorter file.
+        let now = shared.state.duration;
+        let asks = timed && now.is_none() && shared.start.is_some();
+        let now = now.or_else(|| asks.then(|| self.number("duration"))?);
+        if let Some(now) = now
             && let Some((start, was)) = shared.start.take()
             && let Some(to) = start_in(start, was, now)
         {
@@ -557,8 +591,8 @@ impl Mpv {
             // It may have paused itself at the end.
             self.set("pause", "no");
         }
-        if told == "time-pos" {
-            // It would have been told how long it is before that.
+        if timed {
+            // Nobody knows how long it is.
             shared.start = None;
             shared.going = shared
                 .going
@@ -618,13 +652,15 @@ impl Mpv {
                 let name = unsafe { CStr::from_ptr(property.name) }.to_str();
                 // SAFETY: the data is of the format it says.
                 let value = unsafe { Value::read(property) };
+                // At first there's none of most, and mpv says that too.
+                let timed = name == Ok("time-pos") && !matches!(value, Value::None);
                 match name.unwrap_or_default() {
                     // Its part of a volume that's above what it's told of.
                     "volume" if shared.louder.is_some() => {}
                     name if event.reply == DETAIL => state.detail(name, value),
                     name => state.set(name, value),
                 }
-                self.start_right(shared, name.unwrap_or_default());
+                self.start_right(shared, timed);
             }
             _ => {}
         }

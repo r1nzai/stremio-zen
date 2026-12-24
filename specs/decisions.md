@@ -43,3 +43,6 @@ Newest last. Change one by adding a new entry that names the old.
 | 37 | 2026-12-24 | Other addons' streams go after AIOStreams' as they come, and aren't sorted in among them | Its order is the user's own ranking, and nothing on screen should move. See [addons.md](addons.md) |
 | 38 | 2026-12-24 | `stremio://` links aren't taken over from the official app; a pasted one works | It would change how the PC opens them while both are installed |
 | 39 | 2026-12-24 | Addons have a page of their own, apart from the account and from Settings | It's where things are looked for in the official app too, and what's there is long |
+| 40 | 2026-12-24 | Trakt's next episodes go into Continue watching, not into a row of their own | The two would mostly hold the same titles, and each title is once on Board's top. See [trakt.md](trakt.md) |
+| 41 | 2026-12-24 | Signing in to Trakt with PKCE and the user's own app; its tokens in a file that Windows encrypts | Trakt's new apps have no secret, and Credential Manager is too small. It replaces the device code of the first plan |
+| 42 | 2026-12-24 | Marking something as unwatched isn't told to Trakt | It would delete all its plays from the history, and nothing brings them back |

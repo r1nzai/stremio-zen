@@ -236,3 +236,23 @@ fn starts_elsewhere_in_a_shorter_file() {
     assert!((28.0..33.0).contains(&state.time), "{}", state.time);
     until(&player, &changes, "went on", |s| s.time > 30.5 && !s.paused);
 }
+
+#[test]
+fn starts_at_a_share_of_a_file_as_long_as_it_is() {
+    let Some((player, changes)) = player() else {
+        return;
+    };
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}/film.wav", listener.local_addr().unwrap());
+    std::thread::spawn(move || serve(listener, silence().into()));
+    // A quarter of a minute, though the second it would be is in the file too.
+    player.load(&Media {
+        url,
+        start: 30.0,
+        start_of: Some(120.0),
+        start_rough: true,
+        ..Media::default()
+    });
+    let state = until(&player, &changes, "began", |s| s.phase == Phase::Showing);
+    assert!((13.0..18.0).contains(&state.time), "{}", state.time);
+}

@@ -24,7 +24,7 @@ mod watching;
 
 pub use addons::{Plugin, PluginList, addon_link, look_at};
 pub use choices::{ForRelease, ForTitle, Ours, Picked, Subtitles, Timing};
-pub use env::DesktopEnv;
+pub use env::{DesktopEnv, Sending};
 pub use explore::{Choice, Explore, Filling, Filter, Place, Spot};
 pub use kept::{Kept, Order, plain_name};
 pub use library::Standing;

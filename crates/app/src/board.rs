@@ -42,6 +42,13 @@ pub struct Board {
     seen_to: usize,
 }
 
+/// A row of Board: one of Trakt's, which come first, or an addon's.
+#[derive(Clone, Copy)]
+enum Which {
+    Trakt(usize),
+    Addon(usize),
+}
+
 impl Board {
     /// The rows that should be filled by now.
     pub fn wanted(&self) -> Range<usize> {
@@ -77,7 +84,13 @@ impl Root {
             .bridge
             .read(|model| (model.board_rows(), model.resumes()));
         self.board.rows = keep_ready(&self.board.rows, rows);
-        self.board.resumes = resumes
+        let seen = |title: &Title| {
+            let left = self.bridge.read(|model| model.left(title));
+            left.and_then(|left| left.when)
+        };
+        self.board.resumes = self
+            .trakt
+            .resumes(resumes, seen)
             .into_iter()
             .filter(|resume| !self.later.hides(&resume.title))
             .collect();
@@ -113,7 +126,10 @@ impl Root {
     }
 
     pub fn board_page(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        let shown = self.board.shown();
+        let shown: Vec<_> = (0..self.trakt.rows.len())
+            .map(Which::Trakt)
+            .chain(self.board.shown().into_iter().map(Which::Addon))
+            .collect();
         if shown.is_empty() && self.board.resumes.is_empty() {
             return div()
                 .size_full()
@@ -132,7 +148,7 @@ impl Root {
         }
         let resumes = self.resume_row(window, cx);
         let rows = virtual_rows(&self.board.scroll, shown.len(), px(row_height()), window);
-        if let Some(&last) = shown.get(rows.range.end.saturating_sub(1))
+        if let Some(&Which::Addon(last)) = shown.get(rows.range.end.saturating_sub(1))
             && last > self.board.seen_to
         {
             // `virtual_rows` goes some rows past those in view already.
@@ -213,14 +229,18 @@ impl Root {
         )
     }
 
-    fn board_row(&mut self, at: usize, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        let shelf = self
-            .board
-            .shelves
-            .entry(self.board.rows[at].key.clone())
-            .or_default()
-            .clone();
-        let row = &self.board.rows[at];
+    fn board_row(
+        &mut self,
+        which: Which,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let (row, at) = match which {
+            Which::Trakt(at) => (&self.trakt.rows[at], format!("trakt-{at}")),
+            Which::Addon(at) => (&self.board.rows[at], at.to_string()),
+        };
+        let shelves = &mut self.board.shelves;
+        let shelf = shelves.entry(row.key.clone()).or_default().clone();
         let key = row.key.clone();
         let body = match &row.state {
             RowState::Ready(titles) => {
@@ -266,10 +286,11 @@ impl Root {
         };
         div()
             .h(px(row_height()))
-            .child(
-                head(row.name.clone(), row.addon.clone(), cx).child(
+            .child(head(row.name.clone(), row.addon.clone(), cx).children(
+                // Only an addon's has more than the row does.
+                matches!(which, Which::Addon(_)).then(|| {
                     div().flex_1().flex().justify_end().child(
-                        Button::new(("see-all", at))
+                        Button::new(SharedString::from(format!("see-all-{at}")))
                             .variant(ButtonVariant::Ghost)
                             .size(ButtonSize::Sm)
                             .label(format!("See all of {}", row.name))
@@ -277,9 +298,9 @@ impl Root {
                             .on_click(cx.listener(move |this, _, window, cx| {
                                 this.see_all(&key, window, cx);
                             })),
-                    ),
-                ),
-            )
+                    )
+                }),
+            ))
             .child(body)
             .into_any_element()
     }
@@ -297,6 +318,10 @@ fn left(resume: &Resume) -> String {
         );
     }
     parts.extend(match resume.new_episodes {
+        // Trakt knows of what's next too, before any of it was played.
+        0 if resume.at == 0.0 => {
+            episode(&resume.video).map(|(season, number)| format!("Next: S{season} E{number}"))
+        }
         0 => None,
         1 => Some("New episode".into()),
         n => Some(format!("{n} new episodes")),
@@ -367,6 +392,7 @@ mod tests {
             minutes_left,
             new_episodes,
             at,
+            when: None,
         };
         assert_eq!(
             super::left(&resume(600.0, Some(21), 0)),
@@ -375,6 +401,7 @@ mod tests {
         assert_eq!(super::left(&resume(600.0, None, 0)), "S2 E5");
         // There for a new episode alone.
         assert_eq!(super::left(&resume(0.0, None, 1)), "New episode");
+        assert_eq!(super::left(&resume(0.0, None, 0)), "Next: S2 E5");
     }
 
     #[test]

@@ -6,9 +6,9 @@ A ticked line was seen on the PC; the rest is for these steps to find out.
 
 The quickest way in, since 0.12.0 ([installer.md](installer.md)). It was made on Linux and tried under Wine, so each line is new.
 
-- [ ] Run `StremioZen-0.13.0-setup.exe`. Windows warns, as it isn't signed: *More info*, *Run anyway*. It asks for no administrator.
+- [ ] Run `StremioZen-0.14.0-setup.exe`. Windows warns, as it isn't signed: *More info*, *Run anyway*. It asks for no administrator.
 - [ ] The app opens, signed in, with your Board as it was.
-- [ ] The icon is sharp in the title of Alt+Tab, on the taskbar, in Start and in Installed apps, where the version is 0.13.0.
+- [ ] The icon is sharp in the title of Alt+Tab, on the taskbar, in Start and in Installed apps, where the version is 0.14.0.
 - [ ] Play something: the picture shows with the controls over it.
 - [ ] Start it a second time from Start: the first window comes to the front.
 - [ ] Run the setup again while a film plays: it closes the app, and *Resume* goes on from there.
@@ -51,6 +51,12 @@ Each line is something only the PC can tell. Write what you see beside it, or ju
 - [ ] Rest the pointer on the maximize button: Windows 11's layouts show.
 - [ ] Maximized, no edge is cut off.
 
+**Trakt** (0.14.0)
+- [ ] Settings, Trakt: connect it. Trakt's page may look different from what's said there.
+- [ ] Watch some minutes of something and close it: Trakt has it as in progress. Watch one to its end: it's in the history once, not twice.
+- [ ] Go on with something in another app that has Trakt: Continue watching has it there within minutes.
+- [ ] The watchlist and the recommendations on Board are yours.
+
 **Discover, Settings and addons** (0.13.0)
 - [ ] Discover: pick a genre and scroll far down.
 - [ ] Addons: the Community list loads; install one, see its streams under AIOStreams', and remove it.
@@ -86,7 +92,7 @@ Each line is something only the PC can tell. Write what you see beside it, or ju
 - [ ] Right-click a poster, a Continue watching card, an episode and a release: each has its menu, at the pointer.
 - [ ] The cross on a Continue watching card removes it. Press *Undo*: it's back in its place with the same time left.
 - [ ] Remove one for good and wait a minute: the official app doesn't have it in Continue watching any more, and still has it in the library.
-- [ ] Mark an episode as watched: it gets a tick, and Trakt has it if the Trakt addon is installed.
+- [ ] Mark an episode as watched: it gets a tick, and Trakt has it, if it's connected or its addon is installed.
 
 **A title's page** (0.3.0)
 - [ ] Maximized: episodes left, releases right, each with its own scrolling. Picking an episode changes the releases beside it.

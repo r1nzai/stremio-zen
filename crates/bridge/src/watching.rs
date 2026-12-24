@@ -8,6 +8,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use stremio_core::{
     constants::{META_RESOURCE_NAME, STREAM_RESOURCE_NAME, SUBTITLES_RESOURCE_NAME},
@@ -94,6 +95,10 @@ pub struct Left {
     pub progress: f32,
     /// How long the file was, in seconds. Another release of it may not be.
     pub whole: Option<f64>,
+    /// `at` was worked out from `progress` alone, which is all that whoever told it knew.
+    pub rough: bool,
+    /// When it was last watched.
+    pub when: Option<DateTime<Utc>>,
 }
 
 /// The last position, on disk for when the app doesn't get to say it's done.
@@ -366,6 +371,8 @@ pub(crate) fn left(item: &LibraryItem) -> Left {
         at: item.state.time_offset as f64 / 1000.0,
         progress: (item.progress() / 100.0) as f32,
         whole: (item.state.duration > 0).then_some(item.state.duration as f64 / 1000.0),
+        rough: false,
+        when: item.state.last_watched,
     }
 }
 

@@ -52,7 +52,7 @@ A1, A2, A3, A5, A7, A11, A15 in [aiostreams.md](aiostreams.md).
 
 ## 6. Trakt (1.5 to 2 weeks)
 
-T1 to T7 in [trakt.md](trakt.md).
+T1 to T7 in [trakt.md](trakt.md). Built in 0.14.0; what's below needs a real account.
 
 - [ ] An episode watched here shows once in Trakt's history.
 - [ ] A show paused on another Trakt app resumes at the right place.

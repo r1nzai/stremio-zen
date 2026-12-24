@@ -87,7 +87,7 @@ Checked on Linux: every mark, on dark, coloured and white posters; the menu, Und
 ## Board
 
 1. **Continue Watching**: landscape cards, 16:9, episode still or backdrop, "S2 E5 · 21 min left", progress bar. Without a saved length there's no time and no bar; a title there for a new episode says so. A click plays. This row is why the app is opened, so it's on top and biggest.
-2. **Up Next** and **Recommended** from Trakt (phase 6).
+2. **From Trakt**, once it's connected: the watchlist, and recommended films and series. Its next episodes are in Continue watching, as "Next: S2 E6" ([trakt.md](trakt.md)). Each can be turned off.
 3. A row per catalog, each title in it once, where it came first: a history has an entry for every episode watched. Repeats in *different* rows stay. A row that's short for it asks its addon for up to 5 pages: `Carousel` without snapping to one, title on the left, See all on the right. Arrows show on hover.
 
 **The arrows** at a row's ends show while the pointer is over it. They take the click for themselves, and one that has come to its end stays, greyed out, until the pointer leaves it, so that a next press doesn't open the poster under it. Rinzai, 2026-12-24: "hitting next on one of the carousels not only clicked the card behind but also crashed the app". What lies over something that can be pressed (arrows, the title bar, the small player, panels, toasts, menus) always keeps the click.

@@ -1,0 +1,21 @@
+[package]
+name = "trakt"
+description = "Trakt's API, as far as the app uses it: signing in, telling it what's watched, and reading it back."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+base64 = "0.23"
+chrono = { version = "0.4", features = ["serde"] }
+getrandom = "0.4"
+reqwest = { version = "0.13.5", default-features = false, features = ["native-tls", "json", "gzip", "query", "system-proxy"] }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+sha2 = "0.11"
+thiserror = "2.0.24"
+tokio = { version = "1", features = ["sync", "time", "net", "io-util", "macros"] }
+url = "2"
+
+[dev-dependencies]
+tokio = { version = "1", features = ["rt-multi-thread"] }

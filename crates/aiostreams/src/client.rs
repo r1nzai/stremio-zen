@@ -118,6 +118,64 @@ struct ApiError {
     message: String,
 }
 
+#[derive(Deserialize)]
+struct AnimeAnswer {
+    data: Option<Anime>,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+struct Anime {
+    mappings: Option<AnimeIds>,
+    imdb: Option<AnimeOnImdb>,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+struct AnimeIds {
+    imdb_id: Option<String>,
+}
+
+/// Lists for anime have each season as a title of its own. IMDb has them together.
+#[derive(Default, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+struct AnimeOnImdb {
+    id: Option<String>,
+    season_number: Option<u32>,
+    from_episode: Option<u32>,
+}
+
+impl Anime {
+    fn on_imdb(self, episode: Option<u32>) -> Option<String> {
+        let place = self.imdb.unwrap_or_default();
+        let id = self.mappings.and_then(|ids| ids.imdb_id).or(place.id)?;
+        Some(match episode {
+            None => id,
+            Some(episode) => {
+                let season = place.season_number?;
+                let episode = place.from_episode.unwrap_or(1) + episode.checked_sub(1)?;
+                format!("{id}:{season}:{episode}")
+            }
+        })
+    }
+}
+
+/// The list, the title and the episode in an id such as `kitsu:7936:5`.
+fn anime_id(id: &str) -> Option<(&'static str, &str, Option<u32>)> {
+    let (list, rest) = id.split_once(':')?;
+    let list = match list {
+        "kitsu" => "kitsuId",
+        "mal" => "malId",
+        "anilist" => "anilistId",
+        "anidb" => "anidbId",
+        _ => return None,
+    };
+    match rest.split_once(':') {
+        Some((title, episode)) => Some((list, title, Some(episode.parse().ok()?))),
+        None => Some((list, rest, None)),
+    }
+}
+
 impl Client {
     pub fn new(account: Account) -> Result<Self, Error> {
         let http = reqwest::Client::builder()
@@ -168,6 +226,31 @@ impl Client {
             Ok(_) => Health::Unwell,
             Err(_) => Health::Down,
         }
+    }
+
+    /// What IMDb calls an episode or a film that's known by an anime list's id, as
+    /// `kitsu:7936:5`: AIOStreams knows them all. None if it doesn't, or it isn't on IMDb.
+    pub async fn on_imdb(&self, id: &str) -> Result<Option<String>, Error> {
+        let Some((list, id, episode)) = anime_id(id) else {
+            return Ok(None);
+        };
+        let mut query = vec![("idType", list.to_owned()), ("idValue", id.to_owned())];
+        query.extend(episode.map(|episode| ("episode", episode.to_string())));
+        let response = self
+            .http
+            .get(self.url("api/v1/anime"))
+            .query(&query)
+            .timeout(HEALTH_TIMEOUT)
+            .send()
+            .await
+            .map_err(transport)?;
+        if !response.status().is_success() {
+            return Err(Error::Unexpected(response.status().to_string()));
+        }
+        let body = response.bytes().await.map_err(transport)?;
+        let answer: AnimeAnswer =
+            serde_json::from_slice(&body).map_err(|error| Error::Unexpected(error.to_string()))?;
+        Ok(answer.data.and_then(|anime| anime.on_imdb(episode)))
     }
 
     fn url(&self, path: &str) -> Url {
@@ -246,6 +329,24 @@ mod tests {
         assert!(link("https://a.example/stremio/u/me/manifest.json").is_none());
         assert!(link("https://v3-cinemeta.strem.io/manifest.json").is_none());
         assert!(link("https://a.example/stremio/manifest.json").is_none());
+    }
+
+    #[test]
+    fn finds_an_anime_on_imdb() {
+        assert_eq!(anime_id("kitsu:7936:5"), Some(("kitsuId", "7936", Some(5))));
+        assert_eq!(anime_id("mal:21"), Some(("malId", "21", None)));
+        assert_eq!(anime_id("tt0111161:1:2"), None);
+        let anime = |json: &str| serde_json::from_str::<AnimeAnswer>(json).unwrap().data;
+        // A second half of a season: IMDb counts on from the first.
+        let second = r#"{"success":true,"data":{"mappings":{"imdbId":"tt1","kitsuId":7},"type":"TV",
+            "imdb":{"seasonNumber":3,"fromEpisode":13},"tmdb":{"seasonNumber":null}}}"#;
+        let found = anime(second).unwrap().on_imdb(Some(2));
+        assert_eq!(found.as_deref(), Some("tt1:3:14"));
+        // Where its episodes go isn't known: better nothing than the wrong one.
+        let unsure = r#"{"data":{"mappings":{"imdbId":"tt1"},"imdb":null}}"#;
+        assert_eq!(anime(unsure).unwrap().on_imdb(Some(2)), None);
+        assert_eq!(anime(unsure).unwrap().on_imdb(None).as_deref(), Some("tt1"));
+        assert!(anime(r#"{"data":null}"#).is_none());
     }
 
     #[test]

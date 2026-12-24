@@ -20,22 +20,22 @@ pub const BEHIND: [(&str, &str); 3] = [
 
 /// One thing to set: its name, what more there's to say of it, and what sets it.
 pub struct Setting {
-    pub name: &'static str,
-    pub says: Option<&'static str>,
+    pub name: SharedString,
+    pub says: Option<SharedString>,
     pub control: AnyElement,
 }
 
 impl Setting {
-    pub fn new(name: &'static str, control: impl IntoElement) -> Self {
+    pub fn new(name: impl Into<SharedString>, control: impl IntoElement) -> Self {
         Self {
-            name,
+            name: name.into(),
             says: None,
             control: control.into_any_element(),
         }
     }
 
-    pub fn says(mut self, says: &'static str) -> Self {
-        self.says = Some(says);
+    pub fn says(mut self, says: impl Into<SharedString>) -> Self {
+        self.says = Some(says.into());
         self
     }
 }

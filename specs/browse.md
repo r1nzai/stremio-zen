@@ -66,6 +66,7 @@ From the menu at the right, or Ctrl+comma. Sections at the left, over the page i
 | Playback | The next episode by itself, and how long before the end it's announced. Skipping intros without asking. How far the arrows go, also with Shift. Pause when minimized. Decoding on the graphics card |
 | Sound | Two languages to choose by themselves. Dolby and DTS as they are, for a receiver |
 | Subtitles | On by themselves, two languages, and how they look, with a line to see it on |
+| Trakt | Connecting it, and what of it shows ([trakt.md](trakt.md)) |
 | Look | The posters' size (80, 100, 120 or 135%), and the colour: Zen's presets |
 | Keys | All of them; Ctrl+/ opens it, and the player's Playback tab has its own |
 | About | The version and commit, Updates, Speed, the log, the data's folder, the licences |

@@ -13,6 +13,12 @@ kind, and a made-up Stremio answers for it. The app has to be sent there, and to
     HTTPS_PROXY=http://127.0.0.1:7798 NO_PROXY=127.0.0.1 SSL_CERT_FILE=FOLDER/stremio.pem \\
         STREMIO_ZEN_DATA=FOLDER cargo run
 
+The same address is a made-up Trakt, for any client ID; put `made-up-app` in Settings. It has no
+sign-in page: open the redirect address yourself, with any `code` and the `state` from the address the
+app opened. What the app tells it is printed. While there's a file called
+`trakt-is-gone` in FOLDER it can't be reached. The Windows build looks for the certificate in the
+machine's own store, so under Wine it has to be put there first.
+
 VIDEO is what every release plays. SRT files beside it are what the subtitle addon has for it, by
 their names: `anything.eng.srt`. Without any it makes some up. The addons answer late on purpose, each by its own delay, and
 the second and third have titles of the first under other ids, as real ones do.
@@ -303,7 +309,8 @@ class Stremio(BaseHTTPRequestHandler):
         pass
 
     def do_CONNECT(self):
-        if self.path != "api.strem.io:443":
+        self.host = self.path.removesuffix(":443")
+        if self.host not in HOSTS:
             print("kept from", self.path, flush=True)
             return self.send_error(502)
         self.send_response(200)
@@ -313,8 +320,30 @@ class Stremio(BaseHTTPRequestHandler):
         self.rfile, self.wfile = self.connection.makefile("rb"), self.connection.makefile("wb", 0)
         self.close_connection = False
 
+    def do_GET(self):
+        if self.host == "images.metahub.space":
+            _, kind, _, imdb, _ = self.path.split("/")
+            size = (300, 450) if kind == "poster" else (1280, 720)
+            body = picture(int(imdb[2:]) - 9000000, *size)
+            self.send_response(200)
+            self.send_header("content-type", "image/png")
+            self.send_header("content-length", str(len(body)))
+            self.end_headers()
+            return self.wfile.write(body)
+        self.answer(*trakt("GET", self.path, None))
+
+    def answer(self, status, content):
+        body = json.dumps(content).encode()
+        self.send_response(status)
+        self.send_header("content-type", "application/json")
+        self.send_header("content-length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
     def do_POST(self):
         asked = json.loads(self.rfile.read(int(self.headers["content-length"])))
+        if self.host != "api.strem.io":
+            return self.answer(*trakt("POST", self.path, asked))
         what = self.path.strip("/").split("/")[-1]
         result = {}
         if what == "getSkipGaps":
@@ -338,12 +367,93 @@ class Stremio(BaseHTTPRequestHandler):
         else:
             print("Stremio was asked for", what, flush=True)
             result = {"success": True}
-        body = json.dumps({"result": result}).encode()
-        self.send_response(200)
-        self.send_header("content-type", "application/json")
-        self.send_header("content-length", str(len(body)))
-        self.end_headers()
-        self.wfile.write(body)
+        self.answer(200, {"result": result})
+
+
+# Whom the app reaches here in place of the real ones. Nobody else is reached at all.
+HOSTS = ["api.strem.io", "auth.trakt.tv", "api.trakt.tv", "images.metahub.space"]
+
+
+def now(days=0.0):
+    return time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime(time.time() - days * 86400))
+
+
+def on_trakt(n, minutes=112):
+    about = film(n)
+    kind = "show" if about["type"] == "series" else "movie"
+    return {kind: {
+        "title": about["name"], "year": int(about["releaseInfo"]), "ids": {"trakt": n, "imdb": about["id"], "tmdb": n},
+        "overview": about["description"], "runtime": minutes, "rating": 7.4, "images": {}}}
+
+
+def at(n, season, number):
+    return {**on_trakt(n, 45), "episode": {"season": season, "number": number, "title": "An episode", "ids": {"trakt": n}, "runtime": 48}}
+
+
+# A made-up Trakt, as its documentation describes the real one. It changes as it's told things.
+TRAKT = {
+    # One further on than Stremio has it, one only Trakt has, and a film.
+    "playback": [
+        {"id": 1, "type": "episode", "progress": 43.0, "paused_at": now(0.5), **at(7, 2, 1)},
+        {"id": 2, "type": "movie", "progress": 61.5, "paused_at": now(1), **on_trakt(21)},
+    ],
+    "next": [(19, 1, 4, now(2)), (23, 2, 2, now(900))],
+    "watchlist": [{"rank": i, "listed_at": now(i), "type": "movie", **on_trakt(n)} for i, n in enumerate((30, 33, 35, 41, 44))],
+    "ratings": [{"rated_at": now(9), "rating": 8, "type": "movie", **on_trakt(10)}],
+    "history": [],
+    "changed": now(),
+    "refresh": "r0",
+}
+
+
+def trakt(method, path, asked):
+    path, _, query = path.partition("?")
+    query = dict(urllib.parse.parse_qsl(query))
+    first = query.get("page", "1") == "1"
+    T = TRAKT
+    if os.path.exists(os.path.join(sys.argv[1], "trakt-is-gone")):  # make this file, and it doesn't answer
+        return 503, {}
+    if method == "POST":
+        print("Trakt was told", path, json.dumps({k: v for k, v in asked.items() if "token" not in k and "code" not in k}), flush=True)
+        T["changed"] = now()
+    if path == "/oauth/token":
+        if asked["grant_type"] == "refresh_token" and asked["refresh_token"] != T["refresh"]:
+            return 400, {"error": "invalid_grant", "error_description": "session not found"}
+        T["refresh"] = f"r{int(T['refresh'][1:]) + 1}"
+        return 200, {"access_token": "made-up", "refresh_token": T["refresh"], "expires_in": 604800, "created_at": 0, "scope": "public"}
+    if path == "/oauth/revoke":
+        return 200, {}
+    if path == "/users/settings":
+        return 200, {"user": {"username": "somebody", "name": "Somebody"}}
+    if path == "/sync/last_activities":
+        return 200, {"all": T["changed"]}
+    if path == "/sync/playback":
+        return 200, T["playback"]
+    if path == "/sync/progress/up_next":
+        return 200, [{**on_trakt(n, 45), "progress": {"aired": 20, "completed": 5, "last_watched_at": when,
+                      "next_episode": {"season": s, "number": e, "title": "Next", "ids": {}}}} for n, s, e, when in T["next"]]
+    if path.endswith("/progress/watched"):
+        return 200, {"seasons": [{"number": 1, "episodes": [{"number": n, "completed": n < 6} for n in range(1, 9)]}]}
+    if path.startswith("/recommendations/"):
+        films = path.endswith("movies")
+        return 200, [list(on_trakt(n).values())[0] for n in range(52, 110) if (n % 4 != 3) == films]
+    lists = {"/sync/watchlist": "watchlist", "/sync/ratings/movies": "ratings", "/sync/history": "history"}
+    if method == "GET":
+        return 200, T[lists[path]] if first and path in lists else []
+    if path.startswith("/scrobble/"):
+        act = path.split("/")[-1]
+        if act == "stop" and asked["progress"] >= 80:
+            act = "scrobble"
+        return 201, {"id": 0, "action": act, "progress": asked["progress"]}
+    kinds = [("movie", one) for one in asked.get("movies", [])] + [("show", one) for one in asked.get("shows", [])]
+    for kind, one in kinds:
+        n = int(one["ids"]["imdb"][2:]) - 9000000
+        for name in ("watchlist", "ratings"):
+            if name in path:
+                T[name] = [had for had in T[name] if list(had.values())[-1]["ids"]["trakt"] != n]
+                if not path.endswith("remove"):
+                    T[name].insert(0, {"listed_at": now(), "rating": one.get("rating"), "type": kind, **on_trakt(n)})
+    return 201, {"added": {"movies": 1}, "not_found": {"movies": [], "shows": []}}
 
 
 def user():
@@ -358,7 +468,7 @@ def user():
 def stremio(folder):
     pem = os.path.join(folder, "stremio.pem")
     subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "30", "-keyout", pem + ".key",
-                    "-out", pem, "-subj", "/CN=api.strem.io", "-addext", "subjectAltName=DNS:api.strem.io"],
+                    "-out", pem, "-subj", "/CN=api.strem.io", "-addext", "subjectAltName=" + ",".join(f"DNS:{host}" for host in HOSTS)],
                    check=True, capture_output=True)
     Stremio.tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     Stremio.tls.load_cert_chain(pem, pem + ".key")

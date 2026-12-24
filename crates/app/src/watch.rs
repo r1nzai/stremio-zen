@@ -41,6 +41,7 @@ use crate::{
     mini::{Mini, Place},
     remembered::{change, looks},
     tastes::HasTastes,
+    trakt::Following,
 };
 
 /// The controls go this long after the pointer stops.
@@ -127,6 +128,8 @@ pub struct Watch {
     bridge: Bridge,
     /// Keeps the position. None once it's closing.
     kept: Option<Watching>,
+    /// Tells Trakt of it, while that's connected.
+    told: Option<Following>,
     /// The series it's of, once core has it.
     series: Option<Details>,
     autoplay: Autoplay,
@@ -222,6 +225,7 @@ impl Watch {
     pub fn new(
         playing: Playing,
         asked: Asked,
+        told: Option<Following>,
         art: Entity<Art>,
         bridge: Bridge,
         window: &mut Window,
@@ -284,6 +288,7 @@ impl Watch {
             #[cfg(windows)]
             under: Some(under),
             kept: Some(bridge.watching(asked.keep.clone())),
+            told,
             autoplay: bridge.read(|model| model.autoplay()),
             playback,
             out_of_sight: false,
@@ -359,7 +364,7 @@ impl Watch {
     }
 
     /// Plays something else with the same mpv, large or small as it is.
-    pub fn play_instead(&mut self, asked: Asked, cx: &mut Context<Self>) {
+    pub fn play_instead(&mut self, asked: Asked, told: Option<Following>, cx: &mut Context<Self>) {
         if self.player.is_none() {
             return;
         }
@@ -388,6 +393,7 @@ impl Watch {
         self.state = player.state();
         self.state.speed = self.tracks.title.speed.unwrap_or(1.0);
         self.kept = Some(self.bridge.watching(asked.keep.clone()));
+        self.told = told;
         if asked.keep.title != self.asked.keep.title {
             self.series = None;
         }
@@ -540,13 +546,19 @@ impl Watch {
         let state = &self.state;
         match state.phase {
             Phase::Idle | Phase::Loading => {}
-            Phase::Showing | Phase::Ended => kept.follow(Moment {
-                time: state.time,
-                duration: state.duration,
-                speed: state.speed,
-                paused: state.paused,
-                ended: state.phase == Phase::Ended,
-            }),
+            Phase::Showing | Phase::Ended => {
+                let now = Moment {
+                    time: state.time,
+                    duration: state.duration,
+                    speed: state.speed,
+                    paused: state.paused,
+                    ended: state.phase == Phase::Ended,
+                };
+                kept.follow(now);
+                if let Some(told) = &mut self.told {
+                    told.moment(now);
+                }
+            }
             Phase::Failed(_) => kept.broke(),
         }
     }
@@ -555,6 +567,7 @@ impl Watch {
     pub fn save(&mut self) {
         self.keep();
         self.kept = None;
+        self.told = None;
         let place = self.mini.as_ref().map_or(self.place, |mini| mini.place);
         // A boost was for this one's sound.
         let volume = self.state.volume.min(100.0);
@@ -562,6 +575,17 @@ impl Watch {
             looks.mini = place;
             looks.volume = Some(volume);
         });
+    }
+
+    /// Trakt isn't connected any more.
+    pub fn untell(&mut self) {
+        self.told = None;
+    }
+
+    /// How much of it was seen, 0 to 1.
+    pub fn share(&self) -> f64 {
+        let whole = self.state.duration.filter(|whole| *whole > 0.0);
+        whole.map_or(0.0, |whole| self.state.time / whole)
     }
 
     /// Changes something and shows it at once, without waiting to hear it back.

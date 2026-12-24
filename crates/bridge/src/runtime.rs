@@ -11,6 +11,7 @@ use futures::{
     StreamExt,
     channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded},
 };
+use serde::{Serialize, de::DeserializeOwned};
 use stremio_core::{
     constants::{
         CONTENT_SETTINGS_STORAGE_KEY, DISMISSED_EVENTS_STORAGE_KEY, LIBRARY_RECENT_STORAGE_KEY,
@@ -45,6 +46,7 @@ use stremio_core::{
 use crate::{
     AppModel, DesktopEnv, Field, HostTiming,
     choices::{self, Choices},
+    env::Sending,
     watching,
 };
 
@@ -188,6 +190,49 @@ impl Bridge {
     /// Where work that isn't core's runs too.
     pub fn tokio(&self) -> tokio::runtime::Handle {
         DesktopEnv::shared().tokio.handle().clone()
+    }
+
+    /// While it's held, the app waits a moment longer before it quits.
+    pub fn sending(&self) -> Sending {
+        DesktopEnv::shared().sending()
+    }
+
+    /// Whether addons for Trakt hear what's watched. They don't while the app tells Trakt itself:
+    /// it would be there twice.
+    pub fn tell_trakt_addons(&self, tell: bool) {
+        let addons = self.read(|model| {
+            let addons = model.ctx.profile.addons.iter();
+            addons
+                .filter(|addon| {
+                    let manifest = &addon.manifest;
+                    let words = [&manifest.id, &manifest.name, addon.transport_url.as_str()];
+                    words
+                        .iter()
+                        .any(|word| word.to_lowercase().contains("trakt"))
+                })
+                .map(|addon| {
+                    let link = addon.transport_url.as_str();
+                    link.trim_end_matches("manifest.json").to_owned()
+                })
+                .collect()
+        });
+        *DesktopEnv::shared().untold.lock().expect("untold") = if tell { vec![] } else { addons };
+    }
+
+    /// Something of the app's own, by its name. None if it isn't there or can't be read.
+    pub fn stored<T: DeserializeOwned>(&self, name: &str) -> Option<T> {
+        let bytes = DesktopEnv::shared().store.read(name).ok()??;
+        serde_json::from_slice(&bytes)
+            .inspect_err(|error| tracing::warn!(name, "can't be read: {error}"))
+            .ok()
+    }
+
+    /// At once. None takes it away.
+    pub fn store(&self, name: &str, what: Option<&impl Serialize>) {
+        let bytes = what.map(|what| serde_json::to_vec(what).expect("it's plain"));
+        if let Err(error) = DesktopEnv::shared().store.write(name, bytes.as_deref()) {
+            tracing::warn!(name, "couldn't be written: {error}");
+        }
     }
 
     /// Before the app quits: what core wants written gets written, and what it's sending gets sent.

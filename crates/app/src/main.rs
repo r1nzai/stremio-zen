@@ -23,12 +23,14 @@ mod releases;
 mod remembered;
 mod root;
 mod search;
+mod secrets;
 mod settings;
 mod shelf;
 mod speed;
 mod streams;
 mod tastes;
 mod title;
+mod trakt;
 mod update;
 mod watch;
 
@@ -61,10 +63,14 @@ assets!(
     "gauge.svg",
     "home.svg",
     "link.svg",
+    "list.svg",
     "maximize.svg",
     "minimize.svg",
     "addons.svg",
     "bookmark.svg",
+    "bookmark-empty.svg",
+    "star.svg",
+    "star-full.svg",
     "person.svg",
     "restore.svg",
     "settings.svg",

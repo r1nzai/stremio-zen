@@ -9,11 +9,12 @@ aiostreams.workspace = true
 bridge.workspace = true
 player.workspace = true
 subtitles.workspace = true
+trakt.workspace = true
 zen.workspace = true
 gpui.workspace = true
 gpui_platform.workspace = true
 anyhow = "1"
-chrono = { version = "0.4", default-features = false, features = ["clock"] }
+chrono = { version = "0.4", default-features = false, features = ["clock", "serde"] }
 dirs = "6"
 futures = "0.3"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "gif"] }
@@ -35,6 +36,7 @@ tempfile = "3"
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.62", features = [
     "Win32_Foundation",
+    "Win32_Security_Cryptography",
     "Win32_System_LibraryLoader",
     "Win32_System_ProcessStatus",
     "Win32_System_Registry",

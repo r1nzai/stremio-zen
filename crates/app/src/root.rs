@@ -32,6 +32,7 @@ use crate::{
     speed::Speed,
     streams::Found,
     title::TitlePage,
+    trakt::{SETTLES, Trakt},
     update::Updates,
     watch::{Asked, Happened, Watch},
 };
@@ -103,6 +104,7 @@ pub struct Root {
     pub settings: Settings,
     pub addon_page: Addons,
     pub updates: Updates,
+    pub trakt: Trakt,
     pub later: Later,
     /// How posters are marked, by title, until something changes.
     pub marks: RefCell<HashMap<String, Marks>>,
@@ -159,6 +161,7 @@ impl Root {
             settings: Settings::new(&bridge, &folder),
             addon_page: Addons::default(),
             updates: Updates::new(&folder),
+            trakt: Trakt::new(&bridge, &folder),
             later: Later::default(),
             marks: RefCell::default(),
             watch: None,
@@ -175,6 +178,13 @@ impl Root {
         this.read_board(cx);
         this.bridge.sync();
         this.watch_for_updates(window, cx);
+        this.refresh_trakt(Duration::ZERO, cx);
+        cx.observe_window_activation(window, |this, window, cx| {
+            if window.is_window_active() {
+                this.trakt_may_be_old(cx);
+            }
+        })
+        .detach();
         this
     }
 
@@ -314,6 +324,7 @@ impl Root {
             }
         }
         (self.addons, self.email) = (addons, email);
+        self.bridge.tell_trakt_addons(!self.trakt.is_on());
     }
 
     pub fn busy(&self) -> bool {
@@ -384,7 +395,8 @@ impl Root {
         let film = title.kind == "movie";
         let played = self.bridge.played_of(title.key());
         let showing = looks(&self.bridge).releases;
-        let left = self.bridge.read(|model| model.left(&title));
+        let left = self.left_of(&title);
+        self.read_trakts_episodes(&title, cx);
         let halfway = left.as_ref().filter(|left| left.at > 0.0);
         let video = film
             .then_some(id)
@@ -434,6 +446,7 @@ impl Root {
                     Happened::Shrunk => {
                         this.focus.focus(window, cx);
                         // With how far it is by now.
+                        this.refresh_trakt(SETTLES, cx);
                         this.read_board(cx);
                         this.read_title(window, cx);
                     }
@@ -441,6 +454,8 @@ impl Root {
                     Happened::Episode(video) => this.change_episode(video.clone(), window, cx),
                     Happened::Nearly(next) => this.look_ahead(next.clone(), window, cx),
                     Happened::Closed => {
+                        this.refresh_trakt(SETTLES, cx);
+                        this.may_rate(watch, window, cx);
                         let watch = watch.read(cx);
                         this.speed.played(watch.started_in());
                         // Closed from its corner, it leaves whoever is typing alone.
@@ -602,6 +617,7 @@ impl Render for Root {
                     )
                     .child(self.top_bar(window, cx)),
             )
+            .child(self.rating_dialog(window, cx))
             .into_any_element();
         let whole = whole
             .track_focus(&self.focus)

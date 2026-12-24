@@ -59,7 +59,7 @@ Traps, all *confirmed* in `routes/api/search.ts` and `transformers/api.ts`:
 | A10 | Rating posters | `GET /api/v1/posters/{service}` | poster key | 7 | Route confirmed |
 | A11 | "AIOStreams is down" banner | `GET /api/v1/health`, `/api/v1/status` | none | 4 | Confirmed |
 | A12 | See the configuration, change a few switches | `GET`, `PUT /api/v1/user` | Basic, raw password only | 7 | Routes confirmed; a partial write being safe is inferred, so test on a copy |
-| A13 | Anime ids across Kitsu, MAL, AniList, IMDb | `GET /api/v1/anime` | none seen | 7 | Route confirmed |
+| A13 | Anime ids across Kitsu, MAL, AniList, IMDb | `GET /api/v1/anime` | none seen | 7, done for Trakt | Route, answer and offsets confirmed in its source |
 | A14 | Now streaming, history, block this release | `/api/v1/dashboard/streams`, `/blocklist` | admin | 7 | Routes confirmed, behind `requireAdmin`; how to sign in as admin is unchecked |
 | A15 | Set up from the installed addon: user id and encrypted password are in its link | none | | 1, done | Confirmed: the API accepts the encrypted form. The raw password, needed only for A12, would go in Windows Credential Manager |
 

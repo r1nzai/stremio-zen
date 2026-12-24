@@ -1,6 +1,6 @@
 # Progress
 
-**Phase 1, the spike.** Version 0.13.0. Last updated 2026-12-24.
+**Phase 1, the spike.** Version 0.14.0. Last updated 2026-12-24.
 
 The spike runs on Rinzai's PC. Seen there in screenshots on 2026-12-24: the window with its own title bar, Board with real addons and posters, Continue Watching, a series with its episodes, and 26 releases from their own AIOStreams. They have since played something there: the controls, the audio and subtitle menus and the volume work well enough to complain about. **Not told yet: how the picture itself behaves**, and everything else in [WINDOWS.md](WINDOWS.md).
 
@@ -14,6 +14,7 @@ Seen working on Linux, with the made-up addons of `tools/demo.py`, unless it say
 - **Library.** Everything the account keeps, by kind, by how far it's watched, by name and in five orders ([design.md](design.md#library)).
 - **Discover.** Any catalog, by kind and genre, page after page ([browse.md](browse.md#discover)).
 - **Settings and addons**, and streams of every addon ([browse.md](browse.md#settings), [addons.md](addons.md)). Installing and removing were tried on a made-up account.
+- **Trakt.** What's watched goes there, Continue watching goes on where other apps left off, and its watchlist and recommendations are rows on Board ([trakt.md](trakt.md)). Only against a made-up Trakt so far.
 - **Search.** Each title once, whatever id an addon gives it. Late answers add titles and move none.
 - **Title page.** Episodes on the left and the picked one's releases on the right, each scrolling by itself; one at a time in a narrow window. One Play button that takes AIOStreams' first cached result, and the full list in its order, with All, Cached and 4K. Looked at from 800 to 2489 px wide.
 - **Marks on posters**: watched, begun, new episodes, in the library.
@@ -68,6 +69,8 @@ Seen working on Linux, with the made-up addons of `tools/demo.py`, unless it say
 | Found on the way: after opening a title from Library or Search the keys did nothing; closing the window lost changes of the last 30 seconds | 0.12.1 |
 | Left from the list of what was to be built before the next version: Discover and Settings ([browse.md](browse.md)), installing and removing addons, and streams from the other addons beside AIOStreams' ([addons.md](addons.md)) | 0.13.0 |
 | Found on the way: Escape with a list open left the page instead of closing the list | 0.13.0 |
+| "trakt should work as well": [trakt.md](trakt.md) | 0.14.0 |
+| Found on the way: a film resumed near its end, in a release that's shorter, could be taken for watched to the end, about one time in six; and a title's page had no button for the library | 0.14.0 |
 | "lets also see if we can do a PIP mode", "no last phase is fine": phase 8, with what's known of it in [player.md](player.md) | phase 8 |
 
 ## Next
@@ -76,7 +79,8 @@ Seen working on Linux, with the made-up addons of `tools/demo.py`, unless it say
 2. From that: keep the two windows, or the one-line change in the GPUI fork ([player.md](player.md)); and tighten the targets in [00-bar.md](00-bar.md).
 3. Pulled forward by Rinzai's feedback, to reach the PC all at once: "dont give me a version until everything is built". So `main` went from 0.5.1 to 0.11.1 at once, with every row above without "phase 8". All of it is built and was tried together on 2026-12-24: on Linux, hundreds of random keys and clicks while playing, and the player opened and closed ten times over without memory growing; and under Wine every test but those that need libmpv, and the one that reads the process's memory, which Wine doesn't tell. 
 4. **The installer went first**, in 0.12.0, and the rest reached the installed copy together as 0.13.0: Discover, Settings, addons, streams from other addons. Tried together on 2026-12-24: about 1,500 random clicks and keys over all pages on Linux and more on the Windows build under Wine, without a crash.
-5. Then the rest, in [phases.md](phases.md)' order.
+5. Rinzai connects Trakt: Settings, Trakt says how. Then the made-up Trakt is checked against the real one.
+6. Then the rest, in [phases.md](phases.md)' order.
 
 ## First measurements
 
@@ -94,13 +98,14 @@ After playing, Linux's allocator keeps what mpv gave back, so the figure stays u
 
 ## Not there yet
 
-- Trakt of our own, phase 6; the rest of AIOStreams, phase 7; the calendar, phase 8.
+- The rest of AIOStreams, phase 7; the calendar and picture in picture, phase 8.
 
 ## Unverified
 
 - On Windows: what the unticked lines of [WINDOWS.md](WINDOWS.md) ask, and the test above under Wine isn't Windows. Updating, the menus and the small player haven't run there.
 - The Windows build made on Linux has run under Wine only, and there with a GPUI changed for it: Wine lacks parts of Windows that GPUI needs.
 - mpv's picture through the GPU, HDR and hardware decoding.
+- Trakt: nothing has been said to the real one yet.
 - Everything marked *inferred* or *PC* in the specs.
 
 ## Zen gaps
