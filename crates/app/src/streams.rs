@@ -117,18 +117,21 @@ pub fn named(title: &Title, episode: &Episode) -> String {
     format!("{} · S{season} E{number} · {name}", title.name)
 }
 
-/// Puts `new` in the place of what `known` is in `data`, once it's cached.
+/// Puts `new` in the place of what `known` is in `data`, once it's cached. What came with it is
+/// too.
 pub fn take_over(data: &mut Arc<SearchData>, known: &Known, new: &Stream) {
-    let old = |one: &&mut Stream| one.is_to_be_cached() && known.is(one);
-    if !data
-        .results
-        .iter()
-        .any(|one| one.is_to_be_cached() && known.is(one))
-    {
+    let old = |one: &Stream| one.is_to_be_cached() && known.comes_with(one);
+    if !data.results.iter().any(old) {
         return;
     }
-    for one in Arc::make_mut(data).results.iter_mut().filter(old) {
-        one.clone_from(new);
+    for one in &mut Arc::make_mut(data).results {
+        if old(one) {
+            if known.is(one) {
+                one.clone_from(new);
+            } else {
+                one.cached = Some(true);
+            }
+        }
     }
 }
 
@@ -320,6 +323,13 @@ impl Root {
             self.note_cached(video, &data.results, window, cx);
         }
         cx.notify();
+    }
+
+    /// The links of the addons beside AIOStreams that have streams of `video`.
+    pub fn others_for(&self, kind: &str, video: &str) -> Vec<Url> {
+        let all = self.bridge.read(|model| model.have_streams(kind, video));
+        let others = all.into_iter().filter(|addon| !is_aiostreams(addon));
+        others.map(|addon| addon.link).collect()
     }
 
     /// What one addon has of `video` now, AIOStreams if none is named, whatever it said before.

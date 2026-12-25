@@ -440,8 +440,8 @@ pub fn release_menu(
     this: &WeakEntity<Root>,
     at: usize,
     link: Option<SharedString>,
-    // It isn't cached: whether it's being so already.
-    caches: Option<bool>,
+    // It isn't cached: what asking for it is called, and whether it can be now.
+    caches: Option<(&'static str, bool)>,
     forgets: bool,
 ) -> impl Fn(&mut Window, &mut App) -> Vec<MenuEntry> + 'static {
     let this = this.clone();
@@ -456,9 +456,9 @@ pub fn release_menu(
                 .on_select(move |window, cx| {
                     let _ = this.update(cx, |this, cx| this.play(Some(at), window, cx));
                 }),
-            Some(already) => MenuItem::new("Start caching")
+            Some((asks, can)) => MenuItem::new(asks)
                 .icon(ours("cache.svg"))
-                .disabled(already)
+                .disabled(!can)
                 .on_select(move |window, cx| {
                     let _ = this.update(cx, |this, cx| this.start_caching(at, window, cx));
                 }),

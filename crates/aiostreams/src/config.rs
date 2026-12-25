@@ -225,7 +225,7 @@ impl Posters {
 }
 
 /// A name for what AIOStreams only has an id for.
-fn spelt(id: &str) -> String {
+pub fn spelt(id: &str) -> String {
     match id {
         "realdebrid" => "Real-Debrid".into(),
         "alldebrid" => "AllDebrid".into(),

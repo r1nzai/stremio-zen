@@ -118,11 +118,16 @@ def picture(n, width, height, rated=False):
 
 
 # When a release that wasn't cached was asked for, by its link; and how many seconds that takes.
-ASKED, TAKES = {}, 50
+ASKED, TAKES = {}, int(os.environ.get("TAKES", 50))
 
 
 def is_there(key):
     return key in ASKED and time.time() - ASKED[key] > TAKES
+
+
+def is_listed(key):
+    """Whether AIOStreams has seen it in the service's own list."""
+    return key in ASKED and time.time() - ASKED[key] > TAKES * 0.4
 
 
 def releases(video):
@@ -163,6 +168,12 @@ def releases(video):
             },
         }
         stream["infoHash"] = f"{i:040x}"
+        stream["library"] = is_listed(key)
+        if i % 12 == 8:
+            # From an addon with links of its own, which says "downloading" of what never comes.
+            stream.update(addon="StremThru Torz", filename=f"{name}.{res}", url=f"{BASE}/torz//strem/{key}/-1/{name}.{res}")
+        if i == 15:
+            stream.update(parsedFile={"resolution": None}, filename=f"{name}.mkv".replace(".", " ", 2))
         if i % 11 == 10:
             stream.update(url=None, cached=None)
         found.append(stream)
@@ -250,7 +261,7 @@ def kept(one):
     if SETUP.get("excludeUncached") and not one["cached"]:
         return False
     return one["parsedFile"]["resolution"] not in SETUP["excludedResolutions"] and any(
-        source["enabled"] and source["options"].get("name") == one["addon"] for source in SETUP["presets"])
+        source["enabled"] and one["addon"] in (source["options"].get("name"), "StremThru Torz") for source in SETUP["presets"])
 
 
 class Server(BaseHTTPRequestHandler):
@@ -327,6 +338,12 @@ class Server(BaseHTTPRequestHandler):
             return self.send({"success": True, "data": {"results": [one for one in releases(video) if kept(one)], "errors": errors}})
         if parts[:4] == ["api", "v1", "debrid", "playback"]:
             return self.debrid(*parts[5:7])
+        if parts[0] == "torz":
+            print("torz:", self.path.split("?")[0], flush=True)
+            if parts[1] == "":
+                return self.send(b"", status=301, more=[("location", self.path.replace("//", "/"))])
+            time.sleep(2)
+            return self.send(b"", status=302, more=[("location", f"{BASE}/v0/store/_/static/downloading.mp4")])
         if parts == ["api", "v1", "user"]:
             time.sleep(0.6)
             return self.owner() and self.send({"success": True, "data": {"userData": SETUP, "encryptedPassword": "demo"}})

@@ -1,6 +1,6 @@
 # AIOStreams
 
-"I want very good integration with aiostreams." This is the feature that most sets the app apart, so it gets its own client rather than being one addon among many.
+AIOStreams is integrated as closely as it can be. This is the feature that most sets the app apart, so it gets its own client rather than being one addon among many.
 
 AIOStreams is self-hosted, and its address, user id and password are entered in the app. Checked against AIOStreams 2.39.2 source (`a5dd3b73`).
 
@@ -65,7 +65,7 @@ Traps, all *confirmed* in `routes/api/search.ts` and `transformers/api.ts`:
 
 **Play best.** Go through results in AIOStreams' order. Take the first that has a `url` and is cached. If none is cached, take the first with a `url` whose addon doesn't say. One that isn't cached is never taken ([below](#what-isnt-cached)). The user's own sort already carries their taste, so we add no scoring. Show what was picked ("4K, Dolby Vision, 18.2 GB"), with Change beside it.
 
-**What was chosen comes before Best.** Rinzai, 2026-12-24: "it doesnt seem to remember which debrid i chose". Until 0.12.1 Play and Resume took the best one each time, whatever had been picked from the list. Now, in this order (`aiostreams/src/pick.rs`, `app/src/title.rs`):
+**What was chosen comes before Best.** Until 0.12.1 Play and Resume took the best one each time, whatever had been picked from the list. Now, in this order (`aiostreams/src/pick.rs`, `app/src/title.rs`):
 
 1. **A release picked from the list** counts for that film, or for all of that series, until another is picked. Play, Resume, Continue watching, the menus and the next episode all take it.
 2. **What Play took by itself** counts only while that film or episode is halfway, so that it goes on in the same file. For the next one it's Best again: something better may have come.
@@ -81,17 +81,34 @@ In the list it's marked **Last used** and stands first. *Forget the release I ch
 
 ### What isn't cached
 
-Rinzai, 2026-12-25: "if something is not cached,dont start playing it, lets do a start caching button that can trigger the debrid service without counting as something playing". Since 0.17.0.
+What isn't cached doesn't play, and a button has the debrid service get it, without that counting as something watched (asked for on 2026-12-25). Since 0.17.0.
 
 **It never plays.** Not by Play, Resume, a card, the next episode or the release remembered, and its row can't be pressed. It has a **Start caching** button in the place of the mark, and in its menu. If nothing else is there, the page says so beside a Play that's off.
 
 **Start caching** (`aiostreams/src/cache.rs`, `app/src/caching.rs`) opens the release's own link as a player would, and reads only where it leads. No film is taken, and nothing of it reaches the library, Continue watching, Trakt, the addons' play events or the release that's remembered.
 
-- *Confirmed* in AIOStreams' source (`routes/api/debrid.ts`, `utils/static-errors.ts`): its playback link has the service add the release, waits for up to two minutes if it's set to, and then leads to the film, or to a short notice that says by its file name what happened: `downloading`, `store_limit_exceeded`, `payment_required`, `429`, and so on. A refusal's reason is shown in words.
-- Its link also names other releases to try instead, and it would start or play one of those. The app takes them out of the link (`-` in their place, which is AIOStreams' own way to say none).
-- Torrentio and others lead to such notices too (`downloading_v2`, `limits_exceeded_v1`, `failed_access_v2`): their names are *inferred*. What isn't understood is said as "its addon didn't say whether the caching has started".
+- *Whose link it is* (*confirmed* in AIOStreams' presets, 2.39.1 and 2.39.2): AIOStreams' own addons have its playback link. StremThru Torz, Meteor, Comet, Torrentio and the like, also inside AIOStreams, keep links to their own servers. AIOStreams never sees those opened, so its log says nothing of them.
+- *AIOStreams' own link* (*confirmed* in `routes/api/debrid.ts`, `debrid/stremthru.ts`, `utils/static-errors.ts`) has the service add the release, may wait for up to two minutes, and then leads to the film or to a short notice that says by its file name what happened: `downloading`, `store_limit_exceeded`, `payment_required`, `429`, and so on. A refusal's reason is shown in words.
+- It also names other releases to try instead, and would start or play one of those. The app takes them out of the link (`-` in their place, which is AIOStreams' own way to say none).
+- *Other addons* lead to such notices too (`downloading_v2`, `limits_exceeded_v1`, `failed_access_v2`): their names are *inferred*.
+- A link may first lead on within the same server: the same address over HTTPS, or cleaned up. Up to five such steps are followed, since 0.17.2. Before, the first was taken for an answer that wasn't understood, and then nothing had been asked for.
 
-**When it's there.** The app looks after 1, 2, 4, 8, 15 and 30 minutes and then each hour for a day. For a torrent it opens the link again: the service answers for itself, and one that's there already isn't added twice (*confirmed* in `debrid/stremthru.ts`: the same call for each play). For usenet, where that would add it twice, and for other addons, it asks for the title's releases again. AIOStreams' own search wouldn't do for torrents: it keeps what the service said for half an hour, a no as well. Refused three times in a row, it's given up with the reason. The row turns to **Cached** where it stands and a toast says so, never over a film. *How far it is* can't be known this way: only the debrid service's own API says it, and that needs its key here. What was asked for is forgotten when the app closes; the service goes on, and the next look at the title has the answer.
+**`downloading` is no proof.** AIOStreams answers it for whatever state isn't *downloaded*, queued and failed too, for a minute without asking again, and when the service took too long (*confirmed* in `_resolveTorrent`). A torrent without seeds never gets anywhere either. So the row says:
+
+| It says | When |
+| --- | --- |
+| **Asked for** | The addon took it |
+| **Being cached** | The service's own list has it: a result for the same torrent and service with AIOStreams' `library` mark. Its own addons and Meteor give one (*confirmed* in `builtins/utils/debrid.ts`, `presets/meteor.ts`) |
+| **Ask again**, a button | No such sign after five to seven minutes. A notice says to look in the service's list, where a new torrent may be named by its hash only. It's still looked for |
+| **Cached** | It's there |
+
+AIOStreams keeps the service's list for a week, and renews it in the background when it's asked and the list is over ten minutes old. So the mark can be a quarter of an hour late, and for addons without it, it never comes: *Ask again* then doesn't mean that it failed.
+
+**When it's there.** The app looks 1, 3, 7, 13, 15, 30, 60 and 120 minutes after the asking, and then each hour until a day has passed; then it's given up, and said so. For a torrent it opens the link again: the service answers for itself, and one that's there already isn't added twice (*confirmed* for AIOStreams' own link). For usenet, where that would add it twice, and for other addons, it asks for the title's releases again; so it does for all without a sign yet. AIOStreams' own search wouldn't do alone: it keeps what the service said for half an hour, a no as well. Refused three times in a row, it's given up with the reason. The row turns to **Cached** where it stands and a toast says so, never over a film. *How far it is*, and whether it's stuck, only the debrid service's own API says, and that needs its key here.
+
+**After a restart** it goes on, since 0.17.2: what was asked for, when, and what's known of it are in the app's own file. No link is, as those are credentials: the release is found again by a search, ten seconds after the start, with the time already passed counted. One that came is remembered for a day, as its addon's search may still say it isn't there. All of it goes when the Stremio account changes.
+
+**In the log** each step has a line, with the addon's and the service's name, whose link it was and what it led to. Never an address.
 
 **Which say whether they're cached.** AIOStreams for everything that goes through a debrid or usenet service. It says nothing for what doesn't: direct and HTTP sources, live ones, and addons whose text it can't tell it from. Other addons say it by the common marks (`[RD+]`, `[TB download]`, a lightning bolt, an hourglass). What says nothing plays as before.
 
@@ -99,6 +116,7 @@ Rinzai, 2026-12-25: "if something is not cached,dont start playing it, lets do a
 
 **Checks** (Linux at 2560 x 1440 and 900 x 700, the Windows build under Wine; made-up AIOStreams, 2026-12-25)
 - [x] Started, refused and failed, each with its words; the row follows, and the toast comes about a minute later.
+- [x] An addon's own link that leads on twice and says *downloading* of what never comes: *Asked for*, then *Ask again* and a notice. After a restart in between it goes on, and one that had come stays *Cached* (0.17.2).
 - [x] Resume from Board, and the next episode at the end of one, with nothing cached: neither plays, and the page shows the releases.
 - [x] Nothing was sent to Stremio or Trakt meanwhile.
 - [ ] *PC:* with TorBox and the real AIOStreams, and with Torrentio's own link.
@@ -118,7 +136,7 @@ Built in 0.15.0. In code: `aiostreams/src/config.rs`, `app/src/sources.rs`; `art
 
 **Ratings on every poster** uses the poster service that's set up at AIOStreams (RPDB and its like), with its key, through AIOStreams. It's off at first, counts for this PC, and needs an IMDb id: a title without one, or one the service doesn't have, shows its own poster.
 
-**Not built: A14**, now streaming, history and the blocklist. They're behind AIOStreams' admin sign-in, which only the one who runs the server has. If Rinzai runs it, they can be.
+**Not built: A14**, now streaming, history and the blocklist. They're behind AIOStreams' admin sign-in, which only the one who runs the server has.
 
 **Checks** (Linux, made-up AIOStreams, 2026-12-24):
 - [x] A wrong password says so. The right one is asked for once, also after a restart.

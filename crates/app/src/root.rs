@@ -186,6 +186,7 @@ impl Root {
         Self::follow_window(window, cx);
         Self::tell_of_crash(&folder, window, cx);
         this.read_profile();
+        this.go_on_caching(window, cx);
         this.rate_posters(cx);
         this.read_board(cx);
         this.bridge.sync();
@@ -339,6 +340,9 @@ impl Root {
             if account.as_ref() != self.aiostreams.as_ref().map(|client| client.account()) {
                 self.aiostreams = account.and_then(|account| aiostreams::Client::new(account).ok());
             }
+        }
+        if email != self.email {
+            self.forget_caching();
         }
         (self.addons, self.email) = (addons, email);
         self.tell_trakt();

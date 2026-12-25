@@ -656,10 +656,18 @@ impl Root {
                     };
                     (what, true)
                 }
-                None if page.video.as_ref().is_some_and(|v| self.caching.has(v)) => (
-                    "Being cached. It can be played once that's done.".into(),
-                    false,
-                ),
+                None if page.video.as_ref().is_some_and(|v| self.caching.has(v)) => {
+                    let coming = page
+                        .video
+                        .as_ref()
+                        .is_some_and(|v| self.caching.is_coming(v));
+                    let what = if coming {
+                        "Being cached. It can be played once that's done."
+                    } else {
+                        "Asked for. It can be played once it's cached."
+                    };
+                    (what.into(), false)
+                }
                 None if data.results.iter().any(Stream::is_to_be_cached) => (
                     "No release of it is cached yet. Start caching one of them.".into(),
                     false,

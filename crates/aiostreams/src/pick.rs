@@ -139,6 +139,18 @@ impl Known {
             && self.info_hash != stream.info_hash;
         !another && self.nearness(stream) == Some(Again::File)
     }
+
+    /// Whether `stream` is cached with it: this very file, or another of the same torrent, as a
+    /// service gets all of one at once. A torrent that isn't cached yet is often called something
+    /// else than the file that's found in it later.
+    pub fn comes_with(&self, stream: &Stream) -> bool {
+        let (own, other) = (&self.info_hash, &stream.info_hash);
+        let torrent = own.as_ref().zip(other.as_ref());
+        match torrent {
+            Some((own, other)) => own.eq_ignore_ascii_case(other) && self.service == stream.service,
+            None => self.is(stream),
+        }
+    }
 }
 
 #[cfg(test)]

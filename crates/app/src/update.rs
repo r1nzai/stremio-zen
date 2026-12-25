@@ -779,7 +779,7 @@ mod tests {
         assert_eq!(why_not(&folder), None);
         fs::remove_dir(folder.join(".git")).unwrap();
         assert!(why_not(&folder).unwrap().contains("git checkout"));
-        fs::write(folder.join("crates/app/Cargo.toml"), "name = \"kaze\"").unwrap();
+        fs::write(folder.join("crates/app/Cargo.toml"), "name = \"another\"").unwrap();
         assert!(why_not(&folder).unwrap().contains("source folder"));
     }
 

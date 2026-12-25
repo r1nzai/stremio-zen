@@ -1,8 +1,8 @@
 # Progress
 
-**Phase 1, the spike.** Version 0.17.1. Last updated 2026-12-25.
+**Phase 1, the spike.** Version 0.17.2. Last updated 2026-12-25.
 
-The spike runs on Rinzai's PC. Seen there in screenshots on 2026-12-24: the window with its own title bar, Board with real addons and posters, Continue Watching, a series with its episodes, and 26 releases from their own AIOStreams. They have since played something there: the controls, the audio and subtitle menus and the volume work well enough to complain about. **Not told yet: how the picture itself behaves**, and everything else in [WINDOWS.md](WINDOWS.md).
+The spike runs on the PC. Seen there in screenshots on 2026-12-24: the window with its own title bar, Board with real addons and posters, Continue Watching, a series with its episodes, and releases from a real AIOStreams. Films have been played there since: the controls, the audio and subtitle menus and the volume work. **Not told yet: how the picture itself behaves**, and everything else in [WINDOWS.md](WINDOWS.md).
 
 ## Done
 
@@ -37,74 +37,76 @@ Seen working on Linux, with the made-up addons of `tools/demo.py`, unless it say
 - **It opens as it was left**, and a crash leaves its reason behind ([design.md](design.md#whats-remembered), [architecture.md](architecture.md)).
 - **Updating from source.** The Updates page, the hourly look and the script, tried here against a made-up repository.
 
-## From Rinzai's first look
+## What was asked for
 
 | Asked | Version |
 | --- | --- |
-| "whats with the duplicates here": Trakt's history row showed a series once for every episode watched. Now each title is in a row once | 0.1.1 |
-| "search is redundant here": out of the side bar, and Ctrl+K reaches the box in the title bar | 0.1.1 |
+| No title twice in a row: Trakt's history row showed a series once for every episode watched. Now each title is in a row once | 0.1.1 |
+| Search once, not twice: out of the side bar, and Ctrl+K reaches the box in the title bar | 0.1.1 |
 | Continue Watching said "0 min left" for a title that's there for a new episode, or whose length nobody saved | 0.1.1 |
-| "your sidebar tooltips have no padding": they do now, and stand clear of the bar. They were ours to pad; these are the app's only tooltips | 0.2.0 |
-| "lets keep our pattern of updating from source": [updates.md](updates.md) | 0.2.0 |
-| "the header here should say the name and basic details while im scrolled down": it does | 0.3.0 |
-| "are you sure stacking the episode and sources list verically is the best move?": no. Side by side now, and why in [design.md](design.md) | 0.3.0 |
+| Tooltips with padding: they have it now, and stand clear of the bar. They were ours to pad; these are the app's only tooltips | 0.2.0 |
+| Updating from source, by a press: [updates.md](updates.md) | 0.2.0 |
+| The title bar says a title's name and basic details once its page is scrolled down | 0.3.0 |
+| Episodes and releases side by side rather than one under the other. Why is in [design.md](design.md) | 0.3.0 |
 | Seen in the same screenshot: a release named its source twice, rows ran across the whole window, episodes were read off a bright picture | 0.3.0 |
-| "i dont have a way to remove or hide something from my continue watching list": a cross on the card, with Undo ([browse.md](browse.md)) | 0.4.0 |
-| "lets see if we can do a right click menu": posters, Continue Watching, episodes and releases have one | 0.4.0 |
-| "a floating mini player if i hit back to home screen": [player.md](player.md) | 0.5.0 |
-| "Yes, create main": finished versions go there, and Updates follows it ([updates.md](updates.md)) | 0.5.1 |
-| "Save position first" | 0.6.0 |
-| "seeking backwards with left arrow doesnt seem to work": after a click on the volume or the seek bar the arrows were theirs. Seeks also add up, go to the exact second and say how far | 0.6.0 |
-| "volume should be adjustable beyond 100%": to 200%, without crackling | 0.6.0 |
-| "seekbar and entire player bar hides even if mouse is hovering it, and mouse bugs in and out of visibility" | 0.6.0 |
-| "i dont see a way to go to the next episode or see the episode list": previous and next, a list over the picture, and Up next ([player.md](player.md)) | 0.7.0 |
-| "Subtitles menu needs a lot of work", "doesnt offer any auto sync or delay adjustment capability", "you also dont let the user choose in multi audio track situations": one panel for subtitles, sound and playback ([player.md](player.md)) | 0.8.0 |
-| "where is the skip intro feature", "i only want it to work if the account has premium": Stremio's times, then the file's chapters ([player.md](player.md)) | 0.9.0 |
-| "isnt the sidebar really a waste of space here": gone, and all of it is in the title bar ([design.md](design.md)) | 0.10.0 |
-| "are we not showing watched and in library markers in the home screen posters?": both, and what's begun, with the episode it's at ([design.md](design.md)) | 0.11.0 |
-| "why are we ignoring zen rules and making this rounded": every style of ours over Zen's is gone, and what still differs is listed ([design.md](design.md#zens-look)) | 0.12.0 |
-| "and where do i see my library": beside Board, Ctrl+2 ([design.md](design.md#library)) | 0.12.0 |
-| "get me an installer ready so i can try this out properly": [installer.md](installer.md) | 0.12.0 |
+| A way to take something out of Continue Watching: a cross on the card, with Undo ([browse.md](browse.md)) | 0.4.0 |
+| Right-click menus: posters, Continue Watching, episodes and releases have one | 0.4.0 |
+| Going back while something plays leaves it in a small floating player: [player.md](player.md) | 0.5.0 |
+| A `main` branch: finished versions go there, and Updates follows it ([updates.md](updates.md)) | 0.5.1 |
+| The position is saved and resumed | 0.6.0 |
+| Seeking back with the left arrow: after a click on the volume or the seek bar the arrows were theirs. Seeks also add up, go to the exact second and say how far | 0.6.0 |
+| A volume above 100%: to 200%, without crackling | 0.6.0 |
+| The player's bar stays while the pointer is on it, and the pointer doesn't flicker as it moves | 0.6.0 |
+| Going to the next episode, and the list of them, from the player: previous and next, a list over the picture, and Up next ([player.md](player.md)) | 0.7.0 |
+| A better subtitles menu, with auto sync and a delay to set, and a choice of sound tracks: one panel for subtitles, sound and playback ([player.md](player.md)) | 0.8.0 |
+| Skip intro, for accounts with premium only: Stremio's times, then the file's chapters ([player.md](player.md)) | 0.9.0 |
+| No side bar, as it wasted space: it's gone, and all of it is in the title bar ([design.md](design.md)) | 0.10.0 |
+| Marks for watched and in the library on Board's posters: both, and what's begun, with the episode it's at ([design.md](design.md)) | 0.11.0 |
+| Zen's components as they come, without corners of our own: every style of ours over Zen's is gone, and what still differs is listed ([design.md](design.md#zens-look)) | 0.12.0 |
+| A page for the library: beside Board, Ctrl+2 ([design.md](design.md#library)) | 0.12.0 |
+| An installer as a finished product has one, with an icon: [installer.md](installer.md) | 0.12.0 |
 | Found while trying it under Wine: with the official app's libmpv on Windows, a film could end where it stood after a seek, when the server closes its connections ([player.md](player.md)) | 0.12.0 |
-| "it doesnt seem to remember which debrid i chose": the release picked for a film or series is taken from then on ([aiostreams.md](aiostreams.md)) | 0.12.1 |
-| "does it remember which tab i chose in library?": now it does, with the releases' filter, the volume, the window and the small player ([design.md](design.md#whats-remembered)) | 0.12.1 |
-| "hitting next on one of the carousels not only clicked the card behind but also crashed the app": both, on every press, in every version before. Reproduced with 0.12.0's Windows build: it ends in the same place as the crash Windows recorded on the PC. A crash leaves its reason now ([architecture.md](architecture.md)) | 0.12.1 |
+| Remembering which release was chosen: the release picked for a film or series is taken from then on ([aiostreams.md](aiostreams.md)) | 0.12.1 |
+| Remembering which tab of the library was open: it does, with the releases' filter, the volume, the window and the small player ([design.md](design.md#whats-remembered)) | 0.12.1 |
+| Next on a row pressed the card behind it, and crashed the app: both, on every press, in every version before. Reproduced with 0.12.0's Windows build: it ends in the same place as the crash Windows recorded on the PC. A crash leaves its reason now ([architecture.md](architecture.md)) | 0.12.1 |
 | Found on the way: after opening a title from Library or Search the keys did nothing; closing the window lost changes of the last 30 seconds | 0.12.1 |
 | Left from the list of what was to be built before the next version: Discover and Settings ([browse.md](browse.md)), installing and removing addons, and streams from the other addons beside AIOStreams' ([addons.md](addons.md)) | 0.13.0 |
 | Found on the way: Escape with a list open left the page instead of closing the list | 0.13.0 |
-| "trakt should work as well": [trakt.md](trakt.md) | 0.14.0 |
+| Trakt: [trakt.md](trakt.md) | 0.14.0 |
 | Found on the way: a film resumed near its end, in a release that's shorter, could be taken for watched to the end, about one time in six; and a title's page had no button for the library | 0.14.0 |
-| "lets also see if we can do a PIP mode", "no last phase is fine": [player.md](player.md#picture-in-picture) | 0.15.0 |
-| Left from "very good integration with aiostreams": its sources, services and limits changed from Settings, and posters with ratings ([aiostreams.md](aiostreams.md#settings-and-posters)) | 0.15.0 |
+| Picture in picture: [player.md](player.md#picture-in-picture) | 0.15.0 |
+| The rest of a close integration with AIOStreams: its sources, services and limits changed from Settings, and posters with ratings ([aiostreams.md](aiostreams.md#settings-and-posters)) | 0.15.0 |
 | Left from the official app: the calendar ([browse.md](browse.md#calendar)) | 0.15.0 |
 | Found on the way: the title bar's icons couldn't be read on a title with a bright picture | 0.15.0 |
-| "but trakt is already integrated into my stremio account": it's used as it is ([trakt.md](trakt.md#through-the-stremio-account)) | 0.16.0 |
-| "what even is this ui and layout", of Addons, and "most of your settings pages are like that": one layout for all of them ([design.md](design.md#settings-and-the-like)) | 0.16.0 |
-| "no need to show this", of the trouble with Local Files ([addons.md](addons.md)). 0.16.0 said so and still showed it on a title's releases ("oh ffs") | 0.16.1 |
-| "stremio zen doesnt show up in kaze while open", "yes its in alt tab but as an empty window": one window without an owner, and stills of the film ([player.md](player.md#as-other-programs-see-it)). *The PC has the last word* | 0.16.0 |
-| "the video does the change instantly while the rest animtes", on minimizing and maximizing: both at once now, while something plays ([player.md](player.md#moving-together-and-one-window)) | 0.16.0 |
+| Trakt through the link in the Stremio account, with nothing to set up: it's used as it is ([trakt.md](trakt.md#through-the-stremio-account)) | 0.16.0 |
+| Addons, and most pages of Settings, were hard to read and badly laid out: one layout for all of them ([design.md](design.md#settings-and-the-like)) | 0.16.0 |
+| Nothing about the trouble with Local Files ([addons.md](addons.md)). 0.16.0 claimed it and still showed it on a title's releases | 0.16.1 |
+| The app shows in docks while it's open, and not as an empty window in Alt+Tab: one window without an owner, and stills of the film ([player.md](player.md#as-other-programs-see-it)). *The PC has the last word* | 0.16.0 |
+| The video and the app change together on minimizing, maximizing and resizing: both at once now, while something plays ([player.md](player.md#moving-together-and-one-window)) | 0.16.0 |
 | Found on the way: at 2560 x 1440 the Calendar left a third of the window empty | 0.16.0 |
-| "can you make it so the updates dont opena  terminal and can just be a progress bar on the ui?": the app updates itself, with a bar, a ring on other pages, Cancel, and the reason when it fails ([updates.md](updates.md#in-the-app-without-a-terminal)). The update *to* this version is still started by the one before, with its terminal | 0.16.2 |
-| "after finishing the final episode, it should go back to the page so the episode can be marked finished": for films too ([player.md](player.md#episodes-and-up-next)) | 0.17.0 |
-| "also lets add a mark as watched feature", "per show and per episode": an episode, a season, a series and a film, with Undo ([browse.md](browse.md#right-click)) | 0.17.0 |
-| "if something is not cached,dont start playing it, lets do a start caching button" ([aiostreams.md](aiostreams.md#what-isnt-cached)) | 0.17.0 |
-| "Yes, show file names", after a release of another series played ([design.md](design.md#stream-list)) | 0.17.0 |
+| Updates with a progress bar in the app, and no terminal: the app updates itself, with a bar, a ring on other pages, Cancel, and the reason when it fails ([updates.md](updates.md#in-the-app-without-a-terminal)). The update *to* this version is still started by the one before, with its terminal | 0.16.2 |
+| After the last episode, back to its page, with it marked as watched: for films too ([player.md](player.md#episodes-and-up-next)) | 0.17.0 |
+| Marking as watched: an episode, a season, a series and a film, with Undo ([browse.md](browse.md#right-click)) | 0.17.0 |
+| What isn't cached never plays, and a button has the debrid service get it ([aiostreams.md](aiostreams.md#what-isnt-cached)) | 0.17.0 |
+| File names on releases, so that one of another series can be told ([design.md](design.md#stream-list)) | 0.17.0 |
 | Found on the way: a stream that broke off counted as watched to its end, and so did an addon's notice in the place of a film; Play on a series marked by hand went back to its first episode | 0.17.0 |
-| "tooltips in general seem to be a bit buggy", "They flicker", "why arent we sharing popups when switching fast?": Zen 0.58.0 has one tooltip for a window, which moves from button to button. Every tooltip here is that one now, a release's file name too. *Seen on Linux in the title bar, the releases and the player's bar, and 111 random presses without a crash* | 0.17.1 |
+| Tooltips that don't flicker from one button to the next: Zen 0.58.0 has one tooltip for a window, which moves from button to button. Every tooltip here is that one now, a release's file name too. *Seen on Linux in the title bar, the releases and the player's bar, and 111 random presses without a crash* | 0.17.1 |
+| A release said that it was being cached when the debrid service had never got it, and forgot it on a restart. Now it's *Asked for* until the service's own list has it, says so when there's no sign of it, can be asked for again, and goes on after a restart ([aiostreams.md](aiostreams.md#what-isnt-cached)). An addon's link that first leads on within its own server is followed: before, nothing had been asked for then | 0.17.2 |
+| Seen in the same list: a release of which only the name is known had an empty line above it | 0.17.2 |
 
 ## Next
 
-1. Rinzai tries playing and what's new since 0.1.0 on the PC, and measures both apps ([WINDOWS.md](WINDOWS.md)).
+1. Trying what's new since 0.1.0 on the PC, and measuring both apps ([WINDOWS.md](WINDOWS.md)).
 2. From that: keep the two windows, or the one-line change in the GPUI fork ([player.md](player.md)); and tighten the targets in [00-bar.md](00-bar.md).
-3. Pulled forward by Rinzai's feedback, to reach the PC all at once: "dont give me a version until everything is built". So `main` went from 0.5.1 to 0.11.1 at once, with every row above without "phase 8". All of it is built and was tried together on 2026-12-24: on Linux, hundreds of random keys and clicks while playing, and the player opened and closed ten times over without memory growing; and under Wine every test but those that need libmpv, and the one that reads the process's memory, which Wine doesn't tell. 
+3. Everything asked for was to reach the PC in one version. So `main` went from 0.5.1 to 0.11.1 at once, with every row above without "phase 8". All of it is built and was tried together on 2026-12-24: on Linux, hundreds of random keys and clicks while playing, and the player opened and closed ten times over without memory growing; and under Wine every test but those that need libmpv, and the one that reads the process's memory, which Wine doesn't tell. 
 4. **The installer went first**, in 0.12.0, and the rest reached the installed copy together as 0.13.0: Discover, Settings, addons, streams from other addons. Tried together on 2026-12-24: about 1,500 random clicks and keys over all pages on Linux and more on the Windows build under Wine, without a crash.
    0.15.0, with AIOStreams' settings, the calendar and picture in picture, had about 1,000 random clicks and keys on Linux and as many with the Windows build under Wine, a fifth of them with the small window out. 0.16.0 had about 700 on Linux and 250 with the Windows build.
-5. Rinzai watches something with 0.16.0, and it's checked that Trakt has it once. An own Trakt app only if they want what it adds.
-6. Rinzai gives Settings, AIOStreams its password once. Then the same for the made-up AIOStreams.
-7. Rinzai, 2026-12-24, of the PC: "the video and the rest of app move at different speed when minimising maximising or resizing", "the video does the change instantly while the rest animtes". Since 0.16.0 neither animates while something plays. The real answer is one window. Rinzai's GPUI fork has the line for it since `caabd72`, but Zen 0.58.0 still pins `a5c5dc39` from before it, and the app has to use the GPUI that Zen uses. So it waits for a Zen version that pins the newer one ([player.md](player.md#moving-together-and-one-window)).
+5. Watching something with 0.16.0 or later on the PC, and it's checked that Trakt has it once. An own Trakt app only for what it adds.
+6. Settings, AIOStreams with the password of a real one, once. Then the same for the made-up AIOStreams.
+7. The video and the rest of the app are to move as one when the window is minimized, maximized or sized. Since 0.16.0 neither animates while something plays. The real answer is one window. The GPUI fork has the line for it since `caabd72`, but Zen 0.58.0 still pins `a5c5dc39` from before it, and the app has to use the GPUI that Zen uses. So it waits for a Zen version that pins the newer one ([player.md](player.md#moving-together-and-one-window)).
 8. Phase 2's leftovers and polish: Windows' media keys and panel, a clock in the player, and whatever still loses to the official app.
 
-9. **A review of all the code** as the version after 0.17.0, before anything new: structure, correctness, cleanliness and speed, with memory, start and loading measured before and after. Rinzai, 2026-12-24: "Make sure you are thoroughly reviewing the code for structure,correctness and cleanliness and performance".
+9. **A review of all the code** as the version after 0.17.0, before anything new: structure, correctness, cleanliness and speed, with memory, start and loading measured before and after.
 
 ## First measurements
 
@@ -130,9 +132,9 @@ After playing, Linux's allocator keeps what mpv gave back, so the figure stays u
 - On Windows: what the unticked lines of [WINDOWS.md](WINDOWS.md) ask, and the test above under Wine isn't Windows. Updating, the menus and the small player haven't run there.
 - The Windows build made on Linux has run under Wine only, and there with a GPUI changed for it: Wine lacks parts of Windows that GPUI needs.
 - mpv's picture through the GPU, HDR and hardware decoding.
-- Start caching with a real debrid service, and what addons other than AIOStreams answer to it.
+- Start caching with a real debrid service: through one addon's link the torrent came into the service's list, through another's it didn't, though that addon's answer hadn't been understood as a refusal ([aiostreams.md](aiostreams.md#what-isnt-cached)). What each addon answers, and whether AIOStreams' `library` mark comes in time, is for the PC and its log.
 - Trakt: nothing has been said to the real one yet, nor to Stremio for it.
-- Alt+Tab, the taskbar and Kaze on Windows: Wine has none of them.
+- Alt+Tab, the taskbar and docks on Windows: Wine has none of them.
 - Changing the settings of a real AIOStreams, and its rating posters.
 - Picture in picture on Windows itself: whether the picture and its controls stay together while it's dragged. Under Wine they do.
 - An update in the app with the real git, Rust and Visual Studio on Windows ([updates.md](updates.md#checked)): under Wine they were stand-ins.

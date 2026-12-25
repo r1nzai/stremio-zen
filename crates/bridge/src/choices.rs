@@ -102,6 +102,8 @@ pub(crate) struct Choices {
     played: Vec<(String, serde_json::Value)>,
     /// How the app was left, as it knows it.
     looks: serde_json::Value,
+    /// What a debrid service was asked to get, as the app knows it.
+    caching: serde_json::Value,
 }
 
 pub(crate) type Shared = Arc<Mutex<Choices>>;
@@ -160,6 +162,17 @@ impl Bridge {
     pub fn keep_looks(&self, looks: &impl Serialize) {
         let looks = serde_json::to_value(looks).unwrap_or_default();
         self.change_choices(|all| all.looks = looks);
+    }
+
+    /// What a debrid service was asked to get, as [`Bridge::keep_caching`] was told it.
+    pub fn caching<T: DeserializeOwned>(&self) -> Option<T> {
+        let caching = self.choices.lock().expect("choices").caching.clone();
+        serde_json::from_value(caching).ok()
+    }
+
+    pub fn keep_caching(&self, caching: &impl Serialize) {
+        let caching = serde_json::to_value(caching).unwrap_or_default();
+        self.change_choices(|all| all.caching = caching);
     }
 
     /// By the id in the library.

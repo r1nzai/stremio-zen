@@ -294,6 +294,12 @@ fn release(
     };
     let made = joined([&file.quality, &file.encode, &file.release_group]);
     let name = file_name(stream, title);
+    // With nothing known of how it was made, its name is the first line.
+    let (first, name) = if made.is_empty() {
+        (name, None)
+    } else {
+        (Some(made), name)
+    };
     let sound = file
         .audio_tags
         .iter()
@@ -321,6 +327,8 @@ fn release(
             .child(text)
     };
     let badge = |text: String| Badge::new().variant(BadgeVariant::Outline).child(text);
+    let again = caching == Some(State::NoSign);
+    let asks = if again { "Ask again" } else { "Start caching" };
     let state = div().text(TextSize::Xs).text_color(muted);
     let state = match (&playable, stream.cached) {
         (Err(why), _) => state.child(why.reason()),
@@ -331,14 +339,15 @@ fn release(
             .gap(px(6.0))
             .child(div().size(px(7.0)).rounded_full().bg(t.primary.color(1.0)))
             .child("Cached"),
-        (_, Some(false)) if caching == Some(State::Asked) => state.child("Being cached"),
+        (_, Some(false)) if caching == Some(State::Coming) => state.child("Being cached"),
+        (_, Some(false)) if caching == Some(State::Asked) => state.child("Asked for"),
         (_, Some(false)) => state.flex().justify_end().child(
             Button::new(("cache", at))
                 .variant(ButtonVariant::Outline)
                 .size(ButtonSize::Xs)
-                .loading(caching.is_some())
-                .label(format!("Start caching {}", stream.summary()))
-                .child("Start caching")
+                .loading(caching == Some(State::Asking))
+                .label(format!("{asks} {}", stream.summary()))
+                .child(asks)
                 .on_click(cx.listener(move |this, _, window, cx| {
                     this.start_caching(at, window, cx);
                 })),
@@ -406,7 +415,7 @@ fn release(
                                 .cloned()
                                 .map(|tag| badge(tag).flex_none()),
                         )
-                        .child(div().min_w_0().truncate().child(made)),
+                        .children(first.map(|first| div().min_w_0().truncate().child(first))),
                 )
                 .children(name.map(|name| {
                     let whole = SharedString::from(&name);
@@ -433,7 +442,7 @@ fn release(
                 .child(div().h(px(22.0)).children(stream.size_label()))
                 .child(state),
         );
-    let caches = to_be_cached.then_some(caching.is_some());
+    let caches = to_be_cached.then_some((asks, caching.is_none() || again));
     div().h(px(RELEASE)).child(with_menu(
         ("release-menu", at),
         round(cx),
