@@ -337,7 +337,7 @@ impl Client {
 }
 
 /// Without the address, which may be private.
-fn transport(error: reqwest::Error) -> Error {
+pub(crate) fn transport(error: reqwest::Error) -> Error {
     if error.is_timeout() {
         Error::Timeout
     } else if error.is_connect() || error.is_request() {

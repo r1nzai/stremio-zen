@@ -3,12 +3,12 @@
 
 use stremio_core::{
     models::{catalogs_with_extra::CatalogsWithExtra, common::Loadable},
-    runtime::msg::{Action, ActionCtx, ActionMetaDetails},
+    runtime::msg::ActionCtx,
     types::{library::LibraryItem, resource::MetaItemPreview},
 };
 
 use crate::{
-    AppModel, Bridge, Field, Title,
+    AppModel, Bridge, Title,
     watching::{Left, left},
 };
 
@@ -136,27 +136,6 @@ impl Bridge {
                 meta_item: preview,
                 is_watched: watched,
             });
-        }
-    }
-
-    /// One episode of the title that was opened last.
-    pub fn set_episode_watched(&self, episode: &str, watched: bool) {
-        let video = self.read(|model| {
-            let answers = model.meta_details.meta_items.iter();
-            answers
-                .filter_map(|answer| match &answer.content {
-                    Some(Loadable::Ready(item)) => Some(&item.videos),
-                    _ => None,
-                })
-                .flatten()
-                .find(|video| video.id == episode)
-                .cloned()
-        });
-        if let Some(video) = video {
-            self.dispatch(
-                Some(Field::MetaDetails),
-                Action::MetaDetails(ActionMetaDetails::MarkVideoAsWatched(video, watched)),
-            );
         }
     }
 

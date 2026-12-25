@@ -31,7 +31,7 @@ Since 0.13.0 every other addon that has streams is asked too, at the same time.
 
 - **Order.** AIOStreams' results first, in its order. The others' go after them as they come, and nothing that's there moves. *One more addon* says who is still asked.
 - **Waiting.** The list shows, and Play works, once AIOStreams has answered with something that plays. If it has nothing, or isn't installed, the first that plays; only if nothing does are all waited for.
-- **Play** takes the best as before: the first cached one of the whole list. So AIOStreams' own wins unless it has no cached one.
+- **Play** takes the best as before: the first cached one of the whole list. So AIOStreams' own wins unless it has no cached one. What isn't cached is never taken ([aiostreams.md](aiostreams.md#what-isnt-cached)).
 - **What they are** is read from their words, as the protocol has only a name and a description: resolution, source, codec, HDR, sound, languages, size, and by the usual marks whether a debrid service has it (`[RD+]`, a lightning bolt). What isn't understood is shown as the addon says it (`crates/aiostreams/src/plain.rs`; our own rules, none of AIOStreams' code).
 - The same link from two addons is listed once.
 - An addon that fails is named over the list, and the others show.

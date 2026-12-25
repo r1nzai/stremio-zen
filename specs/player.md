@@ -152,17 +152,25 @@ Rinzai, 2026-12-24: "i dont see a way to go to the next episode or see the episo
 **The list** opens over the right of the picture, which plays on. Seasons in a menu, a still for each episode, a tick on what's watched, a line for how far, the one that's playing marked and in view. Picking another changes to it. *Autoplay next* is switched there.
 
 **Changing episode**
-- What's on plays on until a release of the other one is there, with a line saying it's being looked for and a way to cancel. If there's none it says why, and nothing changes.
+- What's on plays on until a release of the other one is there, with a line saying it's being looked for and a way to cancel. If there's none, or none that's cached, it says why, and nothing changes. If what's on has ended by then, the page of the episode that should have come opens instead, with its releases.
 - **The release chosen for the series** is taken, and without one the same as is playing: its file name or group in the same resolution, from the same service. Then the best one: `Played::next` in `app/src/title.rs`, and [aiostreams.md](aiostreams.md).
 - The one before is saved and let go of before the next begins, so each keeps its own position.
 - Five minutes before the end the next episode is searched for, so that it starts at once.
 
 **Up next.** 35 s before the end (core's setting, *confirmed in its source*), a card at the bottom right has the next episode's still and name and the time until it starts. *Play now* or Enter goes there; *Stay on this one* or Esc keeps what's on, and then it ends as a film does, with the next one offered and not started. With autoplay off, the card comes only at the end and waits. Where the credits are known it comes with them ([Skip intro](#skip-intro)).
 
+**At the end**, when nothing comes next. Rinzai, 2026-12-25: "after finishing the final episode, it should go back to the page so the episode can be marked finished". Since 0.17.0 the player closes by itself after the last episode there is, and after a film, and the title's page shows it as watched. Until then it stopped on the last picture.
+- From fullscreen too, which it leaves. The small player and picture in picture just close, whatever page is open.
+- *Stay on this one* and autoplay that's off keep the last picture, as there is a next one to be asked about.
+- What ended here is watched, also where core hadn't counted 70% of it, as after skipping through.
+- **A stream that breaks off hasn't ended**: to mpv a server that hangs up is the end of the file too. It counts as the end in the last 3%, or the last 10 seconds. Before that the player says it broke off, nothing is marked, and *Go on* loads it again from there.
+
 **Checks** (Linux, made-up series)
 - [x] Next, previous, the first and the last, across a season: tests in `bridge/src/views.rs`, and the first two in the app.
 - [x] The card, its countdown, changing by itself at the end, Stay, Play now. *In the app.*
 - [x] The library has the episode it's on, and the one before keeps its place. *In the app.*
+- [x] The end of a film and of a last episode, from the window, fullscreen and the small player: the page, with its tick. *In the app; the first also with the Windows build under Wine.*
+- [x] A stream that breaks off, and a notice in the place of a film: `player/tests/plays.rs`.
 - [ ] *PC:* the same release group follows, with real releases.
 
 ## Subtitles and audio

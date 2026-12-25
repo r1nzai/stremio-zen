@@ -14,13 +14,26 @@ use trakt::{Act, Client, Follow, What};
 
 const LATER: &str = "stremio_zen_trakt_later";
 /// The oldest go first.
-const MOST: usize = 500;
+const MOST: usize = 3000;
 
 /// Watched, and not known to be in Trakt's history yet.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 struct Watched {
     what: What,
     at: DateTime<Utc>,
+    #[serde(default)]
+    how: How,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+enum How {
+    /// In the player: once more, if it was watched before.
+    #[default]
+    Played,
+    /// By hand: nothing new if Trakt has it.
+    Marked,
+    /// Taken back.
+    Unmarked,
 }
 
 struct Told {
@@ -126,15 +139,12 @@ impl Teller {
         });
     }
 
-    /// Something was marked as watched just now.
-    pub fn watched(&self, what: What) {
-        self.later.add(
-            &self.bridge,
-            Watched {
-                what,
-                at: Utc::now(),
-            },
-        );
+    /// These were marked as watched just now, or as not watched.
+    pub fn marked(&self, all: Vec<What>, watched: bool) {
+        let how = if watched { How::Marked } else { How::Unmarked };
+        let at = Utc::now();
+        let all = all.into_iter().map(|what| Watched { what, at, how });
+        self.later.add(&self.bridge, all);
         let (this, sending) = (self.clone(), self.bridge.sending());
         self.bridge.tokio().spawn(async move {
             this.catch_up().await;
@@ -146,27 +156,49 @@ impl Teller {
     pub async fn catch_up(&self) {
         let _busy = self.later.busy.lock().await;
         let list = self.later.list.lock().expect("later").clone();
-        for watched in list {
-            // Its answer may have been lost, and not the question.
-            let there = match self.client.has_watched(&watched.what, watched.at).await {
-                Ok(there) => there,
-                Err(error) => {
-                    tracing::info!("Trakt's history can't be read: {error}");
+        // What was marked in one go is sent in one.
+        let together = |one: &Watched, next: &Watched| {
+            one.how != How::Played && (one.how, one.at) == (next.how, next.at)
+        };
+        for some in list.chunk_by(together) {
+            match self.send(some).await {
+                Err(error) if error.passes() => {
+                    tracing::info!("Trakt's history can't be changed: {error}");
                     return;
                 }
-            };
-            let added = if there {
-                Ok(())
-            } else {
-                self.client.add_to_history(&watched.what, watched.at).await
-            };
-            match added {
-                Err(error) if error.passes() => return,
                 Err(error) => tracing::warn!("Trakt doesn't take what was watched: {error}"),
                 Ok(()) => {}
             }
-            self.later.remove(&self.bridge, &watched);
+            self.later.remove(&self.bridge, some);
         }
+    }
+
+    async fn send(&self, some: &[Watched]) -> Result<(), trakt::Error> {
+        let Some(first) = some.first() else {
+            return Ok(());
+        };
+        let mut all: Vec<What> = some.iter().map(|one| one.what.clone()).collect();
+        match (first.how, &first.what) {
+            (How::Unmarked, _) => return self.client.remove_from_history(&all).await,
+            (How::Marked, What::Episode { show, .. }) => {
+                let show = show.clone();
+                let had = self.client.episodes_watched(&What::Show(show)).await?;
+                all.retain(|what| match what {
+                    What::Episode { season, number, .. } => !had.contains(&(*season, *number)),
+                    _ => true,
+                });
+            }
+            // Its answer may have been lost, and not the question.
+            (_, what) => {
+                if self.client.has_watched(what, first.at).await? {
+                    return Ok(());
+                }
+            }
+        }
+        if all.is_empty() {
+            return Ok(());
+        }
+        self.client.add_all_to_history(&all, first.at).await
     }
 
     /// How much waits to be sent.
@@ -181,16 +213,16 @@ impl Teller {
 }
 
 impl Later {
-    fn add(&self, bridge: &Bridge, watched: Watched) {
+    fn add(&self, bridge: &Bridge, watched: impl IntoIterator<Item = Watched>) {
         self.change(bridge, |list| {
-            list.push(watched);
+            list.extend(watched);
             let too_many = list.len().saturating_sub(MOST);
             list.drain(..too_many);
         });
     }
 
-    fn remove(&self, bridge: &Bridge, watched: &Watched) {
-        self.change(bridge, |list| list.retain(|one| one != watched));
+    fn remove(&self, bridge: &Bridge, sent: &[Watched]) {
+        self.change(bridge, |list| list.retain(|one| !sent.contains(one)));
     }
 
     fn change(&self, bridge: &Bridge, change: impl FnOnce(&mut Vec<Watched>)) {
@@ -249,10 +281,11 @@ async fn tell(
         let watched = Watched {
             what: one.what.clone(),
             at: one.at,
+            how: How::Played,
         };
         let _busy = if counts {
             // Before it's sent: the app, or the network, may be gone before the answer.
-            later.add(&bridge, watched.clone());
+            later.add(&bridge, [watched.clone()]);
             Some(later.busy.lock().await)
         } else {
             None
@@ -267,7 +300,7 @@ async fn tell(
             }
         }
         if counts {
-            later.remove(&bridge, &watched);
+            later.remove(&bridge, std::slice::from_ref(&watched));
         }
     }
 }

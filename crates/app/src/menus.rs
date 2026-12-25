@@ -5,12 +5,12 @@
 
 use std::time::Duration;
 
-use bridge::{Episode, Marks, Seen, Shape, Standing, Title};
+use bridge::{Episode, Marks, Scope, Seen, Shape, Show, Standing, Title};
 use gpui::{
     AnyElement, App, ClipboardItem, Context, ElementId, FocusHandle, IntoElement, Pixels,
     SharedString, WeakEntity, Window, div, prelude::*, px,
 };
-use zen::{ActiveTheme, ContextMenu, Icon, IconName, MenuEntry, MenuItem, Toast};
+use zen::{ActiveTheme, ContextMenu, Icon, IconName, MenuEntry, MenuItem, Toast, ToastId, Tone};
 
 use crate::{card::Card, look::round, root::Root, trakt::SETTLES};
 
@@ -21,56 +21,125 @@ const WAITS: Duration = Duration::from_secs(30);
 pub enum What {
     StopResuming,
     LeaveLibrary,
+    /// A film.
     MarkWatched,
+    /// A series or one season of it, as watched or not.
+    MarkEpisodes {
+        season: Option<u32>,
+        watched: bool,
+    },
+}
+
+fn scope(season: Option<u32>) -> Scope {
+    season.map_or(Scope::All, Scope::Season)
+}
+
+struct Waits {
+    id: u64,
+    what: What,
+    title: Title,
+    /// Of a series, its episodes: core only knows those of the one that's open.
+    show: Option<Show>,
+    /// Which offers to undo it.
+    toast: Option<ToastId>,
 }
 
 /// Changes that can still be undone.
 #[derive(Default)]
 pub struct Later {
-    waiting: Vec<(u64, What, Title)>,
+    waiting: Vec<Waits>,
     next: u64,
 }
 
 impl Later {
-    fn put(&mut self, what: What, title: Title) -> u64 {
+    fn put(&mut self, what: What, title: Title, show: Option<Show>) -> u64 {
         self.drop_for(what, &title);
         self.next += 1;
-        self.waiting.push((self.next, what, title));
+        self.waiting.push(Waits {
+            id: self.next,
+            what,
+            title,
+            show,
+            toast: None,
+        });
         self.next
     }
 
-    fn take(&mut self, id: u64) -> Option<(What, Title)> {
-        let at = self.waiting.iter().position(|(own, ..)| *own == id)?;
-        let (_, what, title) = self.waiting.remove(at);
-        Some((what, title))
+    fn take(&mut self, id: u64) -> Option<Waits> {
+        let at = self.waiting.iter().position(|had| had.id == id)?;
+        Some(self.waiting.remove(at))
+    }
+
+    /// What waits to mark episodes of `title`.
+    fn take_mark(&mut self, title: &Title) -> Option<Waits> {
+        let at = self.waiting.iter().position(|had| {
+            matches!(had.what, What::MarkEpisodes { .. }) && same(&had.title, title)
+        })?;
+        Some(self.waiting.remove(at))
     }
 
     /// Forgets such a change to `title`: it was asked back in another way.
     pub fn drop_for(&mut self, what: What, title: &Title) {
         self.waiting
-            .retain(|(_, own, waits)| *own != what || !same(waits, title));
+            .retain(|had| had.what != what || !same(&had.title, title));
+    }
+
+    fn of<'a>(&'a self, title: &'a Title) -> impl Iterator<Item = What> + 'a {
+        let own = self.waiting.iter().filter(|had| same(&had.title, title));
+        own.map(|had| had.what)
     }
 
     pub fn has(&self, what: What, title: &Title) -> bool {
-        self.waiting
-            .iter()
-            .any(|(_, own, waits)| *own == what && same(waits, title))
+        self.of(title).any(|own| own == what)
+    }
+
+    /// Whether it was marked as a whole, and as what.
+    pub fn marked(&self, title: &Title) -> Option<bool> {
+        let marks = self.of(title).filter_map(|what| match what {
+            What::MarkWatched => Some(true),
+            What::MarkEpisodes {
+                season: None,
+                watched,
+            } => Some(watched),
+            _ => None,
+        });
+        marks.last()
+    }
+
+    /// Whether an episode is watched, if it `was` before what waits.
+    pub fn is_watched(&self, title: &Title, episode: &Episode, was: bool) -> bool {
+        self.of(title).fold(was, |is, what| match what {
+            What::MarkEpisodes { season, watched }
+                if scope(season).takes_episode(episode, watched) =>
+            {
+                watched
+            }
+            _ => is,
+        })
     }
 
     /// How it stands for whoever looks, with what waits done.
     fn over(&self, title: &Title, stands: Standing) -> Standing {
         let left = self.has(What::LeaveLibrary, title);
-        let watched = self.has(What::MarkWatched, title);
         Standing {
             in_library: stands.in_library && !left,
-            watched: stands.watched || watched,
+            watched: self.marked(title).unwrap_or(stands.watched),
             resuming: stands.resuming && !self.hides(title),
         }
     }
 
     /// Whether Continue Watching goes without it.
     pub fn hides(&self, title: &Title) -> bool {
-        self.waiting.iter().any(|(_, _, waits)| same(waits, title))
+        // A season more or less leaves it where it is, or a little further.
+        self.of(title).any(|what| {
+            !matches!(
+                what,
+                What::MarkEpisodes {
+                    season: Some(_),
+                    ..
+                }
+            )
+        })
     }
 }
 
@@ -206,25 +275,7 @@ pub fn title_menu(
                 .into(),
             );
         }
-        // Of a series it would mean every episode, here and in Trakt's history: too much for one
-        // press. Its episodes have it each.
-        if title.kind == "movie" {
-            items.push(if stands.watched {
-                item("Mark as unwatched", ours("undone.svg"), |this, t, _, cx| {
-                    this.mark_unwatched(t, cx);
-                })
-                .into()
-            } else {
-                item(
-                    "Mark as watched",
-                    icon(IconName::CheckMicro),
-                    |this, t, w, cx| {
-                        this.change_later(What::MarkWatched, t, w, cx);
-                    },
-                )
-                .into()
-            });
-        }
+        items.extend(marks_of(&this, &title, from.as_deref(), cx));
         if stands.resuming || from.is_some() {
             items.push(MenuEntry::separator());
             items.push(
@@ -240,12 +291,126 @@ pub fn title_menu(
     }
 }
 
+fn marks(watched: bool) -> Icon {
+    if watched {
+        icon(IconName::CheckMicro)
+    } else {
+        ours("undone.svg")
+    }
+}
+
+/// A line that marks `season` of a series, or all of it.
+fn series_mark(
+    this: &WeakEntity<Root>,
+    title: &Title,
+    label: impl Into<SharedString>,
+    season: Option<u32>,
+    watched: bool,
+) -> MenuEntry {
+    let (this, title) = (this.clone(), title.clone());
+    MenuItem::new(label)
+        .icon(marks(watched))
+        .on_select(move |window, cx| {
+            let _ = this.update(cx, |this, cx| {
+                this.mark_series(title.clone(), season, watched, window, cx);
+            });
+        })
+        .into()
+}
+
+fn episode_mark(
+    this: &WeakEntity<Root>,
+    title: &Title,
+    label: impl Into<SharedString>,
+    video: &str,
+    watched: bool,
+) -> MenuEntry {
+    let (this, title, video) = (this.clone(), title.clone(), video.to_owned());
+    MenuItem::new(label)
+        .icon(marks(watched))
+        .on_select(move |window, cx| {
+            let _ = this.update(cx, |this, cx| {
+                this.mark_episode(title.clone(), video.clone(), watched, window, cx);
+            });
+        })
+        .into()
+}
+
+/// What marks a title as watched, and back: a film, or a series as a whole and the episode it's
+/// at. What's halfway can go either way.
+fn marks_of(
+    this: &WeakEntity<Root>,
+    title: &Title,
+    from: Option<&str>,
+    cx: &App,
+) -> Vec<MenuEntry> {
+    let Some(root) = this.upgrade() else {
+        return vec![];
+    };
+    let root = root.read(cx);
+    if title.kind == "movie" {
+        let watched = !root.standing(title).watched;
+        let (this, title) = (this.clone(), title.clone());
+        let mark = MenuItem::new(mark_words(watched))
+            .icon(marks(watched))
+            .on_select(move |window, cx| {
+                let _ = this.update(cx, |this, cx| {
+                    this.mark_film(title.clone(), watched, window, cx);
+                });
+            });
+        return vec![mark.into()];
+    }
+    if !has_episodes(title) {
+        return vec![];
+    }
+    let mut items = vec![];
+    let number = from.and_then(|video| Some((video, crate::board::episode(video)?)));
+    if let Some((video, (season, number))) = number {
+        let label = format!("Mark S{season} E{number} as watched");
+        items.push(episode_mark(this, title, label, video, true));
+    }
+    let seen = root.marks(title).seen;
+    if seen != Seen::All {
+        let label = "Mark the series as watched";
+        items.push(series_mark(this, title, label, None, true));
+    }
+    if seen != Seen::Not {
+        let label = "Mark the series as unwatched";
+        items.push(series_mark(this, title, label, None, false));
+    }
+    items
+}
+
+pub fn mark_words(watched: bool) -> &'static str {
+    if watched {
+        "Mark as watched"
+    } else {
+        "Mark as unwatched"
+    }
+}
+
+/// Whether it's made of episodes that can be marked. A channel's have no end.
+pub fn has_episodes(title: &Title) -> bool {
+    !matches!(title.kind.as_str(), "movie" | "tv" | "channel")
+}
+
+pub fn season_name(season: u32) -> String {
+    match season {
+        0 => "Specials".to_owned(),
+        season => format!("Season {season}"),
+    }
+}
+
+/// `season` is whether all of the episode's own was watched.
 pub fn episode_menu(
     this: &WeakEntity<Root>,
+    title: &Title,
     episode: &Episode,
+    (watched, season): (bool, bool),
     left: bool,
 ) -> impl Fn(&mut Window, &mut App) -> Vec<MenuEntry> + 'static {
-    let (this, id, watched) = (this.clone(), episode.id.clone(), episode.watched);
+    let (this, title, id) = (this.clone(), title.clone(), episode.id.clone());
+    let of = episode.season;
     move |_, _| {
         let plays = {
             let (this, id) = (this.clone(), id.clone());
@@ -257,26 +422,17 @@ pub fn episode_menu(
                     });
                 })
         };
-        let (this, id) = (this.clone(), id.clone());
-        let (label, name) = if watched {
-            ("Mark as unwatched", ours("undone.svg"))
-        } else {
-            ("Mark as watched", icon(IconName::CheckMicro))
-        };
-        let marks = MenuItem::new(label)
-            .icon(name)
-            .on_select(move |window, cx| {
-                let _ = this.update(cx, |this, cx| {
-                    this.bridge.set_episode_watched(&id, !watched);
-                    if !watched {
-                        this.tell_trakt_watched("series", &id);
-                        this.refresh_trakt(SETTLES, cx);
-                    }
-                    this.read_title(window, cx);
-                    cx.notify();
-                });
-            });
-        vec![plays.into(), marks.into()]
+        let whole = format!(
+            "Mark {} as {}",
+            season_name(of).to_lowercase(),
+            if season { "unwatched" } else { "watched" }
+        );
+        vec![
+            plays.into(),
+            MenuEntry::separator(),
+            episode_mark(&this, &title, mark_words(!watched), &id, !watched),
+            series_mark(&this, &title, whole, Some(of), !season),
+        ]
     }
 }
 
@@ -284,6 +440,8 @@ pub fn release_menu(
     this: &WeakEntity<Root>,
     at: usize,
     link: Option<SharedString>,
+    // It isn't cached: whether it's being so already.
+    caches: Option<bool>,
     forgets: bool,
 ) -> impl Fn(&mut Window, &mut App) -> Vec<MenuEntry> + 'static {
     let this = this.clone();
@@ -291,14 +449,22 @@ pub fn release_menu(
         let this = this.clone();
         let copied = link.clone();
         let forget = this.clone();
-        let mut entries = vec![
-            MenuItem::new("Play")
+        let first = match caches {
+            None => MenuItem::new("Play")
                 .icon(icon(IconName::Play))
                 .disabled(link.is_none())
                 .on_select(move |window, cx| {
                     let _ = this.update(cx, |this, cx| this.play(Some(at), window, cx));
-                })
-                .into(),
+                }),
+            Some(already) => MenuItem::new("Start caching")
+                .icon(ours("cache.svg"))
+                .disabled(already)
+                .on_select(move |window, cx| {
+                    let _ = this.update(cx, |this, cx| this.start_caching(at, window, cx));
+                }),
+        };
+        let mut entries = vec![
+            first.into(),
             MenuItem::new("Copy link")
                 .icon(ours("link.svg"))
                 .disabled(link.is_none())
@@ -342,8 +508,10 @@ impl Root {
         let stopped = self.later.has(What::StopResuming, title);
         let mut marks = self.bridge.marks(title, stopped);
         marks.in_library &= !self.later.has(What::LeaveLibrary, title);
-        if self.later.has(What::MarkWatched, title) {
-            marks.seen = Seen::All;
+        match self.later.marked(title) {
+            Some(true) => marks.seen = Seen::All,
+            Some(false) => marks.seen = Seen::Not,
+            None => {}
         }
         let key = title.key().to_owned();
         self.marks.borrow_mut().insert(key, marks.clone());
@@ -398,14 +566,32 @@ impl Root {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let name = title.name.clone();
-        let id = self.later.put(what, title);
+        self.change_with(what, title, None, window, cx);
+    }
+
+    fn change_with(
+        &mut self,
+        what: What,
+        title: Title,
+        show: Option<Show>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let name = match what {
+            What::MarkEpisodes {
+                season: Some(season),
+                ..
+            } => format!("{}, {}", title.name, season_name(season).to_lowercase()),
+            _ => title.name.clone(),
+        };
+        let id = self.later.put(what, title, show);
         self.read_board(cx);
         let root = cx.entity();
-        Toast::new(match what {
+        let toast = Toast::new(match what {
             What::StopResuming => "Removed from Continue watching",
             What::LeaveLibrary => "Removed from your library",
-            What::MarkWatched => "Marked as watched",
+            What::MarkWatched | What::MarkEpisodes { watched: true, .. } => "Marked as watched",
+            What::MarkEpisodes { .. } => "Marked as unwatched",
         })
         .description(name)
         .action("Undo", move |_, cx| {
@@ -416,11 +602,14 @@ impl Root {
             });
         })
         .show(window, cx);
+        if let Some(change) = self.later.waiting.last_mut() {
+            change.toast = Some(toast);
+        }
         cx.spawn(async move |this, cx| {
             cx.background_executor().timer(WAITS).await;
             let _ = this.update(cx, |this, cx| {
-                if let Some((what, title)) = this.later.take(id) {
-                    this.change_now(what, &title);
+                if let Some(change) = this.later.take(id) {
+                    this.change_now(change);
                     this.refresh_trakt(SETTLES, cx);
                     this.read_board(cx);
                     cx.notify();
@@ -431,25 +620,136 @@ impl Root {
         cx.notify();
     }
 
-    fn change_now(&mut self, what: What, title: &Title) {
+    fn change_now(&mut self, change: Waits) {
+        let Waits {
+            what, title, show, ..
+        } = change;
         match what {
             What::StopResuming => {
-                self.bridge.stop_resuming(title);
-                self.leave_trakts_place(title);
+                self.bridge.stop_resuming(&title);
+                self.leave_trakts_place(&title);
             }
-            What::LeaveLibrary => self.bridge.set_in_library(title, false),
+            What::LeaveLibrary => self.bridge.set_in_library(&title, false),
             What::MarkWatched => {
-                self.bridge.set_watched(title, true);
-                self.tell_trakt_watched(&title.kind, title.key());
+                self.bridge.set_watched(&title, true);
+                self.tell_trakt_marked(&title.kind, &[title.key().to_owned()], true);
             }
+            What::MarkEpisodes { season, watched } => {
+                if let Some(show) = show {
+                    self.mark(&title, &show, &scope(season), watched);
+                }
+            }
+        }
+    }
+
+    /// Marks episodes in the account, and with Trakt.
+    fn mark(&mut self, title: &Title, show: &Show, scope: &Scope, watched: bool) {
+        let changed = self.bridge.mark(title, show, scope, watched);
+        // Trakt may have more of them as watched than the account does.
+        let told = if watched {
+            changed
+        } else {
+            show.videos(scope, false)
+        };
+        self.tell_trakt_marked(&title.kind, &told, watched);
+        if watched && *scope == Scope::All {
+            self.leave_trakts_place(title);
         }
     }
 
     /// Makes every change that still waits: the app is closing.
     pub fn change_all_now(&mut self) {
-        for (_, what, title) in std::mem::take(&mut self.later.waiting) {
-            self.change_now(what, &title);
+        for change in std::mem::take(&mut self.later.waiting) {
+            self.change_now(change);
         }
+    }
+
+    /// Marks a series or one season of it, once it's known which episodes that is.
+    pub fn mark_series(
+        &mut self,
+        title: Title,
+        season: Option<u32>,
+        watched: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.with_show(title, window, cx, move |this, title, show, window, cx| {
+            this.make_mark(&title, window, cx);
+            let what = What::MarkEpisodes { season, watched };
+            this.change_with(what, title, Some(show), window, cx);
+        });
+    }
+
+    /// Makes the mark that waits for a series, before another: undoing that one goes back to this.
+    fn make_mark(&mut self, title: &Title, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(change) = self.later.take_mark(title) {
+            if let Some(toast) = change.toast {
+                Toast::dismiss(toast, window, cx);
+            }
+            self.change_now(change);
+        }
+    }
+
+    /// At once: the same press takes it back.
+    pub fn mark_episode(
+        &mut self,
+        title: Title,
+        video: String,
+        watched: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.with_show(title, window, cx, move |this, title, show, window, cx| {
+            this.make_mark(&title, window, cx);
+            this.mark(&title, &show, &Scope::Episode(video), watched);
+            this.refresh_trakt(SETTLES, cx);
+            this.read_board(cx);
+            this.read_title(window, cx);
+            cx.notify();
+        });
+    }
+
+    pub fn mark_film(
+        &mut self,
+        title: Title,
+        watched: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if watched {
+            return self.change_later(What::MarkWatched, title, window, cx);
+        }
+        self.later.drop_for(What::MarkWatched, &title);
+        if self.standing(&title).watched {
+            self.bridge.set_watched(&title, false);
+            self.tell_trakt_marked(&title.kind, &[title.key().to_owned()], false);
+        }
+        self.read_board(cx);
+        cx.notify();
+    }
+
+    /// Does something with a series' episodes, which are asked for if it isn't open.
+    fn with_show(
+        &mut self,
+        title: Title,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        act: impl FnOnce(&mut Self, Title, Show, &mut Window, &mut Context<Self>) + 'static,
+    ) {
+        let job = self.bridge.tokio().spawn(self.bridge.show(&title));
+        cx.spawn_in(window, async move |this, cx| {
+            let found = job.await.unwrap_or_else(|_| Err("Asking stopped.".into()));
+            let _ = this.update_in(cx, |this, window, cx| match found {
+                Ok(show) => act(this, title, show, window, cx),
+                Err(why) => {
+                    Toast::new("That can't be marked")
+                        .description(why)
+                        .tone(Tone::Negative)
+                        .show(window, cx);
+                }
+            });
+        })
+        .detach();
     }
 
     pub fn add_to_library(&mut self, title: Title, window: &mut Window, cx: &mut Context<Self>) {
@@ -459,15 +759,6 @@ impl Root {
         Toast::new("Added to your library")
             .description(title.name)
             .show(window, cx);
-        cx.notify();
-    }
-
-    fn mark_unwatched(&mut self, title: Title, cx: &mut Context<Self>) {
-        self.later.drop_for(What::MarkWatched, &title);
-        if self.standing(&title).watched {
-            self.bridge.set_watched(&title, false);
-        }
-        self.read_board(cx);
         cx.notify();
     }
 }
@@ -493,7 +784,7 @@ mod tests {
             watched: false,
             resuming: true,
         };
-        let id = later.put(What::StopResuming, one.clone());
+        let id = later.put(What::StopResuming, one.clone(), None);
         assert!(later.hides(&one) && later.over(&one, stands).in_library);
         assert!(!later.over(&one, stands).resuming);
         // The same title as another addon has it, and another title.
@@ -509,12 +800,40 @@ mod tests {
     fn asking_twice_waits_once() {
         let mut later = Later::default();
         let one = title("tt0000001", None);
-        let first = later.put(What::LeaveLibrary, one.clone());
-        later.put(What::LeaveLibrary, one.clone());
-        later.put(What::MarkWatched, one.clone());
+        let first = later.put(What::LeaveLibrary, one.clone(), None);
+        later.put(What::LeaveLibrary, one.clone(), None);
+        later.put(What::MarkWatched, one.clone(), None);
         assert!(later.take(first).is_none());
         assert_eq!(later.waiting.len(), 2);
         later.drop_for(What::LeaveLibrary, &one);
         assert!(!later.has(What::LeaveLibrary, &one) && later.has(What::MarkWatched, &one));
+    }
+
+    #[test]
+    fn a_mark_shows_on_the_episodes_its_about() {
+        let marks = |season, watched| What::MarkEpisodes { season, watched };
+        let of = |season, number: u32| Episode {
+            id: format!("tt1:{season}:{number}"),
+            season,
+            number,
+            ..Episode::default()
+        };
+        let mut later = Later::default();
+        let one = title("tt0000001", None);
+        later.put(marks(Some(2), true), one.clone(), None);
+        assert!(later.is_watched(&one, &of(2, 1), false));
+        assert!(!later.is_watched(&one, &of(1, 1), false));
+        assert!(later.is_watched(&one, &of(1, 1), true));
+        assert!(later.marked(&one).is_none() && !later.hides(&one));
+        // It's made before there's another.
+        assert!(later.take_mark(&one).is_some() && later.take_mark(&one).is_none());
+        later.put(marks(Some(2), false), one.clone(), None);
+        assert!(!later.is_watched(&one, &of(2, 1), true));
+        later.take_mark(&one);
+        // All of it is all of it, but for the specials.
+        later.put(marks(None, true), one.clone(), None);
+        assert_eq!(later.marked(&one), Some(true));
+        assert!(later.is_watched(&one, &of(2, 1), false));
+        assert!(!later.is_watched(&one, &of(0, 1), false));
     }
 }

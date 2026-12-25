@@ -4,33 +4,22 @@ use serde::{Deserialize, Serialize};
 
 use crate::Stream;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Choice {
-    pub index: usize,
-    pub cached: bool,
+/// The place in the list of the first cached result, else of the first that may play at once. The
+/// order is the user's own ranking in AIOStreams, so nothing is scored again here.
+pub fn play_best(results: &[Stream]) -> Option<usize> {
+    let cached = ready(results).find(|(_, stream)| is_cached(stream));
+    let best = cached.or_else(|| ready(results).next());
+    best.map(|(index, _)| index)
 }
 
-/// The first cached result that plays, else the first that plays. The order is the user's own
-/// ranking in AIOStreams, so nothing is scored again here.
-pub fn play_best(results: &[Stream]) -> Option<Choice> {
-    let cached = playable(results).find(|(_, stream)| is_cached(stream));
-    cached.or_else(|| playable(results).next()).map(choice)
-}
-
-fn playable(results: &[Stream]) -> impl Iterator<Item = (usize, &Stream)> {
+/// What plays when it's pressed: nothing that the debrid service has yet to get.
+fn ready(results: &[Stream]) -> impl Iterator<Item = (usize, &Stream)> {
     let all = results.iter().enumerate();
-    all.filter(|(_, stream)| stream.playable().is_ok())
+    all.filter(|(_, stream)| stream.playable().is_ok() && !stream.is_to_be_cached())
 }
 
 fn is_cached(stream: &Stream) -> bool {
     stream.cached == Some(true)
-}
-
-fn choice((index, stream): (usize, &Stream)) -> Choice {
-    Choice {
-        index,
-        cached: is_cached(stream),
-    }
 }
 
 /// A release, by what it will still have when it's found again: its links change every time.
@@ -49,7 +38,6 @@ pub struct Known {
     release_group: Option<String>,
     visual_tags: Vec<String>,
     languages: Vec<String>,
-    cached: bool,
 }
 
 /// How near what's there comes to a release that was played before.
@@ -77,7 +65,6 @@ impl From<&Stream> for Known {
             release_group: file.release_group.clone(),
             visual_tags: file.visual_tags.clone(),
             languages: file.languages.clone(),
-            cached: is_cached(stream),
         }
     }
 }
@@ -125,26 +112,32 @@ impl Known {
         ]
     }
 
-    /// The release among `results`, or what comes nearest. A cached one wins over a nearer one
-    /// that isn't: a wait is worse than another release. Unless it wasn't cached when it was
-    /// chosen either.
-    pub fn find(&self, results: &[Stream]) -> Option<(Choice, Again)> {
-        let any = playable(results).any(|(_, stream)| is_cached(stream));
-        let ready = |stream: &Stream, again: Again| {
-            is_cached(stream) || !any || !self.cached && again == Again::File
-        };
-        let mut found: Option<(Choice, Again, [bool; 6])> = None;
-        for (index, stream) in playable(results) {
-            let Some(again) = self.nearness(stream).filter(|a| ready(stream, *a)) else {
+    /// The release among those of `results` that play at once, or what comes nearest. A cached one
+    /// wins over a nearer one of which that isn't known, unless it's the very file.
+    pub fn find(&self, results: &[Stream]) -> Option<(usize, Again)> {
+        let any = ready(results).any(|(_, stream)| is_cached(stream));
+        let may = |stream: &Stream, again: Again| is_cached(stream) || !any || again == Again::File;
+        let mut found: Option<(usize, Again, [bool; 6])> = None;
+        for (index, stream) in ready(results) {
+            let Some(again) = self.nearness(stream).filter(|a| may(stream, *a)) else {
                 continue;
             };
             let alike = self.alike(stream);
             // In the order of the list where nothing else tells them apart.
             if found.is_none_or(|(_, was, before)| (again, alike) > (was, before)) {
-                found = Some((choice((index, stream)), again, alike));
+                found = Some((index, again, alike));
             }
         }
-        found.map(|(choice, again, _)| (choice, again))
+        found.map(|(index, again, _)| (index, again))
+    }
+
+    /// Whether `stream` is this very file, from the same service.
+    pub fn is(&self, stream: &Stream) -> bool {
+        // Files of one name can be in two torrents.
+        let another = self.info_hash.is_some()
+            && stream.info_hash.is_some()
+            && self.info_hash != stream.info_hash;
+        !another && self.nearness(stream) == Some(Again::File)
     }
 }
 
@@ -177,8 +170,7 @@ mod tests {
     }
 
     fn find(like: &Stream, results: &[Stream]) -> Option<(usize, Again)> {
-        let found = Known::from(like).find(results);
-        found.map(|(choice, again)| (choice.index, again))
+        Known::from(like).find(results)
     }
 
     #[test]
@@ -189,14 +181,17 @@ mod tests {
             stream(Some("https://x/2"), Some(true), "c"),
             stream(Some("https://x/3"), Some(true), "d"),
         ];
-        let choice = play_best(&results).unwrap();
-        assert_eq!((choice.index, choice.cached), (2, true));
+        assert_eq!(play_best(&results), Some(2));
     }
 
     #[test]
-    fn falls_back_to_uncached_and_then_to_nothing() {
-        let results = [stream(Some("https://x/1"), None, "a")];
-        assert!(!play_best(&results).unwrap().cached);
+    fn falls_back_to_what_doesnt_say_and_never_to_what_isnt_cached() {
+        let results = [
+            stream(Some("https://x/1"), Some(false), "a"),
+            stream(Some("https://x/2"), None, "b"),
+        ];
+        assert_eq!(play_best(&results), Some(1));
+        assert_eq!(play_best(&results[..1]), None);
         assert_eq!(play_best(&[stream(None, Some(true), "a")]), None);
     }
 
@@ -249,16 +244,31 @@ mod tests {
     }
 
     #[test]
-    fn a_wait_is_worse_than_another_release() {
+    fn what_isnt_cached_is_never_taken() {
         let mine = made("torbox 1080p B", "b.mkv");
-        let not = |stream: &Stream| Stream {
-            cached: Some(false),
-            ..stream.clone()
+        let as_known = |cached| Stream {
+            cached,
+            ..mine.clone()
         };
-        let results = [made("torbox 1080p A", "a.mkv"), not(&mine)];
+        let other = made("torbox 1080p A", "a.mkv");
+        let results = [other.clone(), as_known(Some(false))];
         assert_eq!(find(&mine, &results), Some((0, Again::Close)));
-        // Nothing is cached, or it wasn't when it was chosen.
-        assert_eq!(find(&mine, &results[1..]), Some((0, Again::File)));
-        assert_eq!(find(&not(&mine), &results), Some((1, Again::File)));
+        assert_eq!(find(&mine, &results[1..]), None);
+        // Its addon doesn't say: it's still what was chosen.
+        let results = [other, as_known(None)];
+        assert_eq!(find(&mine, &results), Some((1, Again::File)));
+    }
+
+    #[test]
+    fn knows_a_file_again_when_its_there() {
+        let mine = made("torbox 1080p B", "b.mkv");
+        assert!(Known::from(&mine).is(&mine));
+        assert!(!Known::from(&mine).is(&made("realdebrid 1080p B", "b.mkv")));
+        assert!(!Known::from(&mine).is(&made("torbox 1080p B", "c.mkv")));
+        let elsewhere = Stream {
+            info_hash: Some("another".into()),
+            ..mine.clone()
+        };
+        assert!(!Known::from(&mine).is(&elsewhere));
     }
 }

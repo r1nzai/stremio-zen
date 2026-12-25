@@ -27,19 +27,26 @@ Rinzai, 2026-12-24: "i dont have a way to remove or hide something from my conti
 
 | On | Offers |
 | --- | --- |
-| A poster, on Board or in Search | Play, Open details, Add to or Remove from library, for a film Mark as watched or unwatched, and Remove from Continue watching if it's there |
-| A card in Continue Watching | The same, with Resume for Play |
+| A poster, on Board or in Search | Play, Open details, Add to or Remove from library, Mark as watched or unwatched, and Remove from Continue watching if it's there |
+| A card in Continue Watching | The same, with Resume for Play, and for a series also its episode, as "Mark S1 E3 as watched" |
 | An episode | Play or Resume, Mark as watched or unwatched. A watched one has a tick on its still |
-| A release | Play, Copy link |
+| A release | Play, or Start caching if it isn't cached; Copy link |
 
-**No "Mark as watched" for a whole series**: it would add the series as watched in Trakt's history in one press. Its episodes have it each.
+**Mark as watched**, and as unwatched. Rinzai, 2026-12-25: "also lets add a mark as watched feature", "per show and per episode", and then "i like your idea better": an episode, a season, a series and a film, each from its page and from the menus. Since 0.17.0. It replaces the rule that a whole series couldn't be marked.
+
+- On a title's page: a tick beside the library's button for the film or the series, *Mark season 1 as watched* beside the seasons, and a tick on each episode.
+- **A series or a season** takes the episodes that are out. Specials aren't meant by a series; a season of them can be marked by itself. Taking marks off goes for everything.
+- **An episode** changes at once, as the same press takes it back. A season, a series and a film can be undone, as below. A second mark on a series makes the one before it, so undoing goes back one step.
+- **What follows from it**: Continue watching goes on to the first episode that's left, or loses the title; the posters' marks, and Play, which goes on at the next that wasn't watched. A series' new episodes are no news any more once it's all watched.
+- **In the account** it's core's own record (`bridge/src/marking.rs`), written and sent once, however many episodes. Core has an action for a season, but it takes those that aren't out yet, and knows only the series that's open.
+- **Trakt** is told with an own Trakt app: see [trakt.md](trakt.md#rules).
 
 **Remove from Continue watching** is also a cross on the card, shown under the pointer and when Tab reaches it.
 
 - It does what the official web app does (*confirmed* in its source: `RewindLibraryItem`, then `DismissNotificationItem`): the saved position goes to 0 and its news of new episodes is read. It stays in the library, and no addon is told, so Trakt isn't either. The account's other devices follow.
 - Playing it again brings it back.
 
-**Undo.** Core has no way to put a position back, so nothing is sent while Undo can still be pressed. The title goes from the screen at once, the toast offers Undo for 10 seconds, longer while it's pointed at, and after 30 seconds the change goes to the account. Closing the app sends what waits; if the app is killed first, nothing has changed. Undo then restores everything exactly, since nothing was touched. Removing from the library and marking a film watched work the same way. Adding, unmarking and marking an episode are done at once: the same menu takes them back.
+**Undo.** Core has no way to put a position back, so nothing is sent while Undo can still be pressed. The title goes from the screen at once, the toast offers Undo for 10 seconds, longer while it's pointed at, and after 30 seconds the change goes to the account. Closing the app sends what waits; if the app is killed first, nothing has changed. Undo then restores everything exactly, since nothing was touched. Removing from the library and marking a film, a season or a series work the same way. Adding, unmarking a film and marking an episode are done at once: the same menu takes them back.
 
 **Checks** (Linux, on a made-up account that is signed out, 2026-12-24):
 - [x] The cross and the menu remove a title; the others keep their places and positions.
@@ -47,6 +54,7 @@ Rinzai, 2026-12-24: "i dont have a way to remove or hide something from my conti
 - [x] Closing right after removing still writes it, and it's gone after a restart.
 - [x] It stays in the library, and an addon's own id finds the record kept under the IMDb one.
 - [x] Tab, Enter, Shift+F10 and the arrows reach all of it.
+- [x] Marks on an episode, a season, a series and a film, undone and taken back, seen on the page and on Board; the record itself in `bridge/tests/watching.rs` (0.17.0).
 - [ ] *PC:* the official app and Trakt show what's expected.
 
 ## Discover

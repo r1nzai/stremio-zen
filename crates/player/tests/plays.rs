@@ -280,3 +280,53 @@ fn starts_at_a_share_of_a_file_as_long_as_it_is() {
     let state = until(&player, &changes, "began", |s| s.phase == Phase::Showing);
     assert!((13.0..18.0).contains(&state.time), "{}", state.time);
 }
+
+#[test]
+fn a_notice_isnt_the_film() {
+    let Some((player, changes)) = player() else {
+        return;
+    };
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}/film.wav", listener.local_addr().unwrap());
+    std::thread::spawn(move || serve(listener, silence().into()));
+    let film = |size| Media {
+        url: url.clone(),
+        size: Some(size),
+        ..Media::default()
+    };
+    // A minute of 11 MB came for 4 GB.
+    player.load(&film(4 << 30));
+    let state = until(&player, &changes, "gave up", |s| s.phase != Phase::Loading);
+    assert_eq!(state.phase, Phase::Failed(Failure::Notice));
+    // As large as it should be, or about.
+    player.load(&film(12 << 20));
+    until(&player, &changes, "showed", |s| s.phase == Phase::Showing);
+}
+
+#[test]
+fn a_stream_that_breaks_off_hasnt_ended() {
+    let Some((player, changes)) = player() else {
+        return;
+    };
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}/film.wav", listener.local_addr().unwrap());
+    let file = silence();
+    std::thread::spawn(move || {
+        let (mut socket, _) = listener.accept().unwrap();
+        let asked = BufReader::new(socket.try_clone().unwrap()).lines();
+        asked.map_while(Result::ok).find(String::is_empty);
+        let head = format!("HTTP/1.1 200 OK\r\ncontent-length: {}\r\n\r\n", file.len());
+        // Five of its sixty seconds, and nobody answers after that.
+        let _ = socket.write_all(head.as_bytes());
+        let _ = socket.write_all(&file[..960_000]);
+    });
+    player.load(&Media {
+        url,
+        ..Media::default()
+    });
+    player.set_speed(4.0);
+    let over = |s: &State| !matches!(s.phase, Phase::Loading | Phase::Showing);
+    let state = until(&player, &changes, "stopped", over);
+    assert_eq!(state.phase, Phase::Failed(Failure::Broke));
+    assert!((3.0..10.0).contains(&state.time), "{}", state.time);
+}

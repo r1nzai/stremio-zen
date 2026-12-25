@@ -92,6 +92,46 @@ impl What {
     }
 }
 
+/// Many of them in one list, each with `more` said of it.
+pub(crate) fn listed_together(all: &[What], more: &Value) -> Value {
+    let mut whole = json!({ "movies": [], "shows": [] });
+    for what in all {
+        let mut one = what.listed(more.clone());
+        for list in ["movies", "shows"] {
+            if let (Some(Value::Array(some)), Some(to)) = (
+                one.get_mut(list).map(Value::take),
+                whole[list].as_array_mut(),
+            ) {
+                some.into_iter().for_each(|item| put(to, item));
+            }
+        }
+    }
+    whole
+}
+
+/// A series that's in the list already takes the episode in, and so does its season.
+fn put(list: &mut Vec<Value>, mut item: Value) {
+    let same = list.iter_mut().find(|had| {
+        had.get("ids") == item.get("ids")
+            && had.get("number") == item.get("number")
+            && had.get("seasons").is_some() == item.get("seasons").is_some()
+            && had.get("episodes").is_some() == item.get("episodes").is_some()
+    });
+    let within = ["seasons", "episodes"]
+        .into_iter()
+        .find(|name| item.get(name).is_some());
+    match (same, within) {
+        (Some(had), Some(name)) => {
+            let (Value::Array(some), Some(to)) = (item[name].take(), had[name].as_array_mut())
+            else {
+                return;
+            };
+            some.into_iter().for_each(|one| put(to, one));
+        }
+        _ => list.push(item),
+    }
+}
+
 fn is_imdb(id: &str) -> bool {
     id.strip_prefix("tt")
         .is_some_and(|digits| !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit()))
@@ -324,6 +364,26 @@ mod tests {
             json!({ "shows": [{ "ids": { "imdb": "tt0903747" }, "seasons": [{ "number": 2, "episodes": [
                 { "number": 5, "watched_at": "2026-12-24T10:00:00Z" },
             ] }] }] })
+        );
+        let all: Vec<What> = ["tt2:1:1", "tt2:1:2", "tt2:2:1", "tt3:1:1"]
+            .iter()
+            .filter_map(|id| What::video("series", id))
+            .chain([What::Film("tt1".into()), What::Show("tt4".into())])
+            .collect();
+        let one = |number: u32| json!({ "number": number });
+        assert_eq!(
+            super::listed_together(&all, &json!({})),
+            json!({
+                "movies": [{ "ids": { "imdb": "tt1" } }],
+                "shows": [
+                    { "ids": { "imdb": "tt2" }, "seasons": [
+                        { "number": 1, "episodes": [one(1), one(2)] },
+                        { "number": 2, "episodes": [one(1)] },
+                    ] },
+                    { "ids": { "imdb": "tt3" }, "seasons": [{ "number": 1, "episodes": [one(1)] }] },
+                    { "ids": { "imdb": "tt4" } },
+                ],
+            })
         );
         assert_eq!(
             What::Film("tt1".into()).listed(json!({ "rating": 8 })),

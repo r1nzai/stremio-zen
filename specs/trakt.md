@@ -72,6 +72,7 @@ Trakt changed this in the autumn of 2026 (*confirmed* in its documentation): new
 ## Rules
 
 - **Never twice.** What counts as watched is written to disk first, then sent, then crossed out. If no answer came, the history is asked whether it's there before it's added again, within 15 minutes of that time.
+- **Marks made by hand** go there since 0.17.0 as what they are: a season or a series in one message, with only the episodes Trakt doesn't have as watched yet, so nothing is there twice. *Mark as unwatched* takes them out of the history, every play of them and for good, as Trakt has no other way to say it. It's sent once Undo is over, and for an episode at once. Before 0.17.0 it wasn't sent, and Trakt still had them as watched. Through the link in the Stremio account neither is possible, in the official app either.
 - **Never lost.** What was watched while Trakt couldn't be reached goes there later, with the time it was watched. A position isn't sent later: a newer one may be there.
 - **Addons for Trakt aren't told** what's watched while ours is connected, or it would be there twice: those whose id, name or link has "trakt" in it (`tell_trakt_addons`). Others that ask for the `player` resource still are. Core's events for the link in the Stremio account aren't sent then either.
 - **No analytics to Stremio**, but for the three events above, without an own Trakt.
@@ -89,7 +90,7 @@ Both are told what's watched here, a moment apart, so Trakt's counts as news onl
 
 One row and not two, because "Continue watching" and "Up next" would mostly hold the same titles. A cross on a card that only Trakt has hides it here until it's watched again; Trakt isn't told.
 
-A series' page ticks the episodes Trakt has as watched too. *Mark as unwatched* doesn't reach Trakt: there it would delete every play of it from the history, for good.
+A series' page ticks the episodes Trakt has as watched too.
 
 Core's library stays the source for local resume and for syncing with the phone and TV Stremio apps, so both are written.
 

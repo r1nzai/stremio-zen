@@ -28,7 +28,7 @@ use gpui::{
     WindowControlArea, black, canvas, div, linear_color_stop, linear_gradient, prelude::*, px,
     white,
 };
-use player::{LOUDEST, Library, Media, Options, Phase, Player, Scale, State};
+use player::{Failure, LOUDEST, Library, Media, Options, Phase, Player, Scale, State};
 use url::Url;
 use zen::{
     ActiveTheme, Button, ButtonSize, ButtonVariant, Icon, IconName, Select, Spinner, TextSize,
@@ -75,6 +75,8 @@ pub enum Happened {
     Episode(String),
     /// This episode is likely to be wanted soon.
     Nearly(String),
+    /// The stream broke off, and it's to go on from there.
+    Again,
     /// Nothing is watched any more, and mpv has let go of its window.
     Closed,
 }
@@ -162,6 +164,8 @@ pub struct Watch {
     /// Why the last one wanted didn't come.
     found_nothing: Option<String>,
     looked_ahead: bool,
+    /// Whose page comes after it, once it's over.
+    shows: Option<String>,
     /// Asked to stay on this one at its end.
     stays: bool,
     /// Small, in a corner of the pages. None when it has the window.
@@ -321,6 +325,7 @@ impl Watch {
             wants: None,
             found_nothing: None,
             looked_ahead: false,
+            shows: None,
             stays: false,
             mini: None,
             outside: None,
@@ -560,9 +565,10 @@ impl Watch {
         self.skip_by_itself(cx);
         self.leave_credits(cx);
         let goes_on = over && self.goes_on(cx);
-        // Nobody left it in a corner to look at its last picture.
-        if over && !goes_on && self.is_small() {
-            self.close(window, cx);
+        // Back to its page, unless there's a next one to be asked about. Nobody left it in a corner
+        // to look at its last picture either.
+        if over && !goes_on && (self.is_small() || !self.has_next()) {
+            self.close_for(self.asked.keep.video.clone(), window, cx);
         }
     }
 
@@ -623,6 +629,25 @@ impl Watch {
     /// Trakt isn't connected any more.
     pub fn untell(&mut self) {
         self.told = None;
+    }
+
+    /// The film or episode whose page comes next, if it closes because it's over.
+    pub fn shows(&self) -> Option<&str> {
+        self.shows.as_deref()
+    }
+
+    /// Closes at the end, for the page of `video`.
+    fn close_for(&mut self, video: String, window: &mut Window, cx: &mut Context<Self>) {
+        self.shows = Some(video);
+        self.close(window, cx);
+    }
+
+    /// The same once more, from where it is.
+    pub fn once_more(&self) -> Asked {
+        let mut asked = self.asked.clone();
+        (asked.media.start, asked.media.start_of) = self.time();
+        asked.media.start_rough = false;
+        asked
     }
 
     /// How much of it was seen, 0 to 1.
@@ -1081,6 +1106,7 @@ impl Render for Watch {
             Phase::Failed(failure) => Some(failure.reason()),
             _ => None,
         };
+        let broke = matches!(state.phase, Phase::Failed(Failure::Broke));
         #[cfg(windows)]
         self.stand_in(!covered && failed.is_none(), cx);
         let still = (covered || failed.is_some())
@@ -1213,11 +1239,32 @@ impl Render for Watch {
                             .flex_col()
                             .items_center()
                             .gap(px(16.0))
-                            .child(div().text(TextSize::Xl).child("This one doesn't play"))
+                            .child(div().text(TextSize::Xl).child(if broke {
+                                "The stream broke off"
+                            } else {
+                                "This one doesn't play"
+                            }))
                             .child(div().text_color(white().opacity(0.7)).child(why))
-                            .child(Button::new("another").child("Choose another").on_click(
-                                cx.listener(|this, _, window, cx| this.close(window, cx)),
-                            ))
+                            .child(
+                                div()
+                                    .flex()
+                                    .gap(px(8.0))
+                                    .children(broke.then(|| {
+                                        Button::new("again").child("Go on").on_click(cx.listener(
+                                            |_, _, _, cx| {
+                                                cx.emit(Happened::Again);
+                                            },
+                                        ))
+                                    }))
+                                    .child(
+                                        Button::new("another")
+                                            .when(broke, |b| b.variant(ButtonVariant::Outline))
+                                            .child("Choose another")
+                                            .on_click(cx.listener(|this, _, window, cx| {
+                                                this.close(window, cx);
+                                            })),
+                                    ),
+                            )
                     })),
             )
             .child(top)

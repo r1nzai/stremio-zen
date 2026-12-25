@@ -94,7 +94,7 @@ pub struct Resume {
 }
 
 /// What a title's own page shows.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Details {
     pub title: Title,
     pub backdrop: Option<Url>,
@@ -125,7 +125,7 @@ impl Details {
     }
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Episode {
     /// What the stream addons know it by.
     pub id: String,

@@ -21,6 +21,7 @@ use crate::{
     addons::Addons,
     art::Art,
     board::Board,
+    caching::Cachings,
     calendar::CalendarPage,
     discover::Discover,
     frame::{MARGIN, place},
@@ -112,6 +113,7 @@ pub struct Root {
     pub sources: Sources,
     pub trakt: Trakt,
     pub later: Later,
+    pub caching: Cachings,
     /// How posters are marked, by title, until something changes.
     pub marks: RefCell<HashMap<String, Marks>>,
     pub watch: Option<Entity<Watch>>,
@@ -171,6 +173,7 @@ impl Root {
             sources: Sources::new(&folder),
             trakt: Trakt::new(&bridge, &folder),
             later: Later::default(),
+            caching: Cachings::default(),
             marks: RefCell::default(),
             watch: None,
             next: None,
@@ -438,6 +441,26 @@ impl Root {
         covered.unwrap_or_default() + px(MARGIN)
     }
 
+    /// Something was watched to its end, and nothing plays after it: the title's page shows it as
+    /// watched, with `video` as the one picked.
+    fn back_to_title(
+        &mut self,
+        title: Title,
+        video: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let is_here = |page: &TitlePage| page.title.key() == title.key();
+        if self.page != Page::Title || !self.title.as_ref().is_some_and(is_here) {
+            return self.open(title, Some(video), window, cx);
+        }
+        self.back_to_episodes(cx);
+        if self.title.as_ref().and_then(TitlePage::video) != Some(&video) {
+            self.choose(video, window, cx);
+        }
+        self.read_title(window, cx);
+    }
+
     /// Opens a title and plays it as soon as there's something to play.
     pub fn open_and_play(
         &mut self,
@@ -474,11 +497,17 @@ impl Root {
                     }
                     Happened::Grown => {}
                     Happened::Episode(video) => this.change_episode(video.clone(), window, cx),
+                    Happened::Again => {
+                        let asked = watch.read(cx).once_more();
+                        this.watch_this(asked, window, cx);
+                    }
                     Happened::Nearly(next) => this.look_ahead(next.clone(), window, cx),
                     Happened::Closed => {
                         this.refresh_trakt(SETTLES, cx);
                         this.may_rate(watch, window, cx);
                         let watch = watch.read(cx);
+                        let shows = watch.shows().filter(|_| !watch.is_small());
+                        let shows = shows.map(|video| (watch.title().clone(), video.to_owned()));
                         this.speed.played(watch.started_in());
                         // Closed from its corner, it leaves whoever is typing alone.
                         if !watch.is_small() {
@@ -486,6 +515,10 @@ impl Root {
                         }
                         this.watch = None;
                         this.updated_while_watching(window, cx);
+                        this.tell_of_caching(window, cx);
+                        if let Some((title, video)) = shows {
+                            this.back_to_title(title, video, window, cx);
+                        }
                         window.set_background_appearance(WindowBackgroundAppearance::Opaque);
                         if let Some(next) = this.next.take() {
                             this.watch_this(next, window, cx);

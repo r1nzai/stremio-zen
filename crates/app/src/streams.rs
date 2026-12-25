@@ -58,6 +58,10 @@ impl Found {
         }
     }
 
+    pub fn take_over(&mut self, known: &Known, new: &Stream) {
+        take_over(&mut self.data, known, new);
+    }
+
     /// AIOStreams' own. What others said already goes after it.
     fn add_first(&mut self, answer: Result<SearchData, String>) {
         self.first = false;
@@ -113,6 +117,21 @@ pub fn named(title: &Title, episode: &Episode) -> String {
     format!("{} · S{season} E{number} · {name}", title.name)
 }
 
+/// Puts `new` in the place of what `known` is in `data`, once it's cached.
+pub fn take_over(data: &mut Arc<SearchData>, known: &Known, new: &Stream) {
+    let old = |one: &&mut Stream| one.is_to_be_cached() && known.is(one);
+    if !data
+        .results
+        .iter()
+        .any(|one| one.is_to_be_cached() && known.is(one))
+    {
+        return;
+    }
+    for one in Arc::make_mut(data).results.iter_mut().filter(old) {
+        one.clone_from(new);
+    }
+}
+
 fn is_aiostreams(addon: &Addon) -> bool {
     aiostreams::Account::from_manifest(&addon.link).is_some()
 }
@@ -148,6 +167,11 @@ fn plain(stream: PlainStream, addon: &str, link: &Url) -> Stream {
     };
     said.tell(&mut made);
     made
+}
+
+fn all_plain(streams: Vec<PlainStream>, addon: &str, link: &Url) -> Vec<Stream> {
+    let streams = streams.into_iter();
+    streams.map(|stream| plain(stream, addon, link)).collect()
 }
 
 impl Root {
@@ -219,10 +243,7 @@ impl Root {
             cx.spawn_in(window, async move |this, cx| {
                 let answer = job.await.unwrap_or(Err("Asking it stopped.".into()));
                 let answer = answer.map(|streams| SearchData {
-                    results: streams
-                        .into_iter()
-                        .map(|stream| plain(stream, &name, &link))
-                        .collect(),
+                    results: all_plain(streams, &name, &link),
                     ..SearchData::default()
                 });
                 let _ = this.update_in(cx, |this, window, cx| {
@@ -265,6 +286,16 @@ impl Root {
         };
         add(found);
         found.waiting -= 1;
+        let there = |one: &&mut Stream| self.caching.is_there(video, one);
+        if found
+            .data
+            .results
+            .iter()
+            .any(|one| self.caching.is_there(video, one))
+        {
+            let all = Arc::make_mut(&mut found.data).results.iter_mut();
+            all.filter(there).for_each(|one| one.cached = Some(true));
+        }
         let streams = found.streams();
         if matches!(streams, Streams::Waiting) {
             return;
@@ -283,7 +314,38 @@ impl Root {
         for then in thens {
             then(self, streams.clone(), window, cx);
         }
+        if self.caching.has(video)
+            && let Streams::Ready(data) = streams
+        {
+            self.note_cached(video, &data.results, window, cx);
+        }
         cx.notify();
+    }
+
+    /// What one addon has of `video` now, AIOStreams if none is named, whatever it said before.
+    /// None if it doesn't answer.
+    pub fn streams_from(
+        &self,
+        addon: Option<&Url>,
+        kind: &str,
+        video: &str,
+    ) -> impl Future<Output = Option<Vec<Stream>>> + Send + use<> {
+        let (kind, video) = (kind.to_owned(), video.to_owned());
+        let others = |link: &Url| {
+            let all = self.bridge.read(|model| model.have_streams(&kind, &video));
+            all.into_iter().find(|addon| &addon.link == link)
+        };
+        let other = addon.and_then(others);
+        let client = self.aiostreams.clone().filter(|_| addon.is_none());
+        async move {
+            if let Some(client) = client {
+                return Some(client.search(&kind, &video).await.ok()?.results);
+            }
+            let other = other?;
+            let (name, link) = (other.name.clone(), other.link.clone());
+            let streams = other.streams(kind, video).await.ok()?;
+            Some(all_plain(streams, &name, &link))
+        }
     }
 
     /// How many addons are still being asked about `video`.
@@ -331,6 +393,7 @@ impl Root {
                 url: link.into(),
                 headers: stream.request_headers.clone(),
                 audio: audio_languages(&self.bridge, title.key()),
+                size: stream.size.map(|size| size as u64),
                 ..Media::default()
             },
             keep,
@@ -415,13 +478,16 @@ impl Root {
                         chosen: false,
                     });
                     match Played::next(Some(&played), true, &data) {
-                        Some((choice, takes)) => {
-                            let stream = data.results[choice.index].clone();
+                        Some((at, takes)) => {
+                            let stream = data.results[at].clone();
                             // Once is enough: it's told when it changes.
                             if now.find(std::slice::from_ref(&stream)).is_none() {
                                 say_instead(takes, &stream, window, cx);
                             }
                             Ok(stream)
+                        }
+                        None if data.results.iter().any(Stream::is_to_be_cached) => {
+                            Err("No release of it is cached yet.".to_owned())
                         }
                         None => Err("There's no release of it that plays.".to_owned()),
                     }
@@ -447,7 +513,17 @@ impl Root {
                     let told = this.told_of(&asked);
                     watch.update(cx, |watch, cx| watch.play_instead(asked, told, cx));
                 }
-                Err(why) => watch.update(cx, |watch, cx| watch.found_nothing(why, cx)),
+                Err(why) => {
+                    // In its corner it closes at its end, and this is all there is to tell it.
+                    if watch.read(cx).is_small()
+                        && let Some(asks) = watch.read(cx).asks(&for_it)
+                    {
+                        Toast::new(format!("{} can't be played", asks.name))
+                            .description(why.clone())
+                            .show(window, cx);
+                    }
+                    watch.update(cx, |watch, cx| watch.found_nothing(why, window, cx));
+                }
             }
         });
         self.streams_for(&title.kind, video, then, window, cx);

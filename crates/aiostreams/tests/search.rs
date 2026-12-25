@@ -71,7 +71,7 @@ async fn searches_and_reads_everything_it_parsed() {
     // The third has every field null and no parsedFile: it still reads, and says why it can't play.
     assert_eq!(found.results[2].playable(), Err(Unplayable::Torrent));
     assert_eq!(found.results[3].playable(), Err(Unplayable::External));
-    assert_eq!(play_best(&found.results).unwrap().index, 0);
+    assert_eq!(play_best(&found.results), Some(0));
     assert_eq!(found.errors[0].title, "Some Addon");
     // A link is a credential.
     assert!(!format!("{found:?}").contains("token"));

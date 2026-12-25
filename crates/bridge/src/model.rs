@@ -13,7 +13,7 @@ use stremio_core::{
     types::resource::MetaItemPreview,
 };
 
-use crate::DesktopEnv;
+use crate::{DesktopEnv, marking::Marking};
 
 #[derive(Model, Clone)]
 #[model(DesktopEnv)]
@@ -27,6 +27,7 @@ pub struct AppModel {
     pub meta_details: MetaDetails,
     pub player: Player,
     pub installed_addons: InstalledAddonsWithFilters,
+    pub marking: Marking,
 }
 
 impl AppModel {
@@ -45,6 +46,7 @@ impl AppModel {
             meta_details: Default::default(),
             player: Default::default(),
             installed_addons,
+            marking: Default::default(),
         };
         (model, one.join(two).join(three))
     }

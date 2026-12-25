@@ -63,7 +63,7 @@ Traps, all *confirmed* in `routes/api/search.ts` and `transformers/api.ts`:
 | A14 | Now streaming, history, block this release | `/api/v1/dashboard/streams`, `/blocklist` | admin | Not built, [below](#settings-and-posters) | Routes confirmed, behind `requireAdmin` |
 | A15 | Set up from the installed addon: user id and encrypted password are in its link | none | | 1, done | Confirmed: the API accepts the encrypted form. The raw password, needed only for A10 and A12, is asked for once and kept in `aiostreams.key`, encrypted for the Windows account |
 
-**Play best.** Go through results in AIOStreams' order. Take the first that has a `url` and is cached. If none is cached, take the first with a `url` and say it isn't cached. The user's own sort already carries their taste, so we add no scoring. Show what was picked ("4K, Dolby Vision, 18.2 GB"), with Change beside it.
+**Play best.** Go through results in AIOStreams' order. Take the first that has a `url` and is cached. If none is cached, take the first with a `url` whose addon doesn't say. One that isn't cached is never taken ([below](#what-isnt-cached)). The user's own sort already carries their taste, so we add no scoring. Show what was picked ("4K, Dolby Vision, 18.2 GB"), with Change beside it.
 
 **What was chosen comes before Best.** Rinzai, 2026-12-24: "it doesnt seem to remember which debrid i chose". Until 0.12.1 Play and Resume took the best one each time, whatever had been picked from the list. Now, in this order (`aiostreams/src/pick.rs`, `app/src/title.rs`):
 
@@ -73,11 +73,35 @@ Traps, all *confirmed* in `routes/api/search.ts` and `transformers/api.ts`:
 
 It's known again by what stays when the links change: the file's name; then the binge group, or the release group in the same quality; always with the same debrid service and resolution. A binge group alone isn't enough: what's in it is up to AIOStreams' settings, and it can be as little as a place in the list (*confirmed* in its `generateBingeGroup`). If it's gone, the **nearest** is taken: the same service and resolution, and then as much else in common as there is (group, quality, languages, HDR, addon). If there's nothing with that service and resolution either, Best. Both are said beside the button before it's pressed, and in a toast.
 
-A cached one wins over a nearer one that isn't cached, unless the one that was picked wasn't cached then either: a wait is worse than another release.
+What isn't cached any more isn't taken, and the nearest that's cached is. Where the addon doesn't say, the very file that was picked still wins.
 
 In the list it's marked **Last used** and stands first. *Forget the release I chose* is in every release's menu. Kept on this machine, without links: 400 titles, the oldest go first.
 
 **When it fails.** If the picked link doesn't open, offer the next playable result by name. Move on without asking only when nothing has played yet, and at most twice.
+
+### What isn't cached
+
+Rinzai, 2026-12-25: "if something is not cached,dont start playing it, lets do a start caching button that can trigger the debrid service without counting as something playing". Since 0.17.0.
+
+**It never plays.** Not by Play, Resume, a card, the next episode or the release remembered, and its row can't be pressed. It has a **Start caching** button in the place of the mark, and in its menu. If nothing else is there, the page says so beside a Play that's off.
+
+**Start caching** (`aiostreams/src/cache.rs`, `app/src/caching.rs`) opens the release's own link as a player would, and reads only where it leads. No film is taken, and nothing of it reaches the library, Continue watching, Trakt, the addons' play events or the release that's remembered.
+
+- *Confirmed* in AIOStreams' source (`routes/api/debrid.ts`, `utils/static-errors.ts`): its playback link has the service add the release, waits for up to two minutes if it's set to, and then leads to the film, or to a short notice that says by its file name what happened: `downloading`, `store_limit_exceeded`, `payment_required`, `429`, and so on. A refusal's reason is shown in words.
+- Its link also names other releases to try instead, and it would start or play one of those. The app takes them out of the link (`-` in their place, which is AIOStreams' own way to say none).
+- Torrentio and others lead to such notices too (`downloading_v2`, `limits_exceeded_v1`, `failed_access_v2`): their names are *inferred*. What isn't understood is said as "its addon didn't say whether the caching has started".
+
+**When it's there.** The app looks after 1, 2, 4, 8, 15 and 30 minutes and then each hour for a day. For a torrent it opens the link again: the service answers for itself, and one that's there already isn't added twice (*confirmed* in `debrid/stremthru.ts`: the same call for each play). For usenet, where that would add it twice, and for other addons, it asks for the title's releases again. AIOStreams' own search wouldn't do for torrents: it keeps what the service said for half an hour, a no as well. Refused three times in a row, it's given up with the reason. The row turns to **Cached** where it stands and a toast says so, never over a film. *How far it is* can't be known this way: only the debrid service's own API says it, and that needs its key here. What was asked for is forgotten when the app closes; the service goes on, and the next look at the title has the answer.
+
+**Which say whether they're cached.** AIOStreams for everything that goes through a debrid or usenet service. It says nothing for what doesn't: direct and HTTP sources, live ones, and addons whose text it can't tell it from. Other addons say it by the common marks (`[RD+]`, `[TB download]`, a lightning bolt, an hourglass). What says nothing plays as before.
+
+**A notice instead of the film.** What's said to be cached may no longer be. Then a notice of some seconds comes, and used to be played to its end and count as watched. The player tells it by its size now (under a twentieth of what the release should have, and under three minutes), stops, and says so.
+
+**Checks** (Linux at 2560 x 1440 and 900 x 700, the Windows build under Wine; made-up AIOStreams, 2026-12-25)
+- [x] Started, refused and failed, each with its words; the row follows, and the toast comes about a minute later.
+- [x] Resume from Board, and the next episode at the end of one, with nothing cached: neither plays, and the page shows the releases.
+- [x] Nothing was sent to Stremio or Trakt meanwhile.
+- [ ] *PC:* with TorBox and the real AIOStreams, and with Torrentio's own link.
 
 ## Settings and posters
 

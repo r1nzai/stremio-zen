@@ -398,10 +398,34 @@ impl Root {
         self.bridge.store(KEPT, Some(&self.trakt.own));
     }
 
-    /// A film, or an episode of what's open, was marked as watched here.
-    pub fn tell_trakt_watched(&self, kind: &str, video: &str) {
-        if let (Some(teller), Some(what)) = (self.trakt.teller(), What::video(kind, video)) {
-            teller.watched(what);
+    /// A film or episodes were marked as watched here, or as not watched.
+    pub fn tell_trakt_marked(&mut self, kind: &str, videos: &[String], watched: bool) {
+        let all: Vec<What> = videos
+            .iter()
+            .filter_map(|video| What::video(kind, video))
+            .collect();
+        if all.is_empty() || self.trakt.teller().is_none() {
+            return;
+        }
+        // What it says of the page that's open is changed at once.
+        let (open, seen) = &mut self.trakt.episodes;
+        for what in &all {
+            if let What::Episode {
+                show,
+                season,
+                number,
+            } = what
+                && show == open
+            {
+                if watched {
+                    seen.insert((*season, *number));
+                } else {
+                    seen.remove(&(*season, *number));
+                }
+            }
+        }
+        if let Some(teller) = self.trakt.teller() {
+            teller.marked(all, watched);
         }
     }
 

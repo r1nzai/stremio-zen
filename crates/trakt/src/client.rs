@@ -14,6 +14,7 @@ use url::Url;
 use crate::{
     About, Act, Listed, Paused, REDIRECT, Rated, SignIn, Tokens, UpNext, What,
     sign_in::Granted,
+    types::listed_together,
     types::{Entry, Progressed},
 };
 
@@ -385,9 +386,16 @@ impl Client {
         }
     }
 
-    pub async fn add_to_history(&self, what: &What, at: DateTime<Utc>) -> Result<(), Error> {
-        let body = what.listed(json!({ "watched_at": written(at) }));
+    /// As watched at `at`.
+    pub async fn add_all_to_history(&self, all: &[What], at: DateTime<Utc>) -> Result<(), Error> {
+        let body = listed_together(all, &json!({ "watched_at": written(at) }));
         self.change("sync/history", body).await
+    }
+
+    /// Takes every time they were watched out of the history. That's what "not watched" is there.
+    pub async fn remove_from_history(&self, all: &[What]) -> Result<(), Error> {
+        let body = listed_together(all, &json!({}));
+        self.change("sync/history/remove", body).await
     }
 
     /// Whether the history has it as watched about `at`.

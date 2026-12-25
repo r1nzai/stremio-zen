@@ -11,7 +11,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use bridge::{Bridge, Moment, Seen, Title, ToWatch, Watching};
+use bridge::{Bridge, Moment, Scope, Seen, Title, ToWatch, Watching};
 use serde_json::{Value, json};
 
 const FILM: f64 = 6000.0;
@@ -277,12 +277,34 @@ fn saves_where_it_was_left_and_what_was_watched() {
     assert_eq!(on_disk("stremio_zen_left"), None);
 
     // The others ticked by hand: nothing is left of it, until one is unticked.
-    bridge.set_episode_watched("tt0000002:1:2", true);
-    bridge.set_episode_watched("tt0000002:1:3", true);
+    let show = bridge.tokio().block_on(bridge.show(&series)).unwrap();
+    let mark = |scope: Scope, watched| bridge.mark(&series, &show, &scope, watched);
+    let one = |n: u32| format!("tt0000002:1:{n}");
+    assert_eq!(mark(Scope::Episode(one(2)), true), [one(2)]);
+    assert!(matches!(marks(&series).seen, Seen::Begun { .. }));
+    assert_eq!(mark(Scope::Episode(one(3)), true), [one(3)]);
     assert_eq!(watched(), [true; 3]);
     assert_eq!(marks(&series).seen, Seen::All);
-    bridge.set_episode_watched("tt0000002:1:2", false);
+    // There's nothing to change any more.
+    assert!(mark(Scope::Season(1), true).is_empty());
+    assert_eq!(mark(Scope::Episode(one(2)), false), [one(2)]);
+    assert_eq!(watched(), [true, false, true]);
     assert!(matches!(marks(&series).seen, Seen::Begun { .. }));
+
+    // All of it at once: only what wasn't so yet is changed. Taken off again, it was never begun.
+    assert_eq!(mark(Scope::All, true), [one(2)]);
+    assert_eq!(marks(&series).seen, Seen::All);
+    let resumes = || resuming().iter().any(|(id, ..)| id == "tt0000002");
+    assert!(!resumes());
+    assert_eq!(mark(Scope::All, false).len(), 3);
+    assert_eq!(watched(), [false; 3]);
+    assert_eq!(marks(&series).seen, Seen::Not);
+    assert!(!resumes());
+
+    // None of that puts it in the library.
+    bridge.finish();
+    let library = on_disk("library_recent").unwrap();
+    assert_eq!(library["items"]["tt0000002"]["removed"], json!(true));
 
     let asked = asked.lock().unwrap();
     let heard = |event: &str| asked.iter().any(|path| path.contains(event));

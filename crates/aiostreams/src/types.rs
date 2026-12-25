@@ -179,6 +179,11 @@ impl Stream {
         })
     }
 
+    /// The debrid service doesn't have it yet, and would get it only once it's asked for.
+    pub fn is_to_be_cached(&self) -> bool {
+        self.cached == Some(false) && self.playable().is_ok()
+    }
+
     /// The page it opens in a browser, if that's what it does.
     pub fn page(&self) -> Option<Url> {
         let url = Url::parse(self.external_url.as_deref()?).ok()?;

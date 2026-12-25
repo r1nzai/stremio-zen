@@ -6,7 +6,7 @@ A ticked line was seen on the PC; the rest is for these steps to find out.
 
 The quickest way in, since 0.12.0 ([installer.md](installer.md)). It was made on Linux and tried under Wine, so each line is new.
 
-- [ ] Run `StremioZen-0.16.2-setup.exe`. Windows warns, as it isn't signed: *More info*, *Run anyway*. It asks for no administrator.
+- [ ] Run `StremioZen-0.17.0-setup.exe`. Windows warns, as it isn't signed: *More info*, *Run anyway*. It asks for no administrator.
 - [ ] The app opens, signed in, with your Board as it was.
 - [ ] The icon is sharp in the title of Alt+Tab, on the taskbar, in Start and in Installed apps, where the version is 0.16.1.
 - [ ] Play something: the picture shows with the controls over it.
@@ -119,6 +119,12 @@ Each line is something only the PC can tell. Write what you see beside it, or ju
 - [ ] Once built, it asks to restart and doesn't by itself. After *Restart now* your account and posters are still there.
 - [ ] Press it while something plays: the film goes on, and *Restart now* shows once you leave it.
 - [ ] Beside the exe there's no `stremio-zen.exe.old` a minute later.
+
+**Watched and cached** (0.17.0)
+- [ ] The last episode of a season that has no next one, or a film, to its end: back on its page, with a tick. The official app and Trakt have it as watched.
+- [ ] A season marked as watched and undone; one marked and left: the official app has it a minute later.
+- [ ] Each release shows its file's name.
+- [ ] A release that isn't cached doesn't play. *Start caching* on it: TorBox's own page lists it, and the row turns to Cached once it's done.
 
 **Search (B2)**
 - [ ] Ten searches. No title shows twice, and no two different ones became one.

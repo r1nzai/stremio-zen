@@ -1,6 +1,6 @@
 //! One film or series: its picture, one button that plays, and the releases to choose from.
 
-use aiostreams::{Again, Choice, Known, SearchData, Stream, play_best};
+use aiostreams::{Again, Known, SearchData, Stream, play_best};
 use serde::{Deserialize, Serialize};
 
 use bridge::{Details, Episode, Left, Title};
@@ -18,7 +18,7 @@ use crate::{
     card::{look, picture, progress, tick},
     frame::{MARGIN, TOP, hint},
     look::{round, round_card, round_inside},
-    menus::{What, episode_menu, with_menu},
+    menus::{What, episode_menu, has_episodes, mark_words, season_name, with_menu},
     root::Root,
     streams::{Asks, Streams, named},
     watch::Watch,
@@ -76,11 +76,7 @@ impl Played {
     /// What Play takes of `data`. What was chosen from the list counts from then on, for all of a
     /// series. What Play took by itself counts only while it's halfway: something better may have
     /// come by the next time.
-    pub fn next(
-        played: Option<&Self>,
-        halfway: bool,
-        data: &SearchData,
-    ) -> Option<(Choice, Takes)> {
+    pub fn next(played: Option<&Self>, halfway: bool, data: &SearchData) -> Option<(usize, Takes)> {
         let best = play_best(&data.results)?;
         let Some(Self { what, chosen }) = played.filter(|played| played.chosen || halfway) else {
             return Some((best, Takes::Best));
@@ -131,7 +127,7 @@ impl TitlePage {
     }
 
     /// What Play takes of `data`.
-    pub fn takes(&self, data: &SearchData) -> Option<(Choice, Takes)> {
+    pub fn takes(&self, data: &SearchData) -> Option<(usize, Takes)> {
         Played::next(self.played.as_ref(), self.start() > 0.0, data)
     }
 
@@ -211,27 +207,36 @@ impl TitlePage {
             .map_or(0.0, |left| left.at)
     }
 
-    /// Where to go on in a series: at what was left, or after it if that was watched.
-    fn next_up(&self) -> Option<&Episode> {
+    /// Where to go on in a series: at what was left, or if that was watched at the next that
+    /// wasn't. `seen` says of an episode whether it is.
+    fn next_up(&self, seen: impl Fn(&Episode) -> bool) -> Option<&Episode> {
+        let now = chrono::Utc::now();
         let episodes = self.episodes();
+        let is_out = |episode: &&Episode| episode.released.is_none_or(|at| at <= now);
         let left = self.left.as_ref();
         let at = left.and_then(|left| episodes.iter().position(|e| e.id == left.video));
         let Some(at) = at else {
-            return episodes.first();
+            // Never played here, but it can have been marked.
+            let mut all = episodes.iter().filter(|e| e.season != 0).filter(is_out);
+            return all.find(|e| !seen(e)).or(episodes.first());
         };
-        let now = chrono::Utc::now();
-        let next = episodes.get(at + 1).filter(|next| {
-            let left = &episodes[at];
-            left.watched
-                && self.left.as_ref().is_some_and(|left| left.at == 0.0)
-                && (left.season == 0) == (next.season == 0)
-                && next.released.is_none_or(|released| released <= now)
-        });
-        next.or(episodes.get(at))
+        let stands = &episodes[at];
+        if left.is_some_and(|left| left.at > 0.0) || !seen(stands) {
+            return Some(stands);
+        }
+        // Specials go on with specials.
+        let mut after = episodes[at + 1..]
+            .iter()
+            .take_while(|e| (e.season == 0) == (stands.season == 0))
+            .filter(is_out)
+            .peekable();
+        // All of them seen, it's being watched again.
+        let again = after.peek().copied();
+        after.find(|e| !seen(e)).or(again).or(Some(stands))
     }
 
     /// What it is that's to be played.
-    fn asks(&self) -> Asks {
+    pub fn asks(&self) -> Asks {
         Asks {
             title: self.title.clone(),
             video: self.video.clone().unwrap_or_default(),
@@ -263,12 +268,15 @@ impl Root {
         if !was && let Some(season) = page.chosen().map(|episode| episode.season) {
             page.season = season;
         }
-        if page.video.is_none()
-            && let Some(next) = page.next_up()
+        let (nowhere, play_soon) = (page.video.is_none(), page.play_soon);
+        let next = self.title.as_ref().filter(|_| nowhere).and_then(|page| {
+            let next = page.next_up(|episode| self.has_seen(&page.title, episode))?;
+            Some((next.id.clone(), next.season))
+        });
+        if let Some((id, season)) = next
+            && let Some(page) = &mut self.title
         {
-            let (id, season) = (next.id.clone(), next.season);
             page.season = season;
-            let play_soon = page.play_soon;
             self.choose(id, window, cx);
             if play_soon {
                 self.play(None, window, cx);
@@ -353,13 +361,24 @@ impl Root {
             return;
         };
         let takes = page.takes(&data);
-        let at = chosen.or(takes.map(|(choice, _)| choice.index));
+        let at = chosen.or(takes.map(|(at, _)| at));
         let Some(stream) = at.and_then(|at| data.results.get(at)) else {
+            if data.results.iter().any(Stream::is_to_be_cached) {
+                Toast::new("No release of it is cached yet")
+                    .description("Start caching one, and it's ready here once that's done.")
+                    .show(window, cx);
+                self.show_releases(window, cx);
+                return;
+            }
             Toast::new("Nothing here can be played")
                 .tone(Tone::Negative)
                 .show(window, cx);
             return;
         };
+        // It has a button of its own.
+        if stream.is_to_be_cached() {
+            return;
+        }
         if let Some(page) = stream.page() {
             cx.open_url(page.as_str());
             return;
@@ -627,8 +646,8 @@ impl Root {
             Streams::Waiting => ("Finding releases".into(), true),
             Streams::Failed(why) => (why.clone(), false),
             Streams::Ready(data) => match page.takes(data) {
-                Some((choice, takes)) => {
-                    let what = data.results[choice.index].summary();
+                Some((at, takes)) => {
+                    let what = data.results[at].summary();
                     let what = match takes {
                         Takes::Best => what,
                         Takes::Again => format!("Last used: {what}"),
@@ -637,6 +656,14 @@ impl Root {
                     };
                     (what, true)
                 }
+                None if page.video.as_ref().is_some_and(|v| self.caching.has(v)) => (
+                    "Being cached. It can be played once that's done.".into(),
+                    false,
+                ),
+                None if data.results.iter().any(Stream::is_to_be_cached) => (
+                    "No release of it is cached yet. Start caching one of them.".into(),
+                    false,
+                ),
                 None => ("No release that plays was found".into(), false),
             },
         };
@@ -738,14 +765,58 @@ impl Root {
                 cx,
             )
         });
+        let markable =
+            title.kind == "movie" || has_episodes(title) && self.all_seen(None).is_some();
+        let seen = markable.then(|| {
+            let watched = if title.kind == "movie" {
+                self.standing(title).watched
+            } else {
+                self.all_seen(None) == Some(true)
+            };
+            shown(
+                button("seen", mark_words(!watched).into(), "watched.svg", watched),
+                |this, title, window, cx| {
+                    if title.kind == "movie" {
+                        let watched = this.standing(&title).watched;
+                        return this.mark_film(title, !watched, window, cx);
+                    }
+                    let watched = this.all_seen(None) == Some(true);
+                    this.mark_series(title, None, !watched, window, cx);
+                },
+                cx,
+            )
+        });
         div()
             .flex_none()
             .flex()
             .items_center()
             .gap(px(4.0))
             .child(library)
+            .children(seen)
             .children(watchlist)
             .children(rating)
+    }
+
+    /// Whether an episode of the page's series is watched, whoever says so.
+    fn has_seen(&self, title: &Title, episode: &Episode) -> bool {
+        let trakt = || self.trakt.has_seen(title, episode.season, episode.number);
+        let was = episode.watched || trakt();
+        self.later.is_watched(title, episode, was)
+    }
+
+    /// Whether everything that's out of the page's series, or of one season, is watched. None if
+    /// nothing is out.
+    fn all_seen(&self, season: Option<u32>) -> Option<bool> {
+        let page = self.title.as_ref()?;
+        let now = chrono::Utc::now();
+        let mut out = page
+            .episodes()
+            .iter()
+            .filter(|at| season.map_or(at.season != 0, |season| at.season == season))
+            .filter(|at| at.released.is_none_or(|released| released <= now))
+            .map(|at| self.has_seen(&page.title, at));
+        let first = out.next()?;
+        Some(first && out.all(|seen| seen))
     }
 
     /// The episodes, in `room` across.
@@ -759,6 +830,7 @@ impl Root {
         if page.is_film() {
             return None;
         }
+        let markable = has_episodes(&page.title);
         let t = cx.theme().tokens;
         let muted = t.muted_foreground.color(1.0);
         let inset = |child: AnyElement| {
@@ -802,16 +874,12 @@ impl Root {
         }
         let mut seasons: Vec<u32> = page.episodes().iter().map(|e| e.season).collect();
         seasons.dedup();
-        let named = |season: u32| match season {
-            0 => "Specials".to_owned(),
-            season => format!("Season {season}"),
-        };
         let choose = Select::new("season")
             .value(Some(page.season.to_string()))
             .items(
                 seasons
                     .iter()
-                    .map(|season| SelectItem::new(season.to_string(), named(*season))),
+                    .map(|season| SelectItem::new(season.to_string(), season_name(*season))),
             )
             .on_change(cx.listener(|this, season: &SharedString, _, cx| {
                 if let (Some(page), Ok(season)) = (&mut this.title, season.parse()) {
@@ -820,6 +888,19 @@ impl Root {
                 }
             }))
             .w(px(180.0));
+        let season_seen = self.all_seen(Some(page.season));
+        let mark_season = season_seen.map(|seen| {
+            let (title, season) = (page.title.clone(), page.season);
+            let name = season_name(season).to_lowercase();
+            let says = if seen { "unwatched" } else { "watched" };
+            Button::new("mark-season")
+                .variant(ButtonVariant::Ghost)
+                .child(Icon::path(if seen { "undone.svg" } else { "watched.svg" }).size(px(18.0)))
+                .child(format!("Mark {name} as {says}"))
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.mark_series(title.clone(), Some(season), !seen, window, cx);
+                }))
+        });
         let now = chrono::Utc::now();
         let this = cx.weak_entity();
         let episodes: Vec<_> = page
@@ -830,7 +911,7 @@ impl Root {
                 let chosen = page.video.as_ref() == Some(&at.id);
                 let out = at.released.is_none_or(|released| released <= now);
                 let id = at.id.clone();
-                let watched = at.watched || self.trakt.has_seen(&page.title, at.season, at.number);
+                let watched = self.has_seen(&page.title, at);
                 let still = at
                     .still
                     .as_ref()
@@ -893,6 +974,29 @@ impl Root {
                             .text_color(muted)
                             .children(when),
                     )
+                    .children(markable.then(|| {
+                        let (title, id) = (page.title.clone(), at.id.clone());
+                        let tone = t.primary.color(1.0);
+                        let icon = Icon::path("watched.svg").size(px(20.0));
+                        let says = mark_words(!watched);
+                        let name = SharedString::from(format!("mark {}", at.id));
+                        let button = Button::new(name.clone())
+                            .variant(ButtonVariant::Ghost)
+                            .size(ButtonSize::Icon)
+                            .label(format!("{says}: {}", at.name))
+                            .child(if watched {
+                                icon.color(tone)
+                            } else {
+                                icon.color(muted)
+                            })
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                // The row under it isn't pressed with it.
+                                cx.stop_propagation();
+                                let (title, id) = (title.clone(), id.clone());
+                                this.mark_episode(title, id, !watched, window, cx);
+                            }));
+                        hint(name, says, button)
+                    }))
                     .on_click(
                         cx.listener(move |this, event: &gpui::ClickEvent, window, cx| {
                             this.pick(id.clone(), window, cx);
@@ -906,7 +1010,13 @@ impl Root {
                     round(cx),
                     true,
                     row.into_any_element(),
-                    episode_menu(&this, at, left.is_some()),
+                    episode_menu(
+                        &this,
+                        &page.title,
+                        at,
+                        (watched, season_seen == Some(true)),
+                        left.is_some(),
+                    ),
                     cx,
                 )
             })
@@ -916,7 +1026,14 @@ impl Root {
                 .flex()
                 .flex_col()
                 .gap(px(12.0))
-                .child(choose)
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(8.0))
+                        .child(choose)
+                        .children(mark_season.filter(|_| markable)),
+                )
                 // The stills' edge lines up with the words above them.
                 .child(div().mx(px(-8.0)).children(episodes))
                 .into_any_element(),
@@ -989,6 +1106,45 @@ mod tests {
         assert_eq!(shown(0.0), 0.0);
         assert_eq!(shown(-100.0), 0.0);
         assert_eq!(shown(-400.0), 1.0);
+    }
+
+    #[test]
+    fn goes_on_at_the_next_that_wasnt_watched() {
+        let mut page = page();
+        let episodes = [(1, 1), (1, 2), (1, 3), (2, 1), (0, 1)].map(|(season, number)| Episode {
+            id: format!("tt1:{season}:{number}"),
+            season,
+            number,
+            ..Episode::default()
+        });
+        page.details = Some(Ok(Details {
+            title: page.title.clone(),
+            episodes: episodes.into(),
+            ..Details::default()
+        }));
+        let next = |page: &TitlePage, seen: &[&str]| {
+            let next = page.next_up(|episode| seen.contains(&&episode.id[4..]));
+            next.unwrap().id[4..].to_owned()
+        };
+        // Only marked, never played.
+        assert_eq!(next(&page, &[]), "1:1");
+        assert_eq!(next(&page, &["1:1", "1:3"]), "1:2");
+        let left = |video: &str, at| Left {
+            video: format!("tt1:{video}"),
+            at,
+            ..Left::default()
+        };
+        page.left = Some(left("1:1", 0.0));
+        assert_eq!(next(&page, &["1:1", "1:2"]), "1:3");
+        assert_eq!(next(&page, &["1:2"]), "1:1");
+        assert_eq!(next(&page, &["1:1", "1:2", "1:3", "2:1"]), "1:2");
+        // Halfway in one that was watched before.
+        page.left = Some(left("1:1", 60.0));
+        assert_eq!(next(&page, &["1:1"]), "1:1");
+        page.left = Some(left("2:1", 0.0));
+        assert_eq!(next(&page, &["2:1"]), "2:1");
+        page.left = Some(left("0:1", 0.0));
+        assert_eq!(next(&page, &["0:1"]), "0:1");
     }
 
     #[test]

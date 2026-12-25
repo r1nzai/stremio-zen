@@ -27,7 +27,7 @@ use stremio_core::{
 };
 use url::Url;
 
-use crate::{AppModel, Bridge, DesktopEnv, Field};
+use crate::{AppModel, Bridge, DesktopEnv, Field, Scope, Title};
 
 /// How often core hears the time while it plays on. After a crash this much is lost.
 const EACH: Duration = Duration::from_secs(5);
@@ -85,7 +85,7 @@ pub struct Watching {
 }
 
 /// Where a title was left.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Left {
     /// The episode, or the film.
     pub video: String,
@@ -316,6 +316,13 @@ impl Drop for Watching {
         if let Some((last, _)) = self.last {
             self.time(last);
         }
+        // Core counts what was played. Whoever skipped about in it and saw the end has seen it.
+        let uncounted = self.ended
+            && self.bridge.read(|model| {
+                let item = model.player.library_item.as_ref();
+                item.is_some_and(|item| !item.is_live() && item.state.flagged_watched == 0)
+            });
+        let show = self.bridge.show_playing().filter(|_| uncounted);
         // What core says of it comes a moment later, and the app may be closing.
         let sending = self.bridge.sending();
         DesktopEnv::shared().tokio.spawn(async move {
@@ -323,6 +330,19 @@ impl Drop for Watching {
             drop(sending);
         });
         self.bridge.dispatch(Some(Field::Player), Action::Unload);
+        if uncounted {
+            let title = Title {
+                id: self.what.title.clone(),
+                kind: self.what.kind.clone(),
+                ..Title::default()
+            };
+            if title.kind == "movie" {
+                self.bridge.set_watched(&title, true);
+            } else if let Some(show) = show {
+                let this = Scope::Episode(self.what.video.clone());
+                self.bridge.mark(&title, &show, &this, true);
+            }
+        }
         // The library has it now.
         write(None);
     }

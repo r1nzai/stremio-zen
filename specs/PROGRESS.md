@@ -1,6 +1,6 @@
 # Progress
 
-**Phase 1, the spike.** Version 0.16.2. Last updated 2026-12-25.
+**Phase 1, the spike.** Version 0.17.0. Last updated 2026-12-25.
 
 The spike runs on Rinzai's PC. Seen there in screenshots on 2026-12-24: the window with its own title bar, Board with real addons and posters, Continue Watching, a series with its episodes, and 26 releases from their own AIOStreams. They have since played something there: the controls, the audio and subtitle menus and the volume work well enough to complain about. **Not told yet: how the picture itself behaves**, and everything else in [WINDOWS.md](WINDOWS.md).
 
@@ -85,6 +85,11 @@ Seen working on Linux, with the made-up addons of `tools/demo.py`, unless it say
 | "the video does the change instantly while the rest animtes", on minimizing and maximizing: both at once now, while something plays ([player.md](player.md#moving-together-and-one-window)) | 0.16.0 |
 | Found on the way: at 2560 x 1440 the Calendar left a third of the window empty | 0.16.0 |
 | "can you make it so the updates dont opena  terminal and can just be a progress bar on the ui?": the app updates itself, with a bar, a ring on other pages, Cancel, and the reason when it fails ([updates.md](updates.md#in-the-app-without-a-terminal)). The update *to* this version is still started by the one before, with its terminal | 0.16.2 |
+| "after finishing the final episode, it should go back to the page so the episode can be marked finished": for films too ([player.md](player.md#episodes-and-up-next)) | 0.17.0 |
+| "also lets add a mark as watched feature", "per show and per episode": an episode, a season, a series and a film, with Undo ([browse.md](browse.md#right-click)) | 0.17.0 |
+| "if something is not cached,dont start playing it, lets do a start caching button" ([aiostreams.md](aiostreams.md#what-isnt-cached)) | 0.17.0 |
+| "Yes, show file names", after a release of another series played ([design.md](design.md#stream-list)) | 0.17.0 |
+| Found on the way: a stream that broke off counted as watched to its end, and so did an addon's notice in the place of a film; Play on a series marked by hand went back to its first episode | 0.17.0 |
 
 ## Next
 
@@ -97,6 +102,8 @@ Seen working on Linux, with the made-up addons of `tools/demo.py`, unless it say
 6. Rinzai gives Settings, AIOStreams its password once. Then the same for the made-up AIOStreams.
 7. Rinzai, 2026-12-24, of the PC: "the video and the rest of app move at different speed when minimising maximising or resizing", "the video does the change instantly while the rest animtes". Since 0.16.0 neither animates while something plays. The real answer is one window, which takes a line in the GPUI fork: Rinzai's to decide ([player.md](player.md#moving-together-and-one-window)).
 8. Phase 2's leftovers and polish: Windows' media keys and panel, a clock in the player, and whatever still loses to the official app.
+
+9. **A review of all the code** as the version after 0.17.0, before anything new: structure, correctness, cleanliness and speed, with memory, start and loading measured before and after. Rinzai, 2026-12-24: "Make sure you are thoroughly reviewing the code for structure,correctness and cleanliness and performance".
 
 ## First measurements
 
@@ -122,6 +129,7 @@ After playing, Linux's allocator keeps what mpv gave back, so the figure stays u
 - On Windows: what the unticked lines of [WINDOWS.md](WINDOWS.md) ask, and the test above under Wine isn't Windows. Updating, the menus and the small player haven't run there.
 - The Windows build made on Linux has run under Wine only, and there with a GPUI changed for it: Wine lacks parts of Windows that GPUI needs.
 - mpv's picture through the GPU, HDR and hardware decoding.
+- Start caching with a real debrid service, and what addons other than AIOStreams answer to it.
 - Trakt: nothing has been said to the real one yet, nor to Stremio for it.
 - Alt+Tab, the taskbar and Kaze on Windows: Wine has none of them.
 - Changing the settings of a real AIOStreams, and its rating posters.

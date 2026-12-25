@@ -28,6 +28,8 @@ pub struct Media {
     pub start_of: Option<f64>,
     /// Only what share of `start_of` it is counts, and not the seconds.
     pub start_rough: bool,
+    /// How many bytes the file has, as far as whoever listed it says.
+    pub size: Option<u64>,
     /// Languages in order of preference, as `eng` or `en`. Empty leaves it to the file.
     pub audio: Vec<String>,
 }
@@ -106,6 +108,8 @@ struct Shared {
     start: Option<(f64, Option<f64>)>,
     /// On its way to where it starts instead. It hasn't begun before it's there.
     going: Option<f64>,
+    /// How many bytes it should have.
+    size: Option<u64>,
     /// There's a picture or sound.
     restarted: bool,
     /// Where a still goes, and who waits for it.
@@ -114,14 +118,17 @@ struct Shared {
 
 impl Shared {
     /// It has begun, as soon as it has a picture and is where it should start.
-    fn show(&mut self) {
+    fn has_begun(&self) -> bool {
         let there = self.restarted && self.start.is_none() && self.going.is_none();
-        if there && self.state.phase == Phase::Loading {
-            self.state.phase = Phase::Showing;
-            let asked = self.asked_at.take();
-            self.state.first_frame_ms = asked.map(|asked| asked.elapsed().as_millis() as u64);
-        }
+        there && self.state.phase == Phase::Loading
     }
+}
+
+/// Whether a file of so many bytes and seconds is a notice in the place of one that should have
+/// `size` bytes. Addons have a player told that way what came of a link: that it's being cached,
+/// or why not. Taken for the film, it would be watched to its end in seconds.
+fn is_a_notice(size: u64, bytes: f64, seconds: f64) -> bool {
+    size > 100 << 20 && bytes > 0.0 && bytes < size as f64 / 20.0 && seconds < 180.0
 }
 
 #[derive(Clone)]
@@ -300,6 +307,7 @@ impl Player {
             shared.start = (media.start > 0.0 && media.share().is_none())
                 .then_some((media.start, media.start_of));
             shared.going = None;
+            shared.size = media.size;
             shared.restarted = false;
         }
         let start = match media.share() {
@@ -587,6 +595,27 @@ impl Mpv {
         unsafe { (self.library.functions.terminate_destroy)(self.handle) };
     }
 
+    /// Shows what was loaded once it has begun, if that's what was asked for.
+    fn show(&self, shared: &mut Shared) {
+        if !shared.has_begun() {
+            return;
+        }
+        let notice = shared.size.is_some_and(|size| {
+            let (bytes, seconds) = (self.number("file-size"), self.number("duration"));
+            bytes
+                .zip(seconds)
+                .is_some_and(|(bytes, seconds)| is_a_notice(size, bytes, seconds))
+        });
+        if notice {
+            shared.state.phase = Phase::Failed(Failure::Notice);
+            self.command(&["stop"]);
+            return;
+        }
+        shared.state.phase = Phase::Showing;
+        let asked = shared.asked_at.take();
+        shared.state.first_frame_ms = asked.map(|asked| asked.elapsed().as_millis() as u64);
+    }
+
     /// Once it's known how long the file is, goes to where it should have started. `timed` when
     /// mpv has just said where it is.
     fn start_right(&self, shared: &mut Shared, timed: bool) {
@@ -614,7 +643,7 @@ impl Mpv {
                 .going
                 .filter(|to| (shared.state.time - to).abs() > 3.0);
         }
-        shared.show();
+        self.show(shared);
     }
 
     fn apply(&self, event: &RawEvent, shared: &mut Shared) {
@@ -628,7 +657,7 @@ impl Mpv {
             // Comes after each seek too.
             event::PLAYBACK_RESTART if shared.begun => {
                 shared.restarted = true;
-                shared.show();
+                self.show(shared);
             }
             event::END_FILE => {
                 // SAFETY: this event's data is an `mpv_event_end_file`, which starts so.
@@ -639,7 +668,9 @@ impl Mpv {
                         state.phase = Phase::Failed(Failure::from_code(ended.error, text));
                     }
                     // Stopped by a load, the next one is on its way already.
-                    end::STOPPED if state.phase != Phase::Loading => state.phase = Phase::Idle,
+                    end::STOPPED if !matches!(state.phase, Phase::Loading | Phase::Failed(_)) => {
+                        state.phase = Phase::Idle;
+                    }
                     _ => {}
                 }
             }
@@ -789,6 +820,13 @@ impl Value {
 }
 
 impl State {
+    /// Whether what's shown is about the last there is. Some files are a little shorter than they
+    /// say.
+    fn is_at_the_end(&self) -> bool {
+        let whole = self.duration.filter(|whole| *whole > 0.0);
+        whole.is_none_or(|whole| whole - self.time <= (whole * 0.03).max(10.0))
+    }
+
     fn detail(&mut self, name: &str, value: Value) {
         match value {
             Value::Text(value) => self.details.insert(name.to_owned(), value),
@@ -802,7 +840,9 @@ impl State {
             "paused-for-cache" => self.buffering = value.flag(),
             "seeking" => self.seeking = value.flag(),
             "eof-reached" => match (&self.phase, value.flag()) {
-                (Phase::Showing, true) => self.phase = Phase::Ended,
+                (Phase::Showing, true) if self.is_at_the_end() => self.phase = Phase::Ended,
+                // To mpv a server that hangs up is the end of the file too.
+                (Phase::Showing, true) => self.phase = Phase::Failed(Failure::Broke),
                 (Phase::Ended, false) => self.phase = Phase::Showing,
                 _ => {}
             },
@@ -868,6 +908,17 @@ mod tests {
         assert_eq!(start_in(hour, None, 3000.0), Some(0.0));
         // Its very end is its end.
         assert_eq!(start_in(5999.9, Some(6000.0), 6000.0), None);
+    }
+
+    #[test]
+    fn tells_a_notice_from_a_film() {
+        use super::is_a_notice;
+        let film = 4 << 30;
+        assert!(is_a_notice(film, 900_000.0, 10.0));
+        // A small copy of a film, a short film as small as it should be, and nothing known.
+        assert!(!is_a_notice(film, 90_000_000.0, 5400.0));
+        assert!(!is_a_notice(40 << 20, 30_000_000.0, 120.0));
+        assert!(!is_a_notice(film, 0.0, 10.0));
     }
 
     #[test]

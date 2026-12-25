@@ -78,6 +78,10 @@ pub enum Failure {
     Format,
     /// No way to show pictures or make sound on this machine.
     Output,
+    /// What came stopped coming, well before the end.
+    Broke,
+    /// A few seconds of notice came in the place of the file.
+    Notice,
     Other(String),
 }
 
@@ -96,6 +100,12 @@ impl Failure {
             Self::Link => "The link didn't open. It may have expired.".into(),
             Self::Format => "There's nothing in this file that can be played.".into(),
             Self::Output => "The picture or the sound couldn't be started.".into(),
+            Self::Broke => "The stream broke off before its end. It goes on from here if you play \
+                            it again."
+                .into(),
+            Self::Notice => "A short notice came instead. The debrid service may still have to \
+                             cache this release."
+                .into(),
             Self::Other(text) => format!("The player stopped: {text}."),
         }
     }

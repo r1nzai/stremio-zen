@@ -131,8 +131,10 @@ impl Root {
         let mut all = self.bridge.library();
         all.retain(|kept| !self.later.has(What::LeaveLibrary, &kept.title));
         for kept in &mut all {
-            if self.later.has(What::MarkWatched, &kept.title) {
-                kept.seen = Seen::All;
+            match self.later.marked(&kept.title) {
+                Some(true) => kept.seen = Seen::All,
+                Some(false) => kept.seen = Seen::Not,
+                None => {}
             }
         }
         self.library.order.sort(&mut all);

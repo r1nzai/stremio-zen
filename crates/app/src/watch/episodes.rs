@@ -127,9 +127,16 @@ impl Watch {
         }
     }
 
-    /// There's no release of the episode it wanted. What's on stays on.
-    pub fn found_nothing(&mut self, why: String, cx: &mut Context<Self>) {
-        let which = self.wants.take().and_then(|video| self.number(&video));
+    /// There's no release of the episode it wanted. What's on stays on. If that's over, the
+    /// episode's page has the rest: why, and what can be done.
+    pub fn found_nothing(&mut self, why: String, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(video) = self.wants.take() else {
+            return;
+        };
+        if self.state.phase == Phase::Ended {
+            return self.close_for(video, window, cx);
+        }
+        let which = self.number(&video);
         self.found_nothing = Some(format!(
             "{} can't be played. {why}",
             which.unwrap_or_default()
@@ -158,6 +165,10 @@ impl Watch {
     fn left_to_play(&self) -> Option<f64> {
         let whole = self.state.duration.filter(|whole| *whole > 0.0)?;
         Some((whole - self.state.time).max(0.0))
+    }
+
+    pub(super) fn has_next(&self) -> bool {
+        self.around().1.is_some()
     }
 
     /// It has just ended. Goes on to the next episode if it may, and says whether it does.

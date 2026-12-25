@@ -117,7 +117,20 @@ def picture(n, width, height, rated=False):
     return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", head) + chunk(b"IDAT", zlib.compress(b"".join(rows), 3)) + chunk(b"IEND", b"")
 
 
-def releases():
+# When a release that wasn't cached was asked for, by its link; and how many seconds that takes.
+ASKED, TAKES = {}, 50
+
+
+def is_there(key):
+    return key in ASKED and time.time() - ASKED[key] > TAKES
+
+
+def releases(video):
+    """For the film or episode with this id. Nothing is cached of a third episode, nor of every tenth film."""
+    n, _, place = video.lstrip("t").partition(":")
+    n = int(n or 0) - 9000000
+    name = FILMS[n % 120].replace(" ", ".") + "".join(f".{a}{int(b):02}" for a, b in zip("SE", place.split(":")) if b)
+    none_cached = place.endswith(":3") if place else n % 10 == 4
     kinds = [
         ("2160p", "BluRay REMUX", "HEVC", ["DV", "HDR10"], ["Atmos", "TrueHD"], ["7.1"], ["English", "Hindi"], 61.3, True),
         ("2160p", "WEB-DL", "HEVC", ["HDR10+"], ["Atmos", "DD+"], ["5.1"], ["English"], 18.2, True),
@@ -129,22 +142,29 @@ def releases():
     found = []
     for i in range(48):
         res, quality, encode, visual, audio, channels, langs, size, cached = kinds[i % 6]
+        cached = cached and not none_cached
+        key = f"{video}/{i}".replace(":", "-").replace("/", "-")
+        file = f"{name}.{res}.{quality.replace(' ', '.')}.{encode}-GROUP{i % 9}.mkv"
         stream = {
-            "url": f"{BASE}/video.mkv",
+            # As AIOStreams links to a debrid service: who, what to try instead, the file, the title, its name.
+            "url": f"{BASE}/video.mkv" if cached else f"{BASE}/api/v1/debrid/playback/who/0.3.instead/{key}/title/{file}",
             "type": "debrid",
-            "filename": f"Release.{i}.{res}.mkv",
+            # Some are named by their folder alone, and one was filed under the wrong title.
+            "filename": "01.mkv" if i % 6 == 4 else "Something.Else.Entirely.S01E01.1080p.WEB.mkv" if i == 9 else file,
+            "folderName": f"{name} {res} {quality} Complete [GROUP{i % 9}]" if i % 6 == 4 or i == 9 else None,
             "size": size * 2**30 * (1 - i / 100),
-            "addon": ["Torrentio", "Comet", "MediaFusion"][i % 3],
+            "addon": ["Torrentio", "Comet", "MediaFusion"][i // 2 % 3],
             "service": "Debrid",
-            "cached": cached,
+            "cached": cached or is_there(key),
             "bingeGroup": f"demo|{i % 6}",
             "parsedFile": {
                 "resolution": res, "quality": quality, "encode": encode, "releaseGroup": f"GROUP{i % 9}",
                 "visualTags": visual, "audioTags": audio, "audioChannels": channels, "languages": langs,
             },
         }
+        stream["infoHash"] = f"{i:040x}"
         if i % 11 == 10:
-            stream.update(url=None, infoHash="0" * 40, cached=None)
+            stream.update(url=None, cached=None)
         found.append(stream)
     return found
 
@@ -303,7 +323,10 @@ class Server(BaseHTTPRequestHandler):
         if parts == ["api", "v1", "search"]:
             time.sleep(1.2)
             errors = [{"title": "Comet", "description": "timed out"}]
-            return self.send({"success": True, "data": {"results": [one for one in releases() if kept(one)], "errors": errors}})
+            video = urllib.parse.parse_qs(self.path.split("?")[1])["id"][0]
+            return self.send({"success": True, "data": {"results": [one for one in releases(video) if kept(one)], "errors": errors}})
+        if parts[:4] == ["api", "v1", "debrid", "playback"]:
+            return self.debrid(*parts[5:7])
         if parts == ["api", "v1", "user"]:
             time.sleep(0.6)
             return self.owner() and self.send({"success": True, "data": {"userData": SETUP, "encryptedPassword": "demo"}})
@@ -357,6 +380,18 @@ class Server(BaseHTTPRequestHandler):
             return self.send({"streams": plain_streams() if parts[0] == "plain" else [
                 {"name": "Shop", "title": "Rent it", "externalUrl": f"{BASE}/shop/page"}]})
         self.send({"error": "not here"}, status=404)
+
+    def debrid(self, instead, key):
+        """A release that has to be cached first. Every fifth is refused, every seventh fails."""
+        n = int(key.split("-")[-1])
+        print("debrid:", key, "instead:", instead, "range:", self.headers.get("range"), flush=True)
+        time.sleep(1.5)
+        if is_there(key):
+            return self.send(b"", status=307, more=[("location", f"{BASE}/video.mkv")])
+        notice = "store_limit_exceeded" if n % 5 == 0 else "500" if n % 7 == 0 else "downloading"
+        if notice == "downloading":
+            ASKED.setdefault(key, time.time())
+        self.send(b"", status=307, more=[("location", f"/static/{notice}.mp4")])
 
     def catalog(self, addon, rest):
         time.sleep(ADDONS[addon][1])

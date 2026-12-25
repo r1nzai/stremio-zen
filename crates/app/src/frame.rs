@@ -291,8 +291,12 @@ impl Root {
 }
 
 /// Says what a button without words does, once the pointer rests on it.
-pub fn hint(id: &'static str, says: impl Into<SharedString>, button: impl IntoElement) -> Tooltip {
-    Tooltip::new((id, 1usize))
+pub fn hint(
+    id: impl Into<SharedString>,
+    says: impl Into<SharedString>,
+    button: impl IntoElement,
+) -> Tooltip {
+    Tooltip::new((id.into(), 1usize))
         .px_3()
         .py(px(6.0))
         .text(TextSize::Xs)

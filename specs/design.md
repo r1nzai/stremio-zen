@@ -122,20 +122,23 @@ Two panes side by side, each scrolling by itself, in a window from 1000 px wide:
 - **A dark fade** behind the title bar while the page is at its top, or its icons couldn't be read on a bright picture.
 - **The backdrop** stays put behind everything, fades into the page below and to the left, and goes dark as the page scrolls over it. Nothing is read off a bright picture.
 - **Main button**: *Play*, *Resume*, or *Play S2 E5*. Beside it, small: what will play.
-- Episodes: still, number and name, two lines of what happens, date. One that isn't out yet is dimmed. Double click plays.
-- Later: title art, watchlist, watched marks, progress on each episode, the next one to watch brought into view.
+- Episodes: still, number and name, two lines of what happens, date. One that isn't out yet is dimmed. Double click plays. Each has a tick to mark it as watched ([browse.md](browse.md#right-click)).
+- Later: title art, the next one to watch brought into view.
 
 ## Stream list
 
-One row per release, 56 px, read across like a table:
+One row per release, 74 px, read across like a table:
 
 ```
 4K   DV  HDR10+  BluRay REMUX · HEVC · FraMeSToR     TrueHD Atmos 7.1     18.2 GB
-     TorBox · Torrentio                              English, Hindi       ● Cached
+     A.Film.2026.2160p.BluRay.REMUX-FraMeSToR.mkv    English, Hindi       ● Cached
+     TorBox · Torrentio
 ```
 
-Under 700 px the sound and the languages go in the second line, before the source. Each thing is said once.
+Under 700 px the sound and the languages go in the last line, before the source. Each thing is said once.
 
+- **The file's name** on every row, since 0.17.0. A torrent that an addon had filed under the wrong series played another one, and the row only said "WEB-DL". Cut at its end when it's long, and whole in a tooltip. When the name doesn't have all the words of the title in it, the torrent's name or folder stands in front of it. Nothing is hidden or moved for it.
+- Not cached: *Start caching* stands where the mark would, and the row doesn't play ([aiostreams.md](aiostreams.md#what-isnt-cached)).
 - Resolution is large and first. HDR tags are `Badge`s. Size lines up on the right. Cached is a filled dot and a word, never colour alone.
 - Above: `Pills` for Cached and 4K, with counts; HDR and language later. They hide rows and never reorder. Which one is on is remembered; where it would leave nothing of a title, all are shown.
 - The release Play best would take is marked **Best**. The one that was chosen last, for this film or series, is marked **Last used** and stands first: the one exception to AIOStreams' order ([aiostreams.md](aiostreams.md)).

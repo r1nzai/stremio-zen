@@ -7,6 +7,7 @@ mod account;
 mod addons;
 mod art;
 mod board;
+mod caching;
 mod calendar;
 mod card;
 mod crashes;
@@ -61,6 +62,7 @@ macro_rules! assets {
 }
 
 assets!(
+    "cache.svg",
     "compass.svg",
     "fullscreen.svg",
     "gauge.svg",
@@ -85,6 +87,7 @@ assets!(
     "subtitles.svg",
     "topo.svg",
     "undone.svg",
+    "watched.svg",
     "windowed.svg",
 );
 

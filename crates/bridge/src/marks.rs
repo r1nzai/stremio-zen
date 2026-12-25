@@ -88,6 +88,14 @@ impl Bridge {
         self.read(|model| model.marks(title, stopped, |id| self.finished_for(id)))
     }
 
+    /// Whether nothing is left of `item`, known from its episodes.
+    pub(crate) fn keep_finished(&self, item: &LibraryItem, all: bool) {
+        if let Some(field) = &item.state.watched {
+            let when = field.to_string();
+            self.set_finished(&item.id, Finished { when, all });
+        }
+    }
+
     /// Keeps whether the series that's open or playing has anything left. Ask after core's news.
     pub fn note_finished(&self) {
         for (id, finished) in self.read(AppModel::finished) {
@@ -99,7 +107,7 @@ impl Bridge {
 }
 
 /// Whether every episode that's out was watched, the specials aside. None without episodes.
-fn all_seen(meta: &MetaItem, watched: &WatchedBitField) -> Option<bool> {
+pub(crate) fn all_seen(meta: &MetaItem, watched: &WatchedBitField) -> Option<bool> {
     let now = chrono::Utc::now();
     let mut out = meta.videos.iter().filter(|video| {
         let special = video
