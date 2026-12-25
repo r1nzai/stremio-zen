@@ -73,11 +73,14 @@ impl Root {
             .bridge
             .tokio()
             .spawn(async move { client.health().await });
+        let since = self.who.since();
         cx.spawn(async move |this, cx| {
             let health = job.await.ok();
             let _ = this.update(cx, |this, cx| {
-                this.account.health = health;
-                cx.notify();
+                if this.who.since() == since {
+                    this.account.health = health;
+                    cx.notify();
+                }
             });
         })
         .detach();

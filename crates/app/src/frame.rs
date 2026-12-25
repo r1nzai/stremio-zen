@@ -181,9 +181,8 @@ impl Root {
         if !tray::stays(&looks(&self.bridge)) {
             return vec![];
         }
-        let quit = MenuItem::new("quit")
+        let quit = MenuItem::new("Quit Stremio Zen")
             .icon(Icon::path("quit.svg").size(px(16.0)))
-            .child("Quit Stremio Zen")
             .on_select(|window, _| {
                 tray::quit();
                 window.remove_window();

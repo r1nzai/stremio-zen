@@ -143,12 +143,10 @@ fn main() {
     let exe = std::env::current_exe().ok();
     let folder = data_folder();
     let made = fs::create_dir_all(&folder);
-    let mut given = std::env::args().skip(1);
+    let given: Vec<_> = std::env::args().skip(1).collect();
     // What stays beside the clock, once the window has closed.
-    let alone = given.any(|text| text == tray::ALONE);
-    let link = std::env::args()
-        .skip(1)
-        .find(|text| text.starts_with("stremio:"));
+    let alone = given.iter().any(|text| text == tray::ALONE);
+    let link = given.into_iter().find(|text| text.starts_with("stremio:"));
     if alone && !desktop::is_free(&folder) {
         return;
     }

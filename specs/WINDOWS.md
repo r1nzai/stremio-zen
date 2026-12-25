@@ -6,7 +6,7 @@ A ticked line was seen on the PC; the rest is for these steps to find out.
 
 The quickest way in, since 0.12.0 ([installer.md](installer.md)). It was made on Linux and tried under Wine, so each line is new.
 
-- [ ] Run `StremioZen-0.17.2-setup.exe`. Windows warns, as it isn't signed: *More info*, *Run anyway*. It asks for no administrator.
+- [ ] Run `StremioZen-0.19.0-setup.exe`. Windows warns, as it isn't signed: *More info*, *Run anyway*. It asks for no administrator.
 - [ ] The app opens, signed in, with your Board as it was.
 - [ ] The icon is sharp in the title of Alt+Tab, on the taskbar, in Start and in Installed apps, where the version is the setup's.
 - [ ] Play something: the picture shows with the controls over it.

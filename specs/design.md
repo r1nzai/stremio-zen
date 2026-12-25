@@ -60,16 +60,15 @@ The arrows of a row, the icons on a title page, the spotlight's buttons, the win
 
 - **A backing of the app's own behind the button**: black at 66%, with a light hairline and Zen's radius. Buttons that belong together share one. The button on it is Zen's as it comes, so pointing at it, pressing it and one that can't be pressed look as they do elsewhere.
 - **The icon nearly white** (`ink`), through the colour that Zen's Button takes.
-- Along the top of the window, where a backing for each would be a row of boxes, the picture fades to black instead, three title bars deep.
-- Words on a picture have a fade behind them that reaches as far as they do.
+- Along the top of the window, and beside the words of a title's page and of the spotlight, a backing for each would be a row of boxes. There the picture fades into the page's dark instead: three title bars deep, and as far as the words go.
 
 Measured on a fully white picture, icon or words against what's behind them (3 to 1 is the least for an icon, 4.5 for small words):
 
 | Where | Before | Now |
 | --- | --- | --- |
-| Arrow of a row | ARROWBEFORE | 6.3 |
-| Small player: pause, close | PAUSEBEFORE | 8.4, 13.3 |
-| Player: time, title, the window's buttons | | TIMENOW |
+| Arrow of a row | 1.1 | 6.3 |
+| Small player: pause, close, previous | 2.1, 2.6, 1.1 | 8.2, 13.4, 8.7 |
+| Player: time, title, Back | | 5.6, 9.0, 5.4 |
 | Title page and spotlight: places in the bar, facts | | 13.9, 5.4 |
 | Name on a card of Continue watching | 3.2 | 6.0 |
 

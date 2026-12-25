@@ -19,6 +19,7 @@ use crate::{
     title::{Played, say_instead},
     trakt::Following,
     watch::{Asked, Watch, WatchError, audio_languages},
+    who::Since,
 };
 
 /// Links from a debrid service last hours; what's cached there changes sooner.
@@ -254,6 +255,7 @@ impl Root {
             let (name, link) = (addon.name.clone(), addon.link.clone());
             let job = tokio.spawn(addon.streams(kind.to_owned(), video.clone()));
             let video = video.clone();
+            let since = self.who.since();
             cx.spawn_in(window, async move |this, cx| {
                 let answer = job.await.unwrap_or(Err("Asking it stopped.".into()));
                 let answer = answer.map(|streams| SearchData {
@@ -261,12 +263,13 @@ impl Root {
                     ..SearchData::default()
                 });
                 let _ = this.update_in(cx, |this, window, cx| {
-                    this.came(&video, |found| found.add(&name, answer), window, cx);
+                    this.came(since, &video, |found| found.add(&name, answer), window, cx);
                 });
             })
             .detach();
         }
         let Some(client) = client else { return };
+        let since = self.who.since();
         let asked = Instant::now();
         let job = tokio.spawn({
             let (kind, video) = (kind.to_owned(), video.clone());
@@ -281,7 +284,7 @@ impl Root {
                 if answer.is_ok() {
                     this.speed.searched(asked.elapsed());
                 }
-                this.came(&video, |found| found.add_first(answer), window, cx);
+                this.came(since, &video, |found| found.add_first(answer), window, cx);
             });
         })
         .detach();
@@ -290,12 +293,14 @@ impl Root {
     /// An addon has answered about `video`.
     fn came(
         &mut self,
+        since: Since,
         video: &str,
         add: impl FnOnce(&mut Found),
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(found) = self.found.get_mut(video) else {
+        let there = self.found.get_mut(video);
+        let Some(found) = there.filter(|_| self.who.since() == since) else {
             return;
         };
         add(found);

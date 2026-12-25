@@ -6,12 +6,13 @@ use std::{
     time::{Duration, Instant},
 };
 
-use crate::look::{OnPicture, ink};
 use gpui::{
     AnyElement, App, Div, ElementId, IntoElement, Pixels, ScrollHandle, SharedString, Window, div,
     point, prelude::*, px,
 };
 use zen::{Button, ButtonSize, ButtonVariant, Icon, IconName, ease, virtual_columns};
+
+use crate::look::{OnPicture, ink};
 
 const GLIDE: Duration = Duration::from_millis(420);
 pub const GAP: f32 = 16.0;

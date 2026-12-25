@@ -160,7 +160,7 @@ mod seen {
                 let window = make(behind);
                 let _ = tell.send(window.0 as isize);
                 if !window.is_invalid() {
-                    wait_at(window);
+                    listen();
                 }
                 INSIDE.set(None);
             });
@@ -225,7 +225,8 @@ mod seen {
         window
     }
 
-    fn wait_at(window: HWND) {
+    /// Until the window is destroyed.
+    fn listen() {
         let mut message = MSG::default();
         // SAFETY: the message lives through the calls.
         unsafe {
@@ -233,7 +234,6 @@ mod seen {
                 let _ = TranslateMessage(&raw const message);
                 DispatchMessageW(&raw const message);
             }
-            let _ = window;
         }
     }
 

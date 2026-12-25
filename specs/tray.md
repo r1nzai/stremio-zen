@@ -8,7 +8,7 @@ Closing the window ends the app as before. Then, if that's wanted, it starts its
 
 | | |
 | --- | --- |
-| Memory, on Linux, the same build | TRAYMEM |
+| Memory, on Linux, the same build | 26 MB in all, 3 MB of it its own data. The app with its window on Board: 130 MB of its own |
 | Asks | Stremio once an hour for the library; the addons every six hours for what's out, which is core's own pace |
 
 **Stay beside the clock** turns it off: closing the window then ends everything. It's on to begin with. The first time, a notice beside the clock says where the app went and how to quit. **Quit** is in the icon's menu, and in the account menu while the window is open.
@@ -40,4 +40,4 @@ Links that begin with `stremio:`: a title's page, a search, a catalog, one of th
 
 ## Checked
 
-With the Windows build under Wine, on made-up data, 2026-12-25: closing to the icon; its click, menu and Quit; the first notice; three new episodes in one notice; the app started beside it, with and without a link; links to the running app; writing and taking back the entries. *PC:* how Windows shows the notices and names the app, the icon on a scaled screen, Windows' page for choosing the app, a link from a real browser, sleep.
+With the Windows build under Wine, on made-up data, 2026-12-25: closing to the icon; its click, menu and Quit; the first notice; three new episodes in one notice; the app started beside it, with and without a link; links to the running app; the switch off; an update that's begun in the window, goes on in the icon and ends there, and one that goes on in the window that's opened meanwhile; the links taken, given back, and with another app's entry there, which stays. *PC:* how Windows shows the notices and names the app, the icon on a scaled screen, Windows' page for choosing the app, a link from a real browser, sleep.

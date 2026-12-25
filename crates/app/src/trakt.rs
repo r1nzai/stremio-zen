@@ -457,7 +457,7 @@ impl Root {
         if self.trakt.episodes.0 != id {
             self.trakt.episodes = (id.clone(), HashSet::new());
         }
-        let whose = self.trakt.file.clone();
+        let since = self.who.since();
         let job = self
             .bridge
             .tokio()
@@ -465,7 +465,7 @@ impl Root {
         cx.spawn(async move |this, cx| {
             let Ok(Ok(watched)) = job.await else { return };
             let _ = this.update(cx, |this, cx| {
-                if this.trakt.episodes.0 == id && this.trakt.file == whose {
+                if this.trakt.episodes.0 == id && this.who.since() == since {
                     this.trakt.episodes.1 = watched.into_iter().collect();
                     cx.notify();
                 }
@@ -484,7 +484,7 @@ impl Root {
         cx: &mut Context<Self>,
     ) {
         let was = self.trakt.own.lists.entry(what);
-        let whose = self.trakt.file.clone();
+        let since = self.who.since();
         change(&mut self.trakt.own.lists);
         self.keep_trakt(cx);
         let sending = self.bridge.sending();
@@ -497,7 +497,7 @@ impl Root {
             let answer = job.await;
             let _ = this.update_in(cx, |this, window, cx| match answer {
                 // Somebody else is here by now, with lists of their own.
-                _ if this.trakt.file != whose => {}
+                _ if this.who.since() != since => {}
                 Ok(Ok(())) => this.refresh_trakt(SETTLES, cx),
                 Ok(Err(error)) => {
                     this.trakt.own.lists.put_back(was);
@@ -618,6 +618,7 @@ impl Root {
             asks.name().await
         });
         self.trakt.state = State::Asking(job.abort_handle());
+        let since = self.who.since();
         cx.spawn_in(window, async move |this, cx| {
             if let Ok(page) = open.await {
                 let _ = cx.update(|_, cx| cx.open_url(&page));
@@ -625,7 +626,9 @@ impl Root {
             let answer = job.await;
             let _ = this.update_in(cx, |this, window, cx| {
                 // Given up, or asked again since.
-                let Ok(answer) = answer else { return };
+                let Some(answer) = answer.ok().filter(|_| this.who.since() == since) else {
+                    return;
+                };
                 window.activate_window();
                 match answer {
                     Ok(name) => this.trakt_is_on(app, name, client, window, cx),

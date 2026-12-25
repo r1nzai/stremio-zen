@@ -410,12 +410,12 @@ impl Watch {
         self.player.is_none()
     }
 
-    /// Whether the pages show, with this in a corner, on its way out of one, or in a window of its
-    /// own.
     pub fn is_paused(&self) -> bool {
         self.state.paused
     }
 
+    /// Whether the pages show, with this in a corner, on its way out of one, or in a window of its
+    /// own.
     pub fn is_small(&self) -> bool {
         self.mini.is_some() || self.outside.is_some()
     }

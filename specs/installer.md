@@ -54,6 +54,7 @@ Under Wine, 2026-12-24, with made-up data:
 - The setup by hand and with `/S`: files, Start menu, desktop shortcut, *Open Stremio Zen*, and the entry in Installed apps.
 - 0.12.0 over an older one that was open: it asks, closes it, replaces the files, and the app comes back with its data.
 - Uninstalling by hand and with `/S`, with the app open too; data kept, and data deleted; a strange file in the folder left alone.
+- 0.19.0, 2026-12-25: over 0.18.0; over itself with the icon beside the clock, which it closes; and uninstalling with the icon there, which goes, and with Stremio's links taken, whose entries go too.
 - A second start ends at once and leaves the first. The version in Installed apps follows the exe.
 - The finished app from its installed place opens on Board in a quarter of a second, opens titles, and plays with the libmpv beside it. *This one had a GPUI changed for Wine*, which lacks Direct Manipulation, DirectComposition and a part of DirectWrite that GPUI uses. The unchanged one says in Wine that its window can't open, and why.
 - The exe asks for Windows' own DLLs only, has its version, manifest and icon, and opens no console.

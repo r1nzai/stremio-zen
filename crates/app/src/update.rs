@@ -40,8 +40,10 @@ use crate::{
     desktop::{installed_version, let_go},
     frame::hint,
     place::{Block, Sheet, Spot, columns, part, titled},
+    remembered::looks,
     root::{Page, Root},
     tastes::Setting,
+    tray,
 };
 
 /// The commit this was built from (`build.rs`); empty outside a git checkout.
@@ -629,7 +631,13 @@ impl Root {
         let (says, about) = match (&updates.work, &updates.news) {
             (Work::Running(_), _) => (
                 "Updating Stremio Zen".into(),
-                "You can go on using it, and watch something. Closing it stops the update.".into(),
+                if tray::stays(&looks(&self.bridge)) {
+                    "You can go on using it, and watch something. It goes on if you close the \
+                     window."
+                } else {
+                    "You can go on using it, and watch something. Closing the window stops it."
+                }
+                .into(),
             ),
             (Work::Stopping, _) => ("Cancelling the update".into(), String::new()),
             (Work::Done, _) => (

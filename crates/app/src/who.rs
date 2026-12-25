@@ -53,10 +53,17 @@ pub struct Who {
     waits: Option<Task<()>>,
     /// It's somebody else than before.
     other: bool,
+    /// Goes up when that happens.
+    since: Since,
     /// When somebody was last here.
     pub touched: DateTime<Utc>,
     _looks: Task<()>,
 }
+
+/// Tells whoever is here from whoever was before them. An answer that comes for somebody who has
+/// left isn't for the next.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Since(usize);
 
 impl Who {
     pub fn new(window: &Window, cx: &mut Context<Root>) -> Self {
@@ -71,6 +78,7 @@ impl Who {
             going: None,
             waits: None,
             other: false,
+            since: Since::default(),
             touched: Utc::now(),
             _looks: cx.spawn_in(window, async move |this, cx| {
                 loop {
@@ -87,6 +95,10 @@ impl Who {
 
     pub fn is_locked(&self) -> bool {
         self.locked
+    }
+
+    pub fn since(&self) -> Since {
+        self.since
     }
 
     pub fn is_going(&self) -> bool {
@@ -271,6 +283,7 @@ impl Root {
                 habits.lines = now.lines;
             });
         }
+        self.who.since.0 += 1;
         self.begin_spotlight();
         let folder = self.settings.folder().to_owned();
         let whose = self.bridge.whose();
@@ -287,7 +300,7 @@ impl Root {
         self.fill_search("", cx);
         self.title = None;
         self.leave_steps();
-        self.forget_found();
+        self.found.clear();
         self.marks.borrow_mut().clear();
         self.board.begin_again();
         self.forget_caching();

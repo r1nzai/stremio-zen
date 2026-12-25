@@ -11,7 +11,7 @@ They come with Stremio premium, up to as many as the account's plan says (*confi
 - The account's own user lists them in `premium_prefs.user_profiles`, by id: name, picture (one of twelve of Stremio's, or a Gravatar), whether there's a PIN, whether they may change addons, and whether one is locked because the plan got smaller.
 - Each profile is a user of its own, with its own session key, library, addons and settings. `authenticateProfile` gives that key for the account's own one, an id and the PIN. Core keeps the account's key beside it as `master_key`, so changing needs no password.
 - Core keeps the settings of whoever isn't here (`inactive_settings`), so size, languages and rows are each one's.
-- The PIN is checked by Stremio's server, never here, and isn't stored or logged.
+- The PIN is checked by Stremio's server. Without a network core checks it itself, against a hash of the one that was right last (`profile_pin.json`), so that the PC can still be unlocked. The digits aren't kept or logged.
 
 ## What's here
 

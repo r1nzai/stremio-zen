@@ -757,9 +757,11 @@ impl Root {
         act: impl FnOnce(&mut Self, Title, Show, &mut Window, &mut Context<Self>) + 'static,
     ) {
         let job = self.bridge.tokio().spawn(self.bridge.show(&title));
+        let since = self.who.since();
         cx.spawn_in(window, async move |this, cx| {
             let found = job.await.unwrap_or_else(|_| Err("Asking stopped.".into()));
             let _ = this.update_in(cx, |this, window, cx| match found {
+                _ if this.who.since() != since => {}
                 Ok(show) => act(this, title, show, window, cx),
                 Err(why) => {
                     Toast::new("That can't be marked")

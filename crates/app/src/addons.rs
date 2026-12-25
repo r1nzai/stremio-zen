@@ -117,6 +117,7 @@ impl Root {
         };
         page.read.insert(name.clone(), Listed::Waiting);
         let job = self.bridge.tokio().spawn(list.read());
+        let since = self.who.since();
         cx.spawn_in(window, async move |this, cx| {
             let answer = job.await;
             let _ = this.update(cx, |this, cx| {
@@ -125,8 +126,10 @@ impl Root {
                     Ok(Err(why)) => Listed::Failed(why),
                     Err(_) => Listed::Failed("Reading it stopped.".into()),
                 };
-                this.addon_page.read.insert(name, listed);
-                cx.notify();
+                if this.who.since() == since {
+                    this.addon_page.read.insert(name, listed);
+                    cx.notify();
+                }
             });
         })
         .detach();
@@ -157,9 +160,13 @@ impl Root {
         page.asking = true;
         page.wrong = None;
         let job = self.bridge.tokio().spawn(look_at(link));
+        let since = self.who.since();
         cx.spawn_in(window, async move |this, cx| {
             let answer = job.await;
             let _ = this.update(cx, |this, cx| {
+                if this.who.since() != since {
+                    return;
+                }
                 let page = &mut this.addon_page;
                 page.asking = false;
                 match answer {
