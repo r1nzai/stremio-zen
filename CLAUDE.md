@@ -13,6 +13,7 @@ Rules:
 - **Stremio's official repos only** as references (github.com/Stremio). Use upstream stremio-core, no fork. stremio-native is not a reference.
 - **This repo is public.** No credentials, tokens, private server addresses or personal details, in code, tests, specs or commit messages. The app asks for them at run time. Nothing the owner says is quoted, in specs, comments or commit messages: write down what it asks for, in plain words and without a name.
 - **Don't copy GPL code** (stremio-web, stremio-shell, stremio-shell-ng, stremio-service). Read them for behaviour, write our own. MIT code (stremio-core, stremio-core-web, stremio-video) may be adapted with its notice.
+- **Review before `main`.** Every version's changes are read through by [specs/review.md](specs/review.md), and what's found is fixed in commits apart from the features.
 - **`main` is what the PC updates from.** Only finished, tested versions go there, by fast-forward ([specs/updates.md](specs/updates.md)). Work on another branch.
 - **No CI, no releases.** Builds are made by hand: on the PC, or as a setup with `tools/make-setup.sh` ([specs/installer.md](specs/installer.md)). A setup goes to the owner alone; publishing one needs their word.
 - Mark claims in the specs *confirmed* (seen in source or in a test, with where) or *inferred*.
