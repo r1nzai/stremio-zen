@@ -1,18 +1,14 @@
 # The bar
 
-> "My basic requirement is that it needs to look and work better than the current stremio app"
->
-> Rinzai, 2026-12-24
+The app has to look and work better than the current official one (asked for on 2026-12-24).
 
 This is the requirement for the whole app. A phase isn't finished when its features exist; it's finished when the screens it touched beat the official app on the checks below, side by side on the same PC.
 
 "The official app" is Stremio's current Windows app: stremio-shell-ng showing stremio-web in WebView2 over mpv.
 
-## First: what bothers Rinzai in the current app
+## First: what's worst in the current app
 
-> "the addons loading time, duplicate items while searching, ui not being seamless, titlebar doesnt fit into app. and uses a lot of memory"
->
-> Rinzai, 2026-12-24
+How long addons take to load, the same title several times in a search, an interface with visible seams, a title bar that doesn't belong to the app, and the memory it uses (named on 2026-12-24).
 
 These five come before everything else on this page. If one of them isn't clearly better, the app has failed its purpose.
 
@@ -30,7 +26,7 @@ These five come before everything else on this page. If one of them isn't clearl
 3. *Remember results* for 10 minutes, so going back, changing release or reopening is instant. Debrid links and cached status go stale, so not longer.
 4. *Each addon by itself.* Every addon's answer shows as it lands. Nothing waits for the slowest.
 5. *Say who is slow.* Settings shows each addon's usual time, and AIOStreams' own statistics show its addons', so a slow one can be dropped.
-6. *AIOStreams' own switch.* Its **Dynamic** fetching stops waiting once a condition is met, for example enough cached 4K results. That's Rinzai's configuration and the app doesn't change it unasked; it can suggest it, with the trade-off that late results are missed. Its search API can't send partial results, so without Dynamic the first uncached search can't beat its slowest addon. *Confirmed.*
+6. *AIOStreams' own switch.* Its **Dynamic** fetching stops waiting once a condition is met, for example enough cached 4K results. That's the user's configuration and the app doesn't change it unasked; it can suggest it, with the trade-off that late results are missed. Its search API can't send partial results, so without Dynamic the first uncached search can't beat its slowest addon. *Confirmed.*
 
 **Check.** On the PC, same account, both apps: Board usable (M1, M2); streams for a title never opened before, and for one opened a minute ago (M14, M15). Pass: Board under 1 s, a repeat under 100 ms, a first search no slower than the official app and faster in feel because it began before the click.
 
@@ -49,7 +45,7 @@ A missing year matches only if exactly one other result has that name. Different
 
 ### B3. Not seamless
 
-**Cause.** Partly feel, so to be pinned down with Rinzai on the PC. In the source: the frame, the video and the interface are three separate things layered (native window, mpv, WebView2); each route loads its state after it opens and shows placeholders first; new rows are requested 250 ms after scrolling ends. *Confirmed: shell-ng `app.rs`, `useModelState`, `useVisibleCatalogs.ts`.*
+**Cause.** Partly feel, so to be pinned down by eye on the PC. In the source: the frame, the video and the interface are three separate things layered (native window, mpv, WebView2); each route loads its state after it opens and shows placeholders first; new rows are requested 250 ms after scrolling ends. *Confirmed: shell-ng `app.rs`, `useModelState`, `useVisibleCatalogs.ts`.*
 
 **What we do.**
 - One process and one look, from title bar to player.
@@ -166,7 +162,7 @@ Casting, downloads, live TV guide, user profiles, gamepad, external players, raw
 
 ## Looks
 
-Judged by eye, side by side, by Rinzai. What the design must do is in [design.md](design.md). Checks that aren't taste:
+Judged by eye, side by side, by whoever uses it. What the design must do is in [design.md](design.md). Checks that aren't taste:
 
 - Every state is designed: loading, empty, error, offline, long titles, missing poster.
 - Nothing jumps when content arrives.

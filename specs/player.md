@@ -52,7 +52,7 @@ Wine without a window manager sometimes puts the picture's window over the app's
 
 ### As other programs see it
 
-Rinzai, 2026-12-24: "stremio zen doesnt show up in kaze while open", "yes its in alt tab but as an empty window". Changed in 0.16.0. What a taskbar goes by, read from outside with `EnumWindows` under Wine, idle, playing, with the small player, with picture in picture, minimized and after closing the film, always the same:
+The app has to show in docks while it's open, and in Alt+Tab with a picture (2026-12-24: it was missing in one and empty in the other). Changed in 0.16.0. What a taskbar goes by, read from outside with `EnumWindows` under Wine, idle, playing, with the small player, with picture in picture, minimized and after closing the film, always the same:
 
 | | |
 | --- | --- |
@@ -77,7 +77,7 @@ Known risks, each to be settled on the PC:
 
 ### Moving together, and one window
 
-Rinzai, 2026-12-24, on the PC: "the video and the rest of app move at different speed when minimising maximising or resizing", "more like the video does the change instantly while the rest animtes". Windows animates each top-level window by itself, and the picture's had that turned off.
+The video and the rest of the app have to move as one when the window is minimized, maximized or sized. Seen on the PC on 2026-12-24: the video changed at once while the rest moved. Windows animates each top-level window by itself, and the picture's had that turned off.
 
 **Since 0.16.0** both have it turned off while something plays (`DWMWA_TRANSITIONS_FORCEDISABLED`), so both change at once. Without a film the app's window animates as always. While an edge is dragged each window still draws when it's ready, so the picture can be a frame behind: two windows can't do better.
 
@@ -85,7 +85,7 @@ Rinzai, 2026-12-24, on the PC: "the video and the rest of app move at different 
 
 | Way | Moves as one | HDR, decoding on the graphics card | Memory | Needs |
 | --- | --- | --- | --- | --- |
-| **mpv in a child window, GPUI drawn above it** | Yes, Windows sees one window. While an edge is dragged the picture is clipped to it, and may be scaled a frame late | As now: mpv keeps its own swapchain | As now | One line in Rinzai's GPUI fork |
+| **mpv in a child window, GPUI drawn above it** | Yes, Windows sees one window. While an edge is dragged the picture is clipped to it, and may be scaled a frame late | As now: mpv keeps its own swapchain | As now | One line in the GPUI fork |
 | mpv's swapchain as a layer in GPUI's own tree (`d3d11-output-mode=composition`, in the libmpv we ship: *its option names are in the file*) | Yes, in one step | As now | As now | A new interface in the fork, and more code here |
 | Each frame copied into a texture that GPUI draws | Yes | Copied, 8 bits, HDR lost: GPUI draws in SDR. mpv's own way out (`render_gl`, `sw`) is OpenGL or the processor | A few more frames of 4K | A new interface in the fork |
 | Two windows | No | As now | As now | Nothing |
@@ -98,13 +98,13 @@ It would also undo the stills for Alt+Tab, the hooks that keep the order, and th
 
 ## The bar and the pointer
 
-Rinzai, 2026-12-24: "seekbar and entire player bar hides even if mouse is hovering it, and mouse bugs in and out of visibility when trying to move mouse", "seeking backwards with left arrow doesnt seem to work", "volume should be adjustable beyond 100%". Changed in 0.6.0.
+Asked for on 2026-12-24: the bar stays while the pointer is on it, the pointer doesn't flicker as it moves, the left arrow seeks back, and the volume goes above 100%. Changed in 0.6.0.
 
 **They go together** after 2.5 seconds without a move, a click or a key, and never while the pointer is on the bar or the title bar, a mouse button is down, a menu is open, the keyboard is on one of the controls, or it's paused. `Watch::in_use` decides, and `Watch::show_pointer` is the only thing that shows or hides the pointer.
 
 What was wrong (*confirmed in GPUI's source*): the bars keep what's under them from being clicked, and with that from hearing the pointer. So a pointer on the bar counted as gone. It was hidden there after 2.5 seconds, its moves didn't bring it back, and each time it crossed a button GPUI changed its shape and so showed it for a moment. Now its moves are heard before anything else gets them.
 
-**The arrows** seek and set the volume whatever was clicked last. A click on the volume or the seek bar had left the keys with it, so that left turned the volume down (*confirmed in Zen's source, and here*). Whether that's all of what Rinzai saw is for the PC.
+**The arrows** seek and set the volume whatever was clicked last. A click on the volume or the seek bar had left the keys with it, so that left turned the volume down (*confirmed in Zen's source, and here*). Whether that's all of it is for the PC.
 - A seek goes to the exact second. The bar goes there at once, and presses in a row add up from there. A line says "20 s back · 0:46".
 - While the server is asked for another part, the spinner shows.
 - Back from the end plays on.
@@ -113,7 +113,7 @@ What was wrong (*confirmed in GPUI's source*): the bars keep what's under them f
 
 ## Where it was left
 
-Rinzai, 2026-12-24: "Save position first". In code: `bridge/src/watching.rs`.
+Where something was left is saved and resumed; it went before the player's other wishes. In code: `bridge/src/watching.rs`.
 
 **Core does the counting**, with the player model the official apps use, so other devices read the same record.
 
@@ -147,7 +147,7 @@ Rinzai, 2026-12-24: "Save position first". In code: `bridge/src/watching.rs`.
 
 ## Episodes and Up next
 
-Rinzai, 2026-12-24: "i dont see a way to go to the next episode or see the episode list when im watching something". In code: `app/src/watch/episodes.rs` and `app/src/streams.rs`. Built in 0.7.0.
+The next episode, and the list of all, without leaving the player (asked for on 2026-12-24). In code: `app/src/watch/episodes.rs` and `app/src/streams.rs`. Built in 0.7.0.
 
 **Previous and next** stand on each side of pause, and in the small player, for a series only. They cross seasons, skip what isn't out yet, and are greyed out at the ends. A special's neighbours are specials.
 
@@ -161,7 +161,7 @@ Rinzai, 2026-12-24: "i dont see a way to go to the next episode or see the episo
 
 **Up next.** 35 s before the end (core's setting, *confirmed in its source*), a card at the bottom right has the next episode's still and name and the time until it starts. *Play now* or Enter goes there; *Stay on this one* or Esc keeps what's on, and then it ends as a film does, with the next one offered and not started. With autoplay off, the card comes only at the end and waits. Where the credits are known it comes with them ([Skip intro](#skip-intro)).
 
-**At the end**, when nothing comes next. Rinzai, 2026-12-25: "after finishing the final episode, it should go back to the page so the episode can be marked finished". Since 0.17.0 the player closes by itself after the last episode there is, and after a film, and the title's page shows it as watched. Until then it stopped on the last picture.
+**At the end**, when nothing comes next. Since 0.17.0 the player closes by itself after the last episode there is, and after a film, and the title's page shows it as watched. Until then it stopped on the last picture.
 - From fullscreen too, which it leaves. The small player and picture in picture just close, whatever page is open.
 - *Stay on this one* and autoplay that's off keep the last picture, as there is a next one to be asked about.
 - What ended here is watched, also where core hadn't counted 70% of it, as after skipping through.
@@ -177,7 +177,7 @@ Rinzai, 2026-12-24: "i dont see a way to go to the next episode or see the episo
 
 ## Subtitles and audio
 
-Rinzai, 2026-12-24: "Subtitles menu needs a lot of work, it is much worse than the existing implementation and doesnt offer any auto sync or delay adjustment capability", "you also dont let the user choose in multi audio track situations right now" (the button was there, a music note that said nothing). Built in 0.8.0. In code: `app/src/watch/tracks.rs` (what's chosen, and when they show), `side.rs` and `playback.rs` (the panel), `crates/subtitles` (files, languages, fitting), `player/src/hear.rs`, `bridge/src/{offered,choices}.rs`.
+Asked for on 2026-12-24: a subtitles menu better than the official app's, with auto sync and a delay to set, and a choice of sound tracks that can be found (its button was a music note that said nothing). Built in 0.8.0. In code: `app/src/watch/tracks.rs` (what's chosen, and when they show), `side.rs` and `playback.rs` (the panel), `crates/subtitles` (files, languages, fitting), `player/src/hear.rs`, `bridge/src/{offered,choices}.rs`.
 
 **One panel** at the right of the picture, with three tabs: Subtitles, Sound, Playback. The picture plays on beside it and shows each change at once. In the bar, two buttons say what's chosen: *English 5.1* and *English*, or *Off*. In a window under 1160 px they're icons, and say it when pointed at.
 
@@ -220,7 +220,7 @@ Rinzai, 2026-12-24: "Subtitles menu needs a lot of work, it is much worse than t
 
 ## Skip intro
 
-Rinzai, 2026-12-24: "where is the skip intro feature", "yes i only want it to work if the account has premium". In code: `bridge/src/skip.rs` and `app/src/watch/skip.rs`. Built in 0.9.0.
+Skip intro, and only where the account has premium (asked for on 2026-12-24). In code: `bridge/src/skip.rs` and `app/src/watch/skip.rs`. Built in 0.9.0.
 
 **Only with active Stremio premium.** The app looks at the same date core does (*confirmed in core*). Without it nothing is asked, no chapter is read, and neither the button nor the switch is there. An account whose premium has run out counts as without.
 
@@ -249,7 +249,7 @@ The log says whether Stremio was asked and whether times came, never for what.
 
 ## The small player
 
-Rinzai, 2026-12-24: "i want it to go into a floating mini player if i hit back to home screen while watching something". In code: `app/src/mini.rs`, and `Watch::small` in `watch.rs`.
+Going back to Board while something plays leaves it in a small floating player (asked for on 2026-12-24). In code: `app/src/mini.rs`, and `Watch::small` in `watch.rs`.
 
 **When.** Back, or Esc outside fullscreen, while there's a picture: playing or paused. It goes on without a break, on every page, until it's stopped or ends. While it's still loading, after it failed or in its last second, Back closes it as before.
 
@@ -278,7 +278,7 @@ Rinzai, 2026-12-24: "i want it to go into a floating mini player if i hit back t
 
 ## Picture in picture
 
-Rinzai, 2026-12-24: "lets also see if we can do a PIP mode". Built in 0.15.0. In code: `app/src/watch/outside.rs`, `VideoWindow::move_under`.
+Asked for on 2026-12-24. Built in 0.15.0. In code: `app/src/watch/outside.rs`, `VideoWindow::move_under`.
 
 What plays, in a small window of its own over all others, those of other apps too. Meanwhile the app shows its pages or is minimized.
 
@@ -337,7 +337,7 @@ Read through in stremio-web's player (*confirmed in its source*, 2026-12-24), so
 | Discord activity | No. Nobody asked, and it needs a program of theirs beside it | |
 | Open in another player, download, cast to a device or a TV | No. This is the player; ask for it and it's a row here again | |
 | Magnet link, torrent statistics | No. Links only, there are no torrents (decision 5) | |
-| Live TV guide | No, until an addon of Rinzai's has live channels | |
+| Live TV guide | No, until an installed addon has live channels | |
 | Gamepad, landscape lock | No. A PC with a keyboard and a mouse | |
 | List of shortcuts, Ctrl+/ | In Settings, and at the end of the Playback tab | 0.13.0 |
 

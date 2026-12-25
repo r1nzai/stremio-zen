@@ -23,7 +23,7 @@ What each screen does. How it looks is in [design.md](design.md); what it's judg
 
 ## Right click
 
-Rinzai, 2026-12-24: "i dont have a way to remove or hide something from my continue watching list" and "lets see if we can do a right click menu or something like that". One menu, Zen's `ContextMenu`, everywhere there's something to act on. It opens at the pointer, and from the menu key or Shift+F10 on whatever has the focus. A ring shows what it's for. Only what works now is in it.
+Asked for on 2026-12-24, with a way to take something out of Continue Watching. One menu, Zen's `ContextMenu`, everywhere there's something to act on. It opens at the pointer, and from the menu key or Shift+F10 on whatever has the focus. A ring shows what it's for. Only what works now is in it.
 
 | On | Offers |
 | --- | --- |
@@ -32,7 +32,7 @@ Rinzai, 2026-12-24: "i dont have a way to remove or hide something from my conti
 | An episode | Play or Resume, Mark as watched or unwatched. A watched one has a tick on its still |
 | A release | Play, or Start caching if it isn't cached; Copy link |
 
-**Mark as watched**, and as unwatched. Rinzai, 2026-12-25: "also lets add a mark as watched feature", "per show and per episode", and then "i like your idea better": an episode, a season, a series and a film, each from its page and from the menus. Since 0.17.0. It replaces the rule that a whole series couldn't be marked.
+**Mark as watched**, and as unwatched. Asked for on 2026-12-25: an episode, a season, a series and a film, each from its page and from the menus. Since 0.17.0. It replaces the rule that a whole series couldn't be marked.
 
 - On a title's page: a tick beside the library's button for the film or the series, *Mark season 1 as watched* beside the seasons, and a tick on each episode.
 - **A series or a season** takes the episodes that are out. Specials aren't meant by a series; a season of them can be marked by itself. Taking marks off goes for everything.
@@ -86,7 +86,7 @@ Ctrl+4, or the fourth place in the title bar. In code: `app/src/calendar.rs`, `b
 
 From the menu at the right, or Ctrl+comma. Everything but AIOStreams takes effect at once, also in the small player.
 
-**One place, one layout**, since 0.16.0. Rinzai, 2026-12-24, of the Addons page: "what even is this ui and layout", and then: "most of your settings pages are like that". Account, Addons, Settings, Updates and Speed were pages of their own, each laid out for itself in a strip down the middle. Now all of them are entries of one list, on one layout ([design.md](design.md#settings-and-the-like)). In code: `app/src/place.rs`.
+**One place, one layout**, since 0.16.0. Account, Addons, Settings, Updates and Speed were pages of their own, each laid out for itself in a strip down the middle. Now all of them are entries of one list, on one layout ([design.md](design.md#settings-and-the-like)). In code: `app/src/place.rs`.
 
 | Entry | Has |
 | --- | --- |

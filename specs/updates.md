@@ -1,6 +1,6 @@
 # Updating from source
 
-Rinzai: "lets keep our pattern of updating from source". The pattern is Kaze's and Michi's (*confirmed* in both repos' `source_update.rs`, `update.rs` and `update-from-source.ps1`, 2026-12-24): the app looks at GitHub for commits it wasn't built from, says how many, and a press builds them on the PC and puts them in place. No releases, no Actions, nothing downloaded to run.
+The app updates from source, by a pattern that other desktop apps built on Zen already have (*confirmed* in their source, 2026-12-24): it looks at GitHub for commits it wasn't built from, says how many, and a press builds them on the PC and puts them in place. No releases, no Actions, nothing downloaded to run.
 
 ## What it does
 
@@ -12,7 +12,7 @@ Rinzai: "lets keep our pattern of updating from source". The pattern is Kaze's a
 - **Never restarts by itself.** Once it's in place the page offers *Restart now*, and a toast does on any other page, or when the player is left. Else the new version is there from the next start.
 - **The data folder isn't touched**, apart from `updates.json` with these two settings.
 
-**`main` holds finished versions only** (Rinzai, 2026-12-24: "Yes, create main"). Work happens on another branch and is pushed there as it goes. `main` moves forward to a commit when that version is finished: its tests pass, it was tried as far as it can be off the PC, and PROGRESS.md says so. Never backwards, and never by force.
+**`main` holds finished versions only** (since 2026-12-24). Work happens on another branch and is pushed there as it goes. `main` moves forward to a commit when that version is finished: its tests pass, it was tried as far as it can be off the PC, and PROGRESS.md says so. Never backwards, and never by force.
 
 **A checkout from before there was a `main`** is on `claude/project-thread-i0iqq9`. Its first update takes it to `main`: git keeps files it doesn't know, and refuses rather than overwrite one. The old branch stays in the checkout as it was. If it has commits that GitHub doesn't, or edits that aren't committed, nothing moves and the reason is shown. If it's ahead of `main`, it stays until `main` has something new.
 
@@ -22,7 +22,7 @@ The checkout is the folder chosen on the page, else the one the app was built in
 
 ## In the app, without a terminal
 
-Rinzai, 2026-12-24: "can you make it so the updates dont opena  terminal and can just be a progress bar on the ui?" Since 0.16.2.
+A bar in the app, and no terminal (asked for on 2026-12-24). Since 0.16.2.
 
 **What shows.** The Updates page has Zen's Meter with the step in words, and how far it is only when git or cargo says so. The same is a ring in the title bar on every other page, with the words in its tooltip; a press on it goes to the page.
 
@@ -46,14 +46,14 @@ Cargo counts what was built before as done from the start (*confirmed*, 1.100): 
 
 **The script stays**, for updating by hand and for versions up to 0.16.1, which start it in a window. Both hold the same lock.
 
-## Where it differs from Kaze and Michi
+## Where it differs from that pattern
 
 | Theirs | Here | Why |
 | --- | --- | --- |
 | The script closes the app | The app is closed by whoever uses it | A film mustn't stop because a build finished |
-| A build window | A bar in the app | Rinzai asked for it, in 0.16.2 |
-| `.git\kaze-installed` remembers what was installed | The app passes the commit it was built from | Right also after a `git pull` by hand |
-| Needs an installed copy (Kaze refuses one in its build folder) | Works for `target\release` too, where `cargo run --release` puts it | It was run that way first |
+| A build window | A bar in the app | Asked for, in 0.16.2 |
+| A file in `.git` remembers what was installed | The app passes the commit it was built from | Right also after a `git pull` by hand |
+| Needs an installed copy (one in its build folder is refused) | Works for `target\release` too, where `cargo run --release` puts it | It was run that way first |
 
 ## Checked
 

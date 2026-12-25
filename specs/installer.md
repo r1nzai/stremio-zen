@@ -1,6 +1,6 @@
 # Installer
 
-Rinzai, 2026-12-24: "get me an installer ready so i can try this out properly. it must be as if it is a production release. app icon and everything". One file, `StremioZen-VERSION-setup.exe`, handed over by itself: nothing is published on GitHub, and the file isn't in the repo.
+A setup like that of a finished product, with an icon and all (asked for on 2026-12-24). One file, `StremioZen-VERSION-setup.exe`, handed over by itself: nothing is published on GitHub, and the file isn't in the repo.
 
 ## What it does
 
@@ -26,7 +26,7 @@ A moon over a stream, on Zen's dark glass in its lilac: ours, drawn for this, wi
 
 The setup ships `libmpv-2.dll` from `libmpv-2_x64.zip` in Stremio's own [stremio-shell-ng](https://github.com/Stremio/stremio-shell-ng): the file the official app for Windows installs (*confirmed* in its installer script). mpv v0.41.0-524-g5921fe50b, 117,991,936 bytes, SHA-256 `abf3d4b0871a77029183c101343e0de901e07725337243fb4775b44c9e9d7749`. It asks for nothing but Windows' own files (*confirmed* from its imports).
 
-**Its licence is the GPL** (*confirmed* in the build options it reports). `licences.txt` has the text, where it comes from and where its source is. Handing the setup to others would mean the app has to come on terms that fit the GPL, and there's no licence for it yet ([decisions.md](decisions.md), 13). For Rinzai's own PC that doesn't come up. Ask before publishing it anywhere.
+**Its licence is the GPL** (*confirmed* in the build options it reports). `licences.txt` has the text, where it comes from and where its source is. Handing the setup to others would mean the app has to come on terms that fit the GPL, and there's no licence for it yet ([decisions.md](decisions.md), 13). For one's own PC that doesn't come up. Ask before publishing it anywhere.
 
 `licences.txt` also lists every Rust package that's in the app, with its licence and, where its source has it, the text. `tools/licences.py` writes it.
 

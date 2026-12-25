@@ -20,10 +20,10 @@ Built from Zen v0.58.0 for GPUI, in Zen's own look: dark glass, hairline borders
 └────────────────────────────────────────────────────────┘
 ```
 
-**Everything is in the title bar.** There was a side bar of 72 px too, with four icons in it. Rinzai, 2026-12-24: "isnt the sidebar really a waste of space here since we already have things to show up top?" It was: 5% of a 1320 px window for one page to go to and three that are opened now and then. Since 0.10.0 the posters have it. In code: `app/src/frame.rs`.
+**Everything is in the title bar.** There was a side bar of 72 px too, with four icons in it. That was a waste of space (2026-12-24): 5% of a 1320 px window for one page to go to and three that are opened now and then. Since 0.10.0 the posters have it. In code: `app/src/frame.rs`.
 
 - **Left: the places**, in the order of Ctrl+1 to 4. Board, Discover, Library, Calendar. Only the one that shows is named where the window is narrower than 1270 px.
-- **Middle: the search box**, on every page, and Ctrl+K. No Search among the places: a second way in was one too many ("search is redundant here").
+- **Middle: the search box**, on every page, and Ctrl+K. No Search among the places: a second way in was one too many.
 - **Right: the account**, its first letter in a circle, or a figure when signed out. Its menu says who is signed in and leads to Account, Addons, Settings, Updates and Speed, all on [one layout](#settings-and-the-like). A dot on the circle says there's a new version, and so does a badge on Updates in the menu.
 - **Then the window's buttons**, as wide as Windows', with its snap layouts. What's empty between all these drags the window.
 - **A title's page** has Back and the name after the places, and Settings and the like have Back alone, as they say their name themselves. The places shrink to their icons and stay where they were. Back, Esc, Alt+Left and the mouse's back button leave it for the page it was opened from: from a title to Account and back is the same title, where it was.
@@ -39,7 +39,7 @@ Checked on Linux at 720, 960 and 1320 px, on every page, signed in and out. *PC:
 
 ## Zen's look
 
-Rinzai, 2026-12-24: "why are we ignoring zen rules and making this rounded", about the search box. It was a pill of our own over Zen's Input. Since 0.12.0 what Zen has is used as it comes: Button, InputGroup, Kbd, Avatar, Badge, Pills, Select, Segmented, Card, Menu, Tooltip, EmptyState. What's ours takes its corners, colours and borders from Zen's tokens, through `app/src/look.rs`.
+The app follows Zen's rules (asked for on 2026-12-24, when the search box was a pill of our own over Zen's Input). Since 0.12.0 what Zen has is used as it comes: Button, InputGroup, Kbd, Avatar, Badge, Pills, Select, Segmented, Card, Menu, Tooltip, EmptyState. What's ours takes its corners, colours and borders from Zen's tokens, through `app/src/look.rs`.
 
 Where it still differs, and why:
 
@@ -54,7 +54,7 @@ Where it still differs, and why:
 
 ## Settings and the like
 
-Rinzai, 2026-12-24, on Addons at 2560 x 1440: "what even is this ui and layout"; and "most of your settings pages are like that". They were strips of one column in the middle of a wide window, with the same tabs twice, lines through the words and nothing to look at first. Since 0.16.0 eleven pages have one layout, in `app/src/place.rs`:
+Addons and most pages of Settings were found hard to read and badly laid out at 2560 x 1440 (2026-12-24). They were strips of one column in the middle of a wide window, with the same tabs twice, lines through the words and nothing to look at first. Since 0.16.0 eleven pages have one layout, in `app/src/place.rs`:
 
 - **At the left** Zen's `SideNav`, in three named groups. Under 1000 px the same groups are `Pills` over the page.
 - **Then the page**: `PageHeader` with its name and one line on what it's for, then cards over all the width there is: one to three across, each 460 to 780 px wide, the next one always into the shortest column.
@@ -76,7 +76,7 @@ The part seen most, so it gets the most care.
 
 ### Marks on a poster
 
-Rinzai, 2026-12-24: "also are we not showing watched and in library markers in the home screen posters?" On every poster, on Board and in Search. Built in 0.11.0. In code: `app/src/card.rs`, and what they say in `bridge/src/marks.rs`.
+What's watched and what's in the library is marked (asked for on 2026-12-24): on every poster, on Board and in Search. Built in 0.11.0. In code: `app/src/card.rs`, and what they say in `bridge/src/marks.rs`.
 
 | Mark | Where | Says |
 | --- | --- | --- |
@@ -102,7 +102,7 @@ Checked on Linux: every mark, on dark, coloured and white posters; the menu, Und
 2. **From Trakt**, once it's connected: the watchlist, and recommended films and series. Its next episodes are in Continue watching, as "Next: S2 E6" ([trakt.md](trakt.md)). Each can be turned off.
 3. A row per catalog, each title in it once, where it came first: a history has an entry for every episode watched. Repeats in *different* rows stay. A row that's short for it asks its addon for up to 5 pages: `Carousel` without snapping to one, title on the left, See all on the right. Arrows show on hover.
 
-**The arrows** at a row's ends show while the pointer is over it. They take the click for themselves, and one that has come to its end stays, greyed out, until the pointer leaves it, so that a next press doesn't open the poster under it. Rinzai, 2026-12-24: "hitting next on one of the carousels not only clicked the card behind but also crashed the app". What lies over something that can be pressed (arrows, the title bar, the small player, panels, toasts, menus) always keeps the click.
+**The arrows** at a row's ends show while the pointer is over it. They take the click for themselves, and one that has come to its end stays, greyed out, until the pointer leaves it, so that a next press doesn't open the poster under it. Until 0.12.1 Next also pressed the card behind it, and crashed the app. What lies over something that can be pressed (arrows, the title bar, the small player, panels, toasts, menus) always keeps the click.
 
 No spotlight that rotates by itself.
 
@@ -113,7 +113,7 @@ Two panes side by side, each scrolling by itself, in a window from 1000 px wide:
 - **Left**, up to 1120 px: the name, one line of facts (year, runtime, IMDb rating, genres), the main button, what it's about, then the seasons and their episodes.
 - **Right**, 46% of the room, 500 to 1080 px: the releases of the film, or of the episode picked, on glass. It says which episode they're for. Picking another episode changes them in place, from the top.
 
-**Why not one under the other** (Rinzai, 2026-12-24: "are you sure stacking the episode and sources list verically is the best move?"): it wasn't. A whole season stood between picking an episode and seeing its releases, and rows ran the full width of the window with nothing in the middle. The name and the button are in the left pane rather than across the top, so that the releases have the window's full height.
+**Why not one under the other** (as it was until 0.3.0): a whole season stood between picking an episode and seeing its releases, and rows ran the full width of the window with nothing in the middle. The name and the button are in the left pane rather than across the top, so that the releases have the window's full height.
 
 **Narrower**, one pane at a time: pressing an episode shows its releases in the list's place, and Back or Esc returns to the list, where it was. *Releases* beside the main button does the same. A film has no list to choose from, so its releases just follow under it.
 
@@ -151,7 +151,7 @@ Under 700 px the sound and the languages go in the last line, before the source.
 
 ## Library
 
-Rinzai, 2026-12-24: "and where do i see my library". Built in 0.12.0, on Ctrl+2. In code: `app/src/library.rs`, `app/src/grid.rs`, `bridge/src/kept.rs`.
+All that's in the account's library, on a page (asked for on 2026-12-24). Built in 0.12.0, on Ctrl+2. In code: `app/src/library.rs`, `app/src/grid.rs`, `bridge/src/kept.rs`.
 
 - All that the account keeps, in a grid that fills the width: 3 posters in a line at 760 px, 6 at 1320. Only the lines in view are drawn.
 - **Over it**: kinds (films, series and whatever else there is), how far it's watched (*Unwatched*, *In progress*, *Watched*), a box that finds by name, and the order: last watched, recently added, name both ways, most watched. The order is remembered.
@@ -173,7 +173,7 @@ Rinzai, 2026-12-24: "and where do i see my library". Built in 0.12.0, on Ctrl+2.
 
 ## What's remembered
 
-Rinzai, 2026-12-24: "does it remember which tab i chose in library?" It didn't, and other things weren't either. Since 0.12.1, after a restart:
+The library's tab, and what else was chosen (asked for on 2026-12-24). Since 0.12.1, after a restart:
 
 | As it was left | Not, and why |
 | --- | --- |

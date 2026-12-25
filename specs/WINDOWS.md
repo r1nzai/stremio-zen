@@ -6,9 +6,9 @@ A ticked line was seen on the PC; the rest is for these steps to find out.
 
 The quickest way in, since 0.12.0 ([installer.md](installer.md)). It was made on Linux and tried under Wine, so each line is new.
 
-- [ ] Run `StremioZen-0.17.0-setup.exe`. Windows warns, as it isn't signed: *More info*, *Run anyway*. It asks for no administrator.
+- [ ] Run `StremioZen-0.17.2-setup.exe`. Windows warns, as it isn't signed: *More info*, *Run anyway*. It asks for no administrator.
 - [ ] The app opens, signed in, with your Board as it was.
-- [ ] The icon is sharp in the title of Alt+Tab, on the taskbar, in Start and in Installed apps, where the version is 0.16.1.
+- [ ] The icon is sharp in the title of Alt+Tab, on the taskbar, in Start and in Installed apps, where the version is the setup's.
 - [ ] Play something: the picture shows with the controls over it.
 - [ ] Start it a second time from Start: the first window comes to the front.
 - [ ] Run the setup again while a film plays: it closes the app, and *Resume* goes on from there.
@@ -51,12 +51,12 @@ Each line is something only the PC can tell. Write what you see beside it, or ju
 - [ ] Rest the pointer on the maximize button: Windows 11's layouts show.
 - [ ] Maximized, no edge is cut off.
 
-**In the taskbar, Alt+Tab and Kaze** (0.16.0). For each: one Stremio Zen, with its name and icon, and a small picture that isn't empty.
+**In the taskbar, Alt+Tab and a dock** (0.16.0). For each: one Stremio Zen, with its name and icon, and a small picture that isn't empty.
 - [ ] On Board, with nothing playing.
 - [ ] While a film plays: the small picture is of the film, at most some seconds old. Also in fullscreen.
 - [ ] Minimized while a film plays.
 - [ ] After closing the film.
-- [ ] If Kaze still leaves it out on Board, the reason is in Kaze: [player.md](player.md#as-other-programs-see-it) has what it can compare.
+- [ ] If a dock still leaves it out on Board, the reason is in the dock: [player.md](player.md#as-other-programs-see-it) has what it can compare.
 - [ ] While a film plays, open another app over it and click Stremio Zen again: the picture and its buttons are together at once, and nothing shows between them.
 - [ ] Win+Ctrl+arrow to another virtual desktop while it plays: nothing of it is left there.
 

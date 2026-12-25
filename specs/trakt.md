@@ -1,8 +1,8 @@
 # Trakt
 
-"trakt should work as well." There are two ways to it, and what's watched goes to Trakt by one of them, once:
+There are two ways to Trakt, and what's watched goes to Trakt by one of them, once:
 
-1. **Through the Stremio account**, since 0.16.0. Trakt linked to the account is all it takes, and nothing is set up here. Rinzai, 2026-12-24: "but trakt is already integrated into my stremio account".
+1. **Through the Stremio account**, since 0.16.0. Trakt linked to the account is all it takes, and nothing is set up here.
 2. **With an own Trakt app**, since 0.14.0, optional: our own small module, `crates/trakt` and `crates/app/src/trakt`. It does what the link can't.
 
 ## Through the Stremio account
@@ -41,11 +41,11 @@
 
 ## What we build
 
-Against Trakt's public API, from its [documentation](https://developer.trakt.tv/docs) as it was in December 2026. **No real Trakt has been asked yet**: everything about its behaviour is *inferred* until Rinzai connects an account.
+Against Trakt's public API, from its [documentation](https://developer.trakt.tv/docs) as it was in December 2026. **No real Trakt has been asked yet**: everything about its behaviour is *inferred* until a real account is connected.
 
 | # | Feature | How | Built |
 | --- | --- | --- | --- |
-| T1 | Sign-in | In the browser, with an app of Rinzai's own at Trakt. [Below](#signing-in) | 0.14.0 |
+| T1 | Sign-in | In the browser, with an app of one's own at Trakt. [Below](#signing-in) | 0.14.0 |
 | T2 | Scrobble | Start, pause and stop from the player. Past 80% Trakt marks it watched | 0.14.0 |
 | T3 | Up Next | The next episode of each series, and what's halfway in other apps, inside Continue watching | 0.14.0 |
 | T4 | Recommended | A row of films and one of series; what's trending where there's nothing to recommend from, and called that | 0.14.0 |
