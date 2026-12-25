@@ -268,6 +268,8 @@ By our own decision so far, so each is a question that's asked with 0.18.0. A ye
 10. Other languages for the interface.
 11. Presets that filter streams. AIOStreams has filters of its own.
 12. Stremio's own announcements.
+13. Trailers in the app instead of at YouTube. Theirs come through its server, which ours hasn't.
+14. Signing in with Facebook or Apple.
 
 ## Looks
 
