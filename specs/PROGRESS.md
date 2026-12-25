@@ -1,6 +1,6 @@
 # Progress
 
-**Phase 1, the spike.** Version 0.17.0. Last updated 2026-12-25.
+**Phase 1, the spike.** Version 0.17.1. Last updated 2026-12-25.
 
 The spike runs on Rinzai's PC. Seen there in screenshots on 2026-12-24: the window with its own title bar, Board with real addons and posters, Continue Watching, a series with its episodes, and 26 releases from their own AIOStreams. They have since played something there: the controls, the audio and subtitle menus and the volume work well enough to complain about. **Not told yet: how the picture itself behaves**, and everything else in [WINDOWS.md](WINDOWS.md).
 
@@ -90,6 +90,7 @@ Seen working on Linux, with the made-up addons of `tools/demo.py`, unless it say
 | "if something is not cached,dont start playing it, lets do a start caching button" ([aiostreams.md](aiostreams.md#what-isnt-cached)) | 0.17.0 |
 | "Yes, show file names", after a release of another series played ([design.md](design.md#stream-list)) | 0.17.0 |
 | Found on the way: a stream that broke off counted as watched to its end, and so did an addon's notice in the place of a film; Play on a series marked by hand went back to its first episode | 0.17.0 |
+| "tooltips in general seem to be a bit buggy", "They flicker", "why arent we sharing popups when switching fast?": Zen 0.58.0 has one tooltip for a window, which moves from button to button. Every tooltip here is that one now, a release's file name too. *Seen on Linux in the title bar, the releases and the player's bar, and 111 random presses without a crash* | 0.17.1 |
 
 ## Next
 
@@ -100,7 +101,7 @@ Seen working on Linux, with the made-up addons of `tools/demo.py`, unless it say
    0.15.0, with AIOStreams' settings, the calendar and picture in picture, had about 1,000 random clicks and keys on Linux and as many with the Windows build under Wine, a fifth of them with the small window out. 0.16.0 had about 700 on Linux and 250 with the Windows build.
 5. Rinzai watches something with 0.16.0, and it's checked that Trakt has it once. An own Trakt app only if they want what it adds.
 6. Rinzai gives Settings, AIOStreams its password once. Then the same for the made-up AIOStreams.
-7. Rinzai, 2026-12-24, of the PC: "the video and the rest of app move at different speed when minimising maximising or resizing", "the video does the change instantly while the rest animtes". Since 0.16.0 neither animates while something plays. The real answer is one window, which takes a line in the GPUI fork: Rinzai's to decide ([player.md](player.md#moving-together-and-one-window)).
+7. Rinzai, 2026-12-24, of the PC: "the video and the rest of app move at different speed when minimising maximising or resizing", "the video does the change instantly while the rest animtes". Since 0.16.0 neither animates while something plays. The real answer is one window. Rinzai's GPUI fork has the line for it since `caabd72`, but Zen 0.58.0 still pins `a5c5dc39` from before it, and the app has to use the GPUI that Zen uses. So it waits for a Zen version that pins the newer one ([player.md](player.md#moving-together-and-one-window)).
 8. Phase 2's leftovers and polish: Windows' media keys and panel, a clock in the player, and whatever still loses to the official app.
 
 9. **A review of all the code** as the version after 0.17.0, before anything new: structure, correctness, cleanliness and speed, with memory, start and loading measured before and after. Rinzai, 2026-12-24: "Make sure you are thoroughly reviewing the code for structure,correctness and cleanliness and performance".
@@ -140,13 +141,11 @@ After playing, Linux's allocator keeps what mpv gave back, so the figure stays u
 
 ## Zen gaps
 
-General parts the app needs that Zen for GPUI v0.57.0 doesn't export. They're made here for now.
+General parts the app needs that Zen for GPUI v0.58.0 doesn't export. They're made here for now.
 
 - A remote image with a disk cache, a placeholder and a fallback (the Compose library has one). Here: `art.rs`.
 - A row that scrolls sideways with arrows, draws only what's in view and doesn't snap. `Carousel` draws every slide. Here: `shelf.rs`.
 - Window buttons for an app that draws its own title bar. Here: `frame.rs`.
-- One `Tooltip` for a row of buttons. Rinzai, 2026-12-24: "tooltips in general seem to be a bit buggy", "They flicker", "why arent we sharing popups when switching fast?". Each trigger has a popup of its own, which opens at 0 ms and goes 100 ms late, so crossing a row shows two at a time, one over the other (*seen* here, in the title bar and the player's bar). It's Zen's to build, and Rinzai takes it there; here `hint()` moves on to it then. Seen beside that: it stays after a click, over a menu that's open, and when the pointer leaves the window; it stands against the window's edge without a gap; and words narrower than their button aren't centred. While the pointer rests nothing flickers, also while a film plays and the pointer trembles.
-- `Tooltip` has no padding of its own, so every use sets the same three styles; Zen's showcase leaves them out too. A default would do.
 - Whether Escape closed a popup, for a page that would otherwise go back on it. Only Zen's own handler knows, so the key is sent a second time to ask it. Here: `Root::escape`.
 - Icons: link, a circled minus for *Mark as unwatched*, home, window minimize, maximize and restore, fullscreen, subtitles, person, a filled bookmark, a compass, a puzzle piece.
 - `Backdrop` drifts six times a second for as long as the window is open, and each step draws the whole window again. It could rest while the window isn't the active one. (Without a graphics card, as on the Linux machine, that's a whole processor core; with one it should hardly show. M12 will tell.)
@@ -156,7 +155,7 @@ In GPUI: no way to hide the pointer until it moves, and none to keep a window's 
 
 ## Changes since the feasibility study
 
-- Zen went from 0.30.1 to 0.57.0, and its GPUI pin from `fc82fa25` to `a5c5dc39`.
+- Zen went from 0.30.1 to 0.58.0, and its GPUI pin from `fc82fa25` to `a5c5dc39`.
 - stremio-core went to 0.72.0, which keeps a new optional `badges` list on streams. AIOStreams' own parsed data is still dropped, and AIOStreams doesn't send badges.
 - stremio-shell-ng now has a GPL-3.0 licence.
 - AIOStreams' `requiredFields` drops results; the study described it as choosing fields.

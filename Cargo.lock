@@ -135,7 +135,7 @@ dependencies = [
 
 [[package]]
 name = "aiostreams"
-version = "0.17.0"
+version = "0.17.1"
 dependencies = [
  "reqwest",
  "serde",
@@ -631,7 +631,7 @@ dependencies = [
 
 [[package]]
 name = "bridge"
-version = "0.17.0"
+version = "0.17.1"
 dependencies = [
  "chrono",
  "futures",
@@ -4256,7 +4256,7 @@ checksum = "f6b464fbc74e149a392436b17d523f769e057cb6877f6a5c4618bc6f11800548"
 
 [[package]]
 name = "player"
-version = "0.17.0"
+version = "0.17.1"
 dependencies = [
  "libloading",
  "serde",
@@ -4754,8 +4754,8 @@ dependencies = [
 
 [[package]]
 name = "rinzai-zen"
-version = "0.57.0"
-source = "git+https://github.com/r1nzai/Zen?tag=v0.57.0#8ccfaf78f172c423cf5fd2089aaf19e26c4d569b"
+version = "0.58.0"
+source = "git+https://github.com/r1nzai/Zen?tag=v0.58.0#746532234e789c65135d7685543c7f0633a613ba"
 dependencies = [
  "gpui",
 ]
@@ -5388,7 +5388,7 @@ dependencies = [
 
 [[package]]
 name = "stremio-zen"
-version = "0.17.0"
+version = "0.17.1"
 dependencies = [
  "aiostreams",
  "anyhow",
@@ -5455,7 +5455,7 @@ dependencies = [
 
 [[package]]
 name = "subtitles"
-version = "0.17.0"
+version = "0.17.1"
 
 [[package]]
 name = "subtle"
@@ -6002,7 +6002,7 @@ dependencies = [
 
 [[package]]
 name = "trakt"
-version = "0.17.0"
+version = "0.17.1"
 dependencies = [
  "base64 0.23.1",
  "chrono",

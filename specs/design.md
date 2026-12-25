@@ -1,6 +1,6 @@
 # Design
 
-Built from Zen v0.57.0 for GPUI, in Zen's own look: dark glass, hairline borders that catch the pointer's light, one accent. The artwork brings the colour; the interface stays quiet around it.
+Built from Zen v0.58.0 for GPUI, in Zen's own look: dark glass, hairline borders that catch the pointer's light, one accent. The artwork brings the colour; the interface stays quiet around it.
 
 ## Principles
 
@@ -49,7 +49,6 @@ Where it still differs, and why:
 | Marks on posters | Badge, white on nearly black | They stand on any artwork, white included |
 | The end of a picture | Fades to black or into the page | So that the words on it can be read |
 | The window's buttons | Windows' size, square, a red cross | They're Windows' own, with its snap layouts |
-| Tooltips | Padding set by us | Zen's has none (*Zen gaps*) |
 | Progress bars, dots | Fully round | As Zen's own Slider and SeekBar are |
 | An addon's logo | On a small tile of Zen's muted ground and radius | Logos come in any shape and colour, and some have none |
 
@@ -204,7 +203,7 @@ If the display that the window was on is gone, it opens in the middle of the mai
 
 ## From Zen, and from us
 
-In Zen v0.57.0 (*confirmed* in its exports): Header, Toolbar, Carousel, Card, Badge, Pills, Segmented, Select, Menu, ContextMenu, Popover, Tooltip, Dialog, ConfirmDialog, Alert, Toaster, Skeleton, EmptyState, VirtualList and `virtual_rows`, PlayerBar, SeekBar, Slider, ProgressRing, Spinner, Kbd, CommandPalette, Input, Toggle, ThemeSettings, PageTransition, Motion, ImageViewer.
+In Zen v0.58.0 (*confirmed* in its exports): Header, Toolbar, Carousel, Card, Badge, Pills, Segmented, Select, Menu, ContextMenu, Popover, Tooltip, Dialog, ConfirmDialog, Alert, Toaster, Skeleton, EmptyState, VirtualList and `virtual_rows`, PlayerBar, SeekBar, Slider, ProgressRing, Spinner, Kbd, CommandPalette, Input, Toggle, ThemeSettings, PageTransition, Motion, ImageViewer.
 
 Ours, app-specific: poster card, continue-watching card, stream row, episode row, details hero, player overlay.
 

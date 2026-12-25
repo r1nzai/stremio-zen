@@ -92,6 +92,8 @@ Rinzai, 2026-12-24, on the PC: "the video and the rest of app move at different 
 
 **The first is the one to take.** The line is `CreateTargetForHwnd(hwnd, false)` to `true` in `gpui_renderer_d3d11/src/directx_renderer.rs`. A window has four layers: what's drawn to it directly, one DirectComposition tree, its child windows, another tree (*confirmed* in Microsoft's documentation of `topmost`). GPUI is in the second and would be in the fourth, above a child that mpv draws in. An app without child windows sees no difference. It isn't possible without the fork: a window has one tree per layer, and GPUI has the lower one.
 
+**The line is in the fork** since `caabd72` (*confirmed in its source*, 2026-12-25), with an example that puts a child window of the app's own under GPUI. Zen 0.58.0 pins the GPUI from before it, so the app can't use it yet.
+
 It would also undo the stills for Alt+Tab, the hooks that keep the order, and the corners, as the window would simply have the film in it. *Untested*: Wine has no DirectComposition, so it takes the PC, and Zen has to pin the new GPUI.
 
 ## The bar and the pointer

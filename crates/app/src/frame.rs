@@ -6,9 +6,9 @@ use gpui::{
     px, rgb, white,
 };
 use zen::{
-    ActiveTheme, Align, Avatar, Badge, Button, ButtonSize, ButtonVariant, Icon, IconName,
-    InputGroup, InputGroupAddon, InputGroupInput, Kbd, Menu, MenuEntry, MenuItem, PressableExt,
-    Spinner, TextSize, Tooltip, ZenTextExt,
+    ActiveTheme, Avatar, Badge, Button, ButtonSize, ButtonVariant, Icon, IconName, InputGroup,
+    InputGroupAddon, InputGroupInput, Kbd, Menu, MenuEntry, MenuItem, PressableExt, Spinner,
+    TextSize, Tooltip, ZenTextExt,
 };
 
 use crate::{
@@ -297,10 +297,6 @@ pub fn hint(
     button: impl IntoElement,
 ) -> Tooltip {
     Tooltip::new((id.into(), 1usize))
-        .px_3()
-        .py(px(6.0))
-        .text(TextSize::Xs)
-        .align(Align::Center)
         .trigger(button)
         .child(says.into())
 }

@@ -2,18 +2,17 @@
 
 use aiostreams::{Stream, play_best};
 use gpui::{
-    AnyElement, Context, FontWeight, IntoElement, Pixels, Render, SharedString, Window, div,
-    prelude::*, px,
+    AnyElement, Context, FontWeight, IntoElement, Pixels, SharedString, Window, div, prelude::*, px,
 };
 use zen::{
-    ActiveTheme, Alert, Badge, BadgeVariant, Button, ButtonSize, ButtonVariant, EmptyState, Pill,
-    Pills, PressableExt, ScrollArea, Skeleton, Spinner, TextSize, TooltipCard, ZenTextExt,
+    ActiveTheme, Alert, Align, Badge, BadgeVariant, Button, ButtonSize, ButtonVariant, EmptyState,
+    Pill, Pills, PressableExt, ScrollArea, Skeleton, Spinner, TextSize, Tooltip, ZenTextExt,
     virtual_rows,
 };
 
 use crate::{
     caching::State,
-    look::{round, words},
+    look::round,
     menus::{release_menu, with_menu},
     remembered::change,
     root::Root,
@@ -259,20 +258,6 @@ fn file_name(stream: &Stream, title: &str) -> Option<String> {
     })
 }
 
-/// A file's name, all of it.
-struct Whole(SharedString);
-
-impl Render for Whole {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        // It's drawn beside the window's own content, not in it.
-        words(TooltipCard::new("file-name"))
-            .px_3()
-            .py(px(6.0))
-            .text(TextSize::Xs)
-            .child(self.0.clone())
-    }
-}
-
 /// How a release stands in the list.
 struct Row {
     /// Its place in what was found.
@@ -425,11 +410,11 @@ fn release(
                 )
                 .children(name.map(|name| {
                     let whole = SharedString::from(&name);
-                    // It's often longer than there's room for. Only for a pointer that rests on
-                    // it: it's on the way to every other row.
-                    line(name)
-                        .id("file")
-                        .tooltip(move |_, cx| cx.new(|_| Whole(whole.clone())).into())
+                    // It's often longer than there's room for.
+                    Tooltip::new(("file", at))
+                        .align(Align::Start)
+                        .trigger(line(name))
+                        .child(whole)
                 }))
                 .child(line(under)),
         )

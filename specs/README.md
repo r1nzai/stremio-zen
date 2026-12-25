@@ -21,4 +21,4 @@ Written so that someone with none of the earlier conversations can pick the work
 
 **Marks.** *Confirmed* means seen in source at the commit named, or in a test that ran. *Inferred* means read from docs or reasoned, and still to be tested. *PC* means only the Windows PC can settle it.
 
-Sources read on 2026-12-24: stremio-core `e0b1862f` (0.72.0), stremio-core-web's env in that repo, stremio-web `6396c4ca9` (6.3.2), stremio-shell-ng `c03b69b` (5.0.31), stremio-video `46c0812` (0.5.0), AIOStreams `a5dd3b73` (2.39.2), Zen `v0.57.0`, GPUI fork `a5c5dc39`.
+Sources read on 2026-12-24: stremio-core `e0b1862f` (0.72.0), stremio-core-web's env in that repo, stremio-web `6396c4ca9` (6.3.2), stremio-shell-ng `c03b69b` (5.0.31), stremio-video `46c0812` (0.5.0), AIOStreams `a5dd3b73` (2.39.2), Zen `v0.58.0`, GPUI fork `a5c5dc39`.

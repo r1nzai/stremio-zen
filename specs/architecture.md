@@ -18,8 +18,8 @@ Dependencies point one way: `app` → `bridge`, `aiostreams`, `player`, `subtitl
 
 | What | Pin | Why |
 | --- | --- | --- |
-| Zen | tag `v0.57.0` of `r1nzai/Zen`, package `rinzai-zen` | It moves fast; an update is a deliberate commit |
-| GPUI | rev `a5c5dc39c818a329d4ceff86c72f3946176e8348` of `r1nzai/gpui` | Exactly what Zen v0.57.0 pins. A different rev is a different library to Cargo |
+| Zen | tag `v0.58.0` of `r1nzai/Zen`, package `rinzai-zen` | It moves fast; an update is a deliberate commit |
+| GPUI | rev `a5c5dc39c818a329d4ceff86c72f3946176e8348` of `r1nzai/gpui` | Exactly what Zen v0.58.0 pins. A different rev is a different library to Cargo |
 | stremio-core | rev `e0b1862f` (0.72.0) of `Stremio/stremio-core`, feature `env-future-send` | Not on crates.io. Upstream, no fork |
 | Rust | 1.100.0 | What Zen's `rust-toolchain.toml` names |
 
