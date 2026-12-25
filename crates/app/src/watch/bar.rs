@@ -6,7 +6,7 @@ use subtitles::language;
 use zen::{Button, ButtonSize, ButtonVariant, Icon, IconName, PlayerBar, SeekBar, Slider, Tooltip};
 
 use super::{Watch, side::Side, tracks::sound_in_short};
-use crate::frame::hint;
+use crate::{frame::hint, look::ink};
 
 impl Watch {
     pub(super) fn bar(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
@@ -191,6 +191,7 @@ impl Watch {
     ) -> Tooltip {
         let button = Button::new(id)
             .variant(ButtonVariant::Ghost)
+            .color(ink())
             .size(if wide {
                 ButtonSize::Default
             } else {
@@ -218,6 +219,7 @@ fn button(
     let says = says.into();
     let button = Button::new(id)
         .variant(ButtonVariant::Ghost)
+        .color(ink())
         .size(ButtonSize::Icon)
         .focusable(false)
         .label(says.clone())

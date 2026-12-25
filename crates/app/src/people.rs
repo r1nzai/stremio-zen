@@ -1,9 +1,8 @@
 //! The people of a title and what else is said of it, on its page and beside the player.
 
 use bridge::{Details, Lead, Named, Person};
-use gpui::{
-    AnyElement, Context, Entity, IntoElement, SharedString, Window, div, prelude::*, px, size,
-};
+use gpui::{AnyElement, Context, Entity, IntoElement, SharedString, Window, div, prelude::*, px};
+use url::Url;
 use zen::{
     ActiveTheme, Avatar, Button, ButtonTone, ButtonVariant, PressableExt, TextSize, ZenTextExt,
 };
@@ -45,23 +44,28 @@ pub fn named<V: Follows>(id: String, named: &Named, cx: &mut Context<V>) -> AnyE
     }
 }
 
-/// The photo over the name's initial, once it's there.
-fn face<V: Follows>(
-    this: &V,
-    person: &Person,
+/// Somebody's photo over their initial, once it's there.
+pub fn face<V: 'static>(
+    art: &Entity<Art>,
+    name: &str,
+    photo: Option<&Url>,
+    size: f32,
     window: &Window,
     cx: &mut Context<V>,
 ) -> impl IntoElement + use<V> {
-    let area = size(px(FACE), px(FACE));
-    let photo = person
-        .photo
-        .as_ref()
-        .map(|link| look(this.art(), link, area, window, cx))
-        .and_then(|look| picture(look, area, px(FACE / 2.0)));
+    let area = gpui::size(px(size), px(size));
+    let photo = photo
+        .map(|link| look(art, link, area, window, cx))
+        .and_then(|look| picture(look, area, px(size / 2.0)));
     div()
         .relative()
         .flex_none()
-        .child(Avatar::new(person.name.clone()).size(px(FACE)))
+        .child(
+            Avatar::new(name.to_owned())
+                .size(px(size))
+                // As Zen has them to each other.
+                .text_size(px(size * 14.0 / 36.0)),
+        )
         .children(photo)
 }
 
@@ -86,7 +90,14 @@ pub fn member<V: Follows>(
         .max_w_full()
         .rounded(round(cx))
         .group("member")
-        .child(face(this, who, window, cx))
+        .child(face(
+            this.art(),
+            &who.name,
+            who.photo.as_ref(),
+            FACE,
+            window,
+            cx,
+        ))
         .child(
             div()
                 .min_w_0()

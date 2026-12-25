@@ -36,14 +36,14 @@ impl Root {
             let muted = cx.theme().tokens.muted_foreground.color(1.0);
             let says = "Stremio keeps the order of the rows with your account, and only does so \
                         with Stremio premium.";
-            return vec![Block::new(
-                120.0,
-                titled("The addons' own order").child(div().text_color(muted).child(says)),
-            )];
+            let order = titled("The addons' own order");
+            let order = order.child(div().text_color(muted).child(says));
+            return vec![self.spotlight_settings(cx), Block::new(120.0, order)];
         }
+        let spotlight = self.spotlight_settings(cx);
         let board = self.arranged("Board", "rows-board", board, window, cx);
         let search = self.arranged("Search", "rows-search", search, window, cx);
-        vec![board, search]
+        vec![spotlight, board, search]
     }
 
     fn arranged(

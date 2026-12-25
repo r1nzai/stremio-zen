@@ -13,7 +13,7 @@ use crate::{
     frame::alone,
     grid::{Grid, head_height, over},
     menus::What,
-    remembered::{Looks, change},
+    remembered::{Habits, change_habits},
     root::{Page, Root},
 };
 
@@ -71,11 +71,11 @@ pub struct Library {
 impl Library {
     /// As it was left. What it was looked through for isn't: it would hide the rest for no reason
     /// that's still known.
-    pub fn new(order: Order, looks: Looks) -> Self {
+    pub fn new(order: Order, habits: Habits) -> Self {
         Self {
             order,
-            kind: looks.library_kind,
-            which: looks.library_which,
+            kind: habits.library_kind,
+            which: habits.library_which,
             ..Self::default()
         }
     }
@@ -195,9 +195,9 @@ impl Root {
                     library.which = Which::Any;
                     library.looked_for.clear();
                 });
-                change(&this.bridge, |looks| {
-                    looks.library_kind = None;
-                    looks.library_which = Which::Any;
+                change_habits(&this.bridge, |habits| {
+                    habits.library_kind = None;
+                    habits.library_which = Which::Any;
                 });
                 this.library_typed += 1;
                 cx.notify();
@@ -226,7 +226,7 @@ impl Root {
                 .on_click(cx.listener(move |this, _, _, cx| {
                     let kind = kind.clone();
                     this.library.show(|library| library.kind = kind.clone());
-                    change(&this.bridge, |looks| looks.library_kind = kind);
+                    change_habits(&this.bridge, |habits| habits.library_kind = kind);
                     cx.notify();
                 }))
         };
@@ -246,7 +246,7 @@ impl Root {
                     .child(name)
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.library.show(|library| library.which = which);
-                        change(&this.bridge, |looks| looks.library_which = which);
+                        change_habits(&this.bridge, |habits| habits.library_which = which);
                         cx.notify();
                     }))
             }),

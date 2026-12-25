@@ -54,6 +54,27 @@ Where it still differs, and why:
 | Progress bars, dots | Fully round | As Zen's own Slider and SeekBar are |
 | An addon's logo | On a small tile of Zen's muted ground and radius | Logos come in any shape and colour, and some have none |
 
+### Buttons over pictures
+
+The arrows of a row, the icons on a title page, the spotlight's buttons, the window's own buttons over a backdrop, and everything over a film were hard to see on many pictures (2026-12-25). Zen's quiet button is made for a page: it has no ground, and its icon is grey. Since 0.19.0 there's one rule for all of them, in `look.rs`:
+
+- **A backing of the app's own behind the button**: black at 66%, with a light hairline and Zen's radius. Buttons that belong together share one. The button on it is Zen's as it comes, so pointing at it, pressing it and one that can't be pressed look as they do elsewhere.
+- **The icon nearly white** (`ink`), through the colour that Zen's Button takes.
+- Along the top of the window, where a backing for each would be a row of boxes, the picture fades to black instead, three title bars deep.
+- Words on a picture have a fade behind them that reaches as far as they do.
+
+Measured on a fully white picture, icon or words against what's behind them (3 to 1 is the least for an icon, 4.5 for small words):
+
+| Where | Before | Now |
+| --- | --- | --- |
+| Arrow of a row | ARROWBEFORE | 6.3 |
+| Small player: pause, close | PAUSEBEFORE | 8.4, 13.3 |
+| Player: time, title, the window's buttons | | TIMENOW |
+| Title page and spotlight: places in the bar, facts | | 13.9, 5.4 |
+| Name on a card of Continue watching | 3.2 | 6.0 |
+
+On black pictures the hairline shows where the button is. Looked at on white, black and busy pictures, at 2560 x 1440 and in small windows.
+
 ## Settings and the like
 
 Addons and most pages of Settings were found hard to read and badly laid out at 2560 x 1440 (2026-12-24). They were strips of one column in the middle of a wide window, with the same tabs twice, lines through the words and nothing to look at first. Since 0.16.0 eleven pages have one layout, in `app/src/place.rs`:
@@ -110,7 +131,11 @@ Checked on Linux: every mark, on dark, coloured and white posters; the menu, Und
 
 **Order.** The addons' own, or one's own for an account with premium (0.18.0): *Rows* in Settings lists every catalog, to drag into order and to hide, for Board and for the search. It's the account's own setting, so the official apps follow.
 
-No spotlight that rotates by itself: [a question](00-bar.md#left-out).
+**The spotlight** (0.19.0, `spotlight.rs`). Up to six titles over Board's rows, each with its picture across the whole window, its name or lettering, the year, length, rating and genres, two lines of what it's about, and *Watch*, *More*, the library and the trailer. Core picks them, from the first catalog with films and the first with series or from up to three chosen in Settings, Rows, where it's also turned off, and where the catalogs it's from can lose their row. The title bar is clear over it.
+
+- It goes on by itself after nine seconds, and back at the last one, through Zen's `Carousel`. Not while it's pointed at, scrolled away, paused, behind a film or another window, or when Windows is set to show no animations.
+- Only the pictures of the one that shows and its neighbours are in memory.
+- Core has it off for everyone. Here it's turned on once for each profile, and from then on it's as they leave it.
 
 ## Details
 

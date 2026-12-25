@@ -1,6 +1,7 @@
 //! What was searched for, which core keeps; and what a text in the search box can be besides
 //! words: the link of a title or of an addon.
 
+use percent_encoding::percent_decode_str;
 use stremio_core::{runtime::msg::ActionCtx, types::addon::Descriptor};
 use url::Url;
 
@@ -20,6 +21,19 @@ pub enum Pasted {
     Lead(Lead),
     /// Any other: a video, as far as anybody can tell. Often a credential.
     Video(Url),
+}
+
+/// What a link of Stremio's asks for that another program opened, such as a browser.
+#[derive(Clone, PartialEq)]
+#[cfg_attr(test, derive(Debug))]
+pub enum Called {
+    /// An addon to look at.
+    Addon(Url),
+    /// A title's page, and which of its episodes.
+    Title(String, String, Option<String>),
+    Lead(Lead),
+    /// One of the app's pages, by Stremio's name for it.
+    Page(String),
 }
 
 /// `tt0111161`, and nothing round it.
@@ -47,6 +61,11 @@ impl AppModel {
             }
         }
         kept
+    }
+
+    /// What `link` asks for. Whoever made it isn't known: nothing is changed by it alone.
+    pub fn called(&self, link: &str) -> Option<Called> {
+        called(link, &self.ctx.profile.addons)
     }
 
     /// What `text` leads to, if it's more than words to search for.
@@ -91,6 +110,25 @@ fn pasted(text: &str, addons: &[Descriptor]) -> Option<Pasted> {
     }
 }
 
+fn called(link: &str, addons: &[Descriptor]) -> Option<Called> {
+    let url = Url::parse(link.trim()).ok()?;
+    if url.scheme() != "stremio" {
+        return None;
+    }
+    if url.host_str().is_some_and(|host| !host.is_empty()) {
+        return addon_link(link).map(Called::Addon);
+    }
+    match lead(&url, addons) {
+        Some(Lead::Title(kind, id)) => {
+            let video = url.path_segments()?.nth(3).filter(|part| !part.is_empty());
+            let video = video.map(|part| percent_decode_str(part).decode_utf8_lossy().into_owned());
+            Some(Called::Title(kind, id, video))
+        }
+        Some(lead) => Some(Called::Lead(lead)),
+        None => Some(Called::Page(url.path_segments()?.next()?.to_owned())),
+    }
+}
+
 impl Bridge {
     pub fn forget_searches(&self) {
         self.act(ActionCtx::ClearSearchHistory);
@@ -100,6 +138,45 @@ impl Bridge {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_link_from_elsewhere_opens_a_page_and_nothing_more() {
+        let read = |link: &str| called(link, &[]);
+        let title = |video: Option<&str>| {
+            Some(Called::Title(
+                "series".into(),
+                "tt0903747".into(),
+                video.map(Into::into),
+            ))
+        };
+        assert_eq!(read("stremio:///detail/series/tt0903747"), title(None));
+        let episode = title(Some("tt0903747:2:3"));
+        for link in [
+            "stremio:///detail/series/tt0903747/tt0903747:2:3",
+            "stremio:///detail/series/tt0903747/tt0903747%3A2%3A3",
+        ] {
+            assert_eq!(read(link), episode, "{link}");
+        }
+        assert_eq!(
+            read("stremio:///search?search=dune"),
+            Some(Called::Lead(Lead::Search("dune".into())))
+        );
+        let addon = read("stremio://one.example/manifest.json");
+        assert!(matches!(addon, Some(Called::Addon(_))));
+        assert_eq!(
+            read("stremio:///library"),
+            Some(Called::Page("library".into()))
+        );
+        assert_eq!(read("https://one.example/film.mkv"), None);
+        assert_eq!(read("file:///C:/film.mkv"), None);
+        assert_eq!(read(""), None);
+        let there = Lead::Title("series".into(), "kitsu:1/2".into());
+        let link = crate::link_to(&there).unwrap();
+        assert_eq!(
+            read(&link),
+            Some(Called::Title("series".into(), "kitsu:1/2".into(), None))
+        );
+    }
 
     #[test]
     fn reads_what_a_pasted_text_leads_to() {

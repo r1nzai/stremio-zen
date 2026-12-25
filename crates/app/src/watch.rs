@@ -412,6 +412,10 @@ impl Watch {
 
     /// Whether the pages show, with this in a corner, on its way out of one, or in a window of its
     /// own.
+    pub fn is_paused(&self) -> bool {
+        self.state.paused
+    }
+
     pub fn is_small(&self) -> bool {
         self.mini.is_some() || self.outside.is_some()
     }
@@ -619,6 +623,12 @@ impl Watch {
     pub fn share(&self) -> f64 {
         let whole = self.state.duration.filter(|whole| *whole > 0.0);
         whole.map_or(0.0, |whole| self.state.time / whole)
+    }
+
+    /// It's to go without anything after it.
+    pub fn end(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.shows = None;
+        self.close(window, cx);
     }
 
     fn close(&mut self, window: &mut Window, cx: &mut Context<Self>) {

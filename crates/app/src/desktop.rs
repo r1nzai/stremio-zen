@@ -8,6 +8,8 @@ use std::{
     time::Duration,
 };
 
+use crate::door;
+
 /// The window's title, by which another copy and the setup find it.
 pub const NAME: &str = "Stremio Zen";
 
@@ -15,27 +17,46 @@ pub const NAME: &str = "Stremio Zen";
 static LOCK: Mutex<Option<File>> = Mutex::new(None);
 
 /// Whether this is the only copy running on what `folder` keeps: two would write over each
-/// other. If not, the other's window comes to the front.
-pub fn is_alone(folder: &Path) -> bool {
+/// other. If not, the other's window comes to the front and gets the `link` this was started with.
+/// One that's only an icon makes way.
+pub fn is_alone(folder: &Path, link: Option<&str>) -> bool {
+    let shown = wait_for(folder, || {
+        door::give_way();
+        // One that's just starting has its window before it can be handed anything.
+        window::show_other() && link.is_none_or(door::hand_over)
+    });
+    if shown == Some(false) {
+        tell("Stremio Zen is still closing. Try again in a moment.");
+    }
+    shown.is_none()
+}
+
+/// Whether nothing else runs on `folder`, or soon doesn't. Nothing is said or shown.
+pub fn is_free(folder: &Path) -> bool {
+    wait_for(folder, || false).is_none()
+}
+
+/// Takes the lock on `folder`: None if that went well. While another copy has it, `meanwhile` is
+/// asked now and then whether there's still something to wait for, and its last answer is given.
+fn wait_for(folder: &Path, meanwhile: impl Fn() -> bool) -> Option<bool> {
     let Ok(file) = File::create(folder.join("running")) else {
         // The folder can't be written to, which is told elsewhere.
-        return true;
+        return None;
     };
     // One that was just closed may still be writing down where things were.
-    for _ in 0..50 {
+    for _ in 0..200 {
         match file.try_lock() {
             Ok(()) => {
                 *LOCK.lock().expect("lock") = Some(file);
-                return true;
+                return None;
             }
-            Err(TryLockError::WouldBlock) if window::show_other() => return false,
-            Err(TryLockError::WouldBlock) => std::thread::sleep(Duration::from_millis(200)),
+            Err(TryLockError::WouldBlock) if meanwhile() => return Some(true),
+            Err(TryLockError::WouldBlock) => std::thread::sleep(Duration::from_millis(50)),
             // Not every disk can lock.
-            Err(TryLockError::Error(_)) => return true,
+            Err(TryLockError::Error(_)) => return None,
         }
     }
-    tell("Stremio Zen is still closing. Try again in a moment.");
-    false
+    Some(false)
 }
 
 /// Before the next version is started.
@@ -50,6 +71,8 @@ pub fn tell(why: &str) {
     window::tell(why);
 }
 
+#[cfg(windows)]
+pub use window::read_registry;
 pub use window::{installed_version, wear_icon};
 
 /// A time of day as the system's own clock has it: `21:05`, or `9:05 PM`.
@@ -83,7 +106,7 @@ mod window {
             System::{
                 LibraryLoader::GetModuleHandleW,
                 Registry::{
-                    HKEY_CURRENT_USER, REG_SZ, RRF_RT_REG_SZ, RegGetValueW, RegSetKeyValueW,
+                    HKEY, HKEY_CURRENT_USER, REG_SZ, RRF_RT_REG_SZ, RegGetValueW, RegSetKeyValueW,
                 },
             },
             UI::{
@@ -101,7 +124,7 @@ mod window {
     /// The class of GPUI's windows. The setup looks for the same.
     const CLASS: PCWSTR = w!("GPUI::Window");
     /// Where the setup lists the app for Windows' Installed apps.
-    const LISTED: PCWSTR = w!(r"Software\Microsoft\Windows\CurrentVersion\Uninstall\Stremio Zen");
+    const LISTED: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\Stremio Zen";
 
     /// Brings the other copy's window to the front, if it has one.
     pub fn show_other() -> bool {
@@ -152,16 +175,17 @@ mod window {
         }
     }
 
-    /// A text in the user's own part of the registry.
-    fn read(key: PCWSTR, name: PCWSTR) -> Option<String> {
-        let mut text = [0u16; 512];
+    /// A text in the registry, under `root`.
+    pub fn read_registry(root: HKEY, key: &str, name: &str) -> Option<String> {
+        let (key, name) = (HSTRING::from(key), HSTRING::from(name));
+        let mut text = [0u16; 1024];
         let mut size = size_of_val(&text) as u32;
         // SAFETY: `size` is what `text` has room for; both live through the call.
         let read = unsafe {
             RegGetValueW(
-                HKEY_CURRENT_USER,
-                key,
-                name,
+                root,
+                &key,
+                &name,
                 RRF_RT_REG_SZ,
                 None,
                 Some(text.as_mut_ptr().cast()),
@@ -174,14 +198,15 @@ mod window {
 
     /// Whether the clock goes to 24, and not to 12 twice.
     pub fn counts_the_whole_day() -> bool {
-        read(w!(r"Control Panel\International"), w!("iTime")).as_deref() == Some("1")
+        let clock = read_registry(HKEY_CURRENT_USER, r"Control Panel\International", "iTime");
+        clock.as_deref() == Some("1")
     }
 
     /// Has Windows' Installed apps say this version, if `exe` is the installed copy: updating from
     /// source puts a new one in its place without the setup.
     pub fn installed_version(exe: &Path) {
         let Some(folder) = exe.parent() else { return };
-        let installed = read(LISTED, w!("InstallLocation"));
+        let installed = read_registry(HKEY_CURRENT_USER, LISTED, "InstallLocation");
         if installed.is_none_or(|installed| Path::new(&installed) != folder) {
             return;
         }
@@ -192,7 +217,7 @@ mod window {
         let _ = unsafe {
             RegSetKeyValueW(
                 HKEY_CURRENT_USER,
-                LISTED,
+                &HSTRING::from(LISTED),
                 w!("DisplayVersion"),
                 REG_SZ.0,
                 Some(version.as_ptr().cast()),
@@ -213,9 +238,9 @@ mod tests {
             std::thread::sleep(std::time::Duration::from_millis(300));
             drop(first);
         });
-        assert!(super::is_alone(folder.path()));
+        assert!(super::is_alone(folder.path(), None));
         super::let_go();
-        assert!(super::is_alone(folder.path()));
+        assert!(super::is_free(folder.path()));
         super::let_go();
     }
 }

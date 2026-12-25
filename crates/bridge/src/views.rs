@@ -558,7 +558,7 @@ fn plays(item: &MetaItem) -> Option<String> {
 }
 
 /// YouTube's page of a trailer that is there.
-fn trailer(stream: &Stream) -> Option<Url> {
+pub(crate) fn trailer(stream: &Stream) -> Option<Url> {
     let StreamSource::YouTube { yt_id } = &stream.source else {
         return None;
     };

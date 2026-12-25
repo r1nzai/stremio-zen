@@ -173,7 +173,7 @@ Ours is **more** than theirs, the **same**, or **less**. Where a version stands,
 | Order and hide rows, with premium | `routes/Settings/Content/Content.tsx` | Same condition, 0.18.0: dragged on one page, with what's searched | `arrange.rs` |
 | New episodes marked, their notices turned off for a series | `common/useNotifications.js`, `routes/Details/Actions` | Same, 0.18.0 for turning them off | `card.rs`, `menus.rs` |
 | Marks for watched | `components/WatchedBadge` | More: a series' episode, how far, in the library | `card.rs` |
-| Spotlight: large pictures that change by themselves | `routes/Board/Spotlight` | **None.** [Left out](#left-out) | |
+| Spotlight: large pictures that change by themselves | `routes/Board/Spotlight` | **Same**, and it waits while it's pointed at, can be paused, and is still for whoever wants no animations | `spotlight.rs` |
 | Stremio's own announcements and event windows | `components/RemoteNotification`, `components/EventModal` | **None.** [Left out](#left-out) | |
 
 ### Discover, Search, Library, Calendar
@@ -233,7 +233,7 @@ The table in [player.md](player.md#what-the-official-player-has) has every contr
 | Theme | `routes/Settings/Appearance/Appearance.tsx`, with premium | Zen's colours, for everybody | `settings.rs` |
 | Shortcuts, also as a window | `App/ShortcutsModal` | Same. Its 0 to 6, F and Backspace since 0.18.0 | `keys.rs`, `root.rs` |
 | Languages of the interface | `common/interfaceLanguages.json` | **Less.** English only. [Left out](#left-out) | |
-| Profiles with a PIN | `routes/UserProfiles`, `App/ProfilePinGate.tsx` | **None.** [Left out](#left-out) | |
+| Profiles with a PIN | `routes/UserProfiles`, `App/ProfilePinGate.tsx` | **Same ones**, with the page that asks who's watching. Without copying another account's library into one, or choosing a Gravatar | `who.rs`, [profiles.md](profiles.md) |
 | The streaming server's settings | `routes/Settings/Streaming/Streaming.tsx` | None: there's no server | |
 
 ### The window and what's around it
@@ -245,8 +245,8 @@ The table in [player.md](player.md#what-the-official-player-has) has every contr
 | Windows' title bar over the page's own bar | shell `window_helper.rs` | More: one bar | `frame.rs` |
 | Updates by themselves | shell `updater.rs` | Same, from source, when it's pressed | `update.rs` |
 | Picture in picture | `routes/Player/usePictureInPicture.ts` | More: a small player in the window too | `watch/outside.rs`, `mini.rs` |
-| An icon by the clock, running on when closed, always on top | shell `systray.rs` | **None.** [Left out](#left-out) | |
-| Opens `stremio:` links, magnet links and torrent files | shell `open_media.rs` | **Less.** Pasted ones work, but for torrents. [Left out](#left-out) | |
+| An icon by the clock, running on when closed, always on top | shell `systray.rs` | **Better.** What stays has no window, page or picture in memory. It tells of new episodes. Always on top is for picture in picture only | `tray.rs`, [tray.md](tray.md) |
+| Opens `stremio:` links, magnet links and torrent files | shell `open_media.rs` | `stremio:` links, once that's asked for. No torrents, by decision | `links.rs`, [tray.md](tray.md#stremios-links) |
 | Gamepad | `services/GamepadContext` | **None.** [Left out](#left-out) | |
 | Discord shows what plays | shell `discord.rs` | **None.** [Left out](#left-out) | |
 
@@ -254,22 +254,18 @@ The table in [player.md](player.md#what-the-official-player-has) has every contr
 
 By word of whoever the app is for: **torrents** and **casting**. Skipping intros without premium, too.
 
-By our own decision so far, so each is a question that's asked with 0.18.0. A yes moves it into a phase:
+The rest was a list of fourteen questions with 0.18.0, answered on 2026-12-25. Four are built in 0.19.0: the spotlight, the icon by the clock with notices of new episodes, `stremio:` links, and profiles. These stay out, also by that word, and aren't asked again:
 
-1. A spotlight on Board, large pictures that change.
-2. An icon by the clock, with the app running on when it's closed, and notices of new episodes then.
-3. Taking over `stremio:` links from the official app.
-4. Another player, such as VLC.
-5. Downloads, to watch without a connection.
-6. A guide for live channels.
-7. A gamepad.
-8. What plays, shown in Discord. It needs an app of one's own registered there.
-9. Profiles.
-10. Other languages for the interface.
-11. Presets that filter streams. AIOStreams has filters of its own.
-12. Stremio's own announcements.
-13. Trailers in the app instead of at YouTube. Theirs come through its server, which ours hasn't.
-14. Signing in with Facebook or Apple.
+- Another player, such as VLC.
+- Downloads, to watch without a connection.
+- A guide for live channels.
+- A gamepad.
+- What plays, shown in Discord.
+- Other languages for the interface.
+- Presets that filter streams. AIOStreams has filters of its own.
+- Stremio's own announcements.
+- Signing in with Facebook or Apple.
+- Trailers in the app. They open at YouTube, as they do now. Theirs come through its server, which ours hasn't.
 
 ## Looks
 

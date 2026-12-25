@@ -18,7 +18,11 @@ use std::{
     time::{Duration, Instant},
 };
 
-use futures::{StreamExt, channel::mpsc::unbounded, future::Either};
+use futures::{
+    StreamExt,
+    channel::mpsc::{UnboundedReceiver, unbounded},
+    future::Either,
+};
 use gpui::{
     AnyElement, Context, IntoElement, PathPromptOptions, ScrollHandle, SharedString, Task, Window,
     div, prelude::*, px,
@@ -29,8 +33,8 @@ use zen::{
     ProgressRing, Spinner, TextSize, Toast, Toggle, Tone, ZenTextExt,
 };
 
-pub use build::close;
-use build::{Outcome, Plan, Progress, Share, Step, Stop, Told};
+pub use build::{Outcome, Told, close};
+use build::{Plan, Progress, Share, Step, Stop};
 
 use crate::{
     desktop::{installed_version, let_go},
@@ -93,15 +97,46 @@ fn remove_old(folder: &Path, name: &str) -> bool {
     gone
 }
 
-/// Starts the updated app, if it was asked to, once this one has written everything down.
-pub fn start_again() {
-    let Some(exe) = EXE.get().filter(|_| AGAIN.load(Ordering::SeqCst)) else {
-        return;
-    };
+/// The file this runs from.
+pub fn exe() -> Option<&'static Path> {
+    EXE.get().map(PathBuf::as_path)
+}
+
+/// Whether the updated app was asked to start once this one has closed.
+pub fn starts_again() -> bool {
+    AGAIN.load(Ordering::SeqCst)
+}
+
+/// Starts the file this runs from, as it is by now, once this copy has written everything down.
+pub fn start(with: Option<&str>) {
+    let Some(exe) = EXE.get() else { return };
     let_go();
-    if let Err(error) = std::process::Command::new(exe).spawn() {
-        tracing::error!("the new version didn't start: {error}");
+    if let Err(error) = std::process::Command::new(exe).args(with).spawn() {
+        tracing::error!("the next copy didn't start: {error}");
     }
+}
+
+/// There while an update passes from one copy to the next, as the window closes or opens.
+const PASSED_ON: &str = "updating";
+
+/// The next copy goes on with the update that this one ends.
+pub fn hand_over(folder: &Path) {
+    let _ = fs::write(folder.join(PASSED_ON), "");
+}
+
+/// Whether the copy before this one left an update to go on with.
+pub fn take_over(folder: &Path) -> bool {
+    fs::remove_file(folder.join(PASSED_ON)).is_ok()
+}
+
+/// Goes on with it where there's no window. What was built so far is still there.
+pub fn go_on(folder: &Path) -> Option<UnboundedReceiver<Told>> {
+    let mut updates = Updates::new(folder);
+    updates.find_source();
+    let (tell, told) = unbounded();
+    let plan = updates.plan(EXE.get()?.clone(), updates.source.clone()?);
+    build::start(plan, tell);
+    Some(told)
 }
 
 /// What's kept in `updates.json`.
@@ -197,6 +232,20 @@ impl Updates {
 
     fn runs(&self) -> bool {
         matches!(self.work, Work::Running(_) | Work::Stopping)
+    }
+
+    /// Whether it's to go on when this copy closes.
+    pub fn goes_on(&self) -> bool {
+        matches!(self.work, Work::Running(_))
+    }
+
+    fn plan(&self, exe: PathBuf, folder: PathBuf) -> Plan {
+        Plan {
+            folder,
+            exe,
+            built: COMMIT.into(),
+            log: self.log.clone(),
+        }
     }
 
     pub fn find_source(&mut self) {
@@ -383,7 +432,7 @@ impl Root {
             .show(window, cx);
     }
 
-    fn update_from_source(&mut self, window: &Window, cx: &mut Context<Self>) {
+    pub fn update_from_source(&mut self, window: &Window, cx: &mut Context<Self>) {
         if self.updates.runs() || self.updates.work == Work::Done {
             return;
         }
@@ -408,12 +457,7 @@ impl Root {
         self.updates.unsaid = false;
         cx.notify();
         let (tell, mut told) = unbounded();
-        let plan = Plan {
-            folder,
-            exe,
-            built: COMMIT.into(),
-            log: self.updates.log.clone(),
-        };
+        let plan = self.updates.plan(exe, folder);
         self.updates.stop = Some(build::start(plan, tell));
         cx.spawn_in(window, async move |this, cx| {
             loop {

@@ -1,6 +1,6 @@
 # Architecture
 
-One Windows process, all Rust except mpv. No web view, no Node server.
+One Windows process, all Rust except mpv. No web view, no Node server. When the window is closed a smaller one of the same exe stays beside the clock ([tray.md](tray.md)).
 
 ```
 crates/
@@ -55,7 +55,7 @@ GPUI has its own executor. Work from tokio reaches it through a channel that a G
 
 - **Main window**: normal GPUI window with Zen's custom title bar.
 - **Player**: the same window, see-through, with mpv's picture in a window of its own exactly under it, because GPUI draws with Direct3D 11 and offers no way to show mpv's picture inside its window on Windows. It's in [player.md](player.md). The fork's `NativeView` is macOS only.
-- **Picture in picture**: a small GPUI window over all others, with mpv's under it instead. The app ends with its main window ([player.md](player.md#picture-in-picture)).
+- **Picture in picture**: a small GPUI window over all others, with mpv's under it instead. The app ends with its main window, and the tray's process takes its place ([player.md](player.md#picture-in-picture)).
 
 ## Data on disk
 
@@ -67,10 +67,13 @@ GPUI has its own executor. Work from tokio reaches it through a channel that a G
 | `addons\` | Addon answers, by URL hash |
 | `art\` | Posters and backdrops as they came, by URL hash, 300 MB, oldest used go first |
 | `core\stremio_zen_choices.json` | What was chosen for each title and release, and how the app was left ([design.md](design.md#whats-remembered)) |
-| `core\stremio_zen_trakt.json` | What Trakt last said, for Board's first frame |
-| `trakt.key` | Trakt's tokens, encrypted |
-| `aiostreams.key` | AIOStreams' password, encrypted, once it was given |
+| `core\stremio_zen_choices_of_ID.json` | The same of the profiles that aren't here ([profiles.md](profiles.md#nothing-is-mixed)) |
+| `core\stremio_zen_told_of_ID.json` | Which episodes were told of ([tray.md](tray.md)) |
+| `core\stremio_zen_trakt_of_ID.json` | What Trakt last said, for Board's first frame |
+| `trakt-ID.key` | Trakt's tokens, encrypted |
+| `aiostreams-ID.key` | AIOStreams' password, encrypted, once it was given |
 | `mpv.conf` | One's own options for mpv, once it was opened from Settings |
+| `running`, `updating` | The lock of the one copy that runs, and an update that goes on in the next ([tray.md](tray.md#updates)) |
 | `updates.json` | Whether to look for updates, and the source folder ([updates.md](updates.md)) |
 | `update.log` | What git and cargo said in the last update |
 | `log.txt`, `log-before.txt` | This run's log and the last one's, with no addresses in them |

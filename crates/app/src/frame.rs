@@ -13,8 +13,11 @@ use zen::{
 };
 
 use crate::{
-    look::round,
+    look::{ink, round},
+    people::face,
+    remembered::looks,
     root::{Page, Root},
+    tray,
 };
 
 pub const TOP: f32 = 56.0;
@@ -42,7 +45,7 @@ pub fn place(key: &str) -> Option<Page> {
 impl Root {
     /// Where to go, at the left. With their names on the pages they lead to; on one that has a
     /// name of its own to say, the icons alone, in the same place.
-    fn places(&self, room: Pixels, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    fn places(&self, room: Pixels, bare: bool, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let full = room >= px(ROOMY);
         let mut row = div().flex_none().flex().items_center().gap(px(4.0));
         for (at, (page, name, icon)) in PLACES.into_iter().enumerate() {
@@ -60,6 +63,7 @@ impl Root {
                     ButtonSize::Icon
                 })
                 .label(name)
+                .when(bare && !here, |button| button.color(ink()))
                 .child(icon().size(px(20.0)))
                 .children(named.then_some(name))
                 .on_click(cx.listener(move |this, _, window, cx| this.go(page, window, cx)));
@@ -70,9 +74,10 @@ impl Root {
 
     /// Whose app it is, at the right, and what's opened now and then: a dot says there's a new
     /// version.
-    fn account_menu(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    fn account_menu(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let t = cx.theme().tokens;
         let new = self.updates.waiting();
+        let member = self.bridge.read(|model| model.member());
         let button = div()
             .id("account-button")
             .pressable(
@@ -91,9 +96,14 @@ impl Root {
             .justify_center()
             .rounded(round(cx))
             .hover(|s| s.bg(t.tint.color(0.07)))
-            .child(match &self.email {
-                Some(email) => Avatar::new(email.clone()).size(px(28.0)).into_any_element(),
-                None => Icon::path("person.svg").size(px(20.0)).into_any_element(),
+            .child(match (&member, &self.email) {
+                (Some(member), _) => {
+                    let photo = member.face();
+                    face(&self.art, &member.name, photo.as_ref(), 28.0, window, cx)
+                        .into_any_element()
+                }
+                (None, Some(email)) => Avatar::new(email.clone()).size(px(28.0)).into_any_element(),
+                (None, None) => Icon::path("person.svg").size(px(20.0)).into_any_element(),
             })
             .children(new.then(|| {
                 div()
@@ -115,23 +125,28 @@ impl Root {
                     let _ = this.update(cx, |this, cx| this.go(page, window, cx));
                 })
         };
+        let name = member.as_ref().map(|member| member.name.clone());
+        let name = name.or_else(|| self.email.clone());
         let who = div()
             .min_w_0()
             .child(
                 div()
                     .truncate()
-                    .child(self.email.clone().unwrap_or("Not signed in".into())),
+                    .child(name.unwrap_or("Not signed in".into())),
             )
             .child(
                 div()
                     .text(TextSize::Xs)
                     .text_color(t.muted_foreground.color(1.0))
-                    .child(if self.email.is_some() {
-                        "Stremio account"
-                    } else {
-                        "Your addons and library come with an account"
+                    .child(match (&member, &self.email) {
+                        (Some(member), Some(email)) if member.is_main => email.clone(),
+                        (Some(_), _) => "Profile".into(),
+                        (None, Some(_)) => "Stremio account".into(),
+                        (None, None) => "Your addons and library come with an account".into(),
                     }),
             );
+        let others = self.others(window, cx);
+        let apart = (!others.is_empty()).then(MenuEntry::separator);
         Menu::new("account-menu")
             .aria_label("Account")
             .min_w(px(240.0))
@@ -140,6 +155,8 @@ impl Root {
             .trigger(button)
             .item(MenuEntry::header([who.into_any_element()]))
             .separator()
+            .items(others)
+            .items(apart)
             .item(item(
                 if self.email.is_some() {
                     "Account"
@@ -156,9 +173,52 @@ impl Root {
                     .children(new.then(|| Badge::new().child("New version"))),
             )
             .item(item("Speed", Icon::path("gauge.svg"), Page::Speed))
+            .items(self.quit_item())
     }
 
-    pub fn top_bar(&self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    /// Where closing the window leaves an icon, there's another way that doesn't.
+    fn quit_item(&self) -> Vec<MenuEntry> {
+        if !tray::stays(&looks(&self.bridge)) {
+            return vec![];
+        }
+        let quit = MenuItem::new("quit")
+            .icon(Icon::path("quit.svg").size(px(16.0)))
+            .child("Quit Stremio Zen")
+            .on_select(|window, _| {
+                tray::quit();
+                window.remove_window();
+            });
+        vec![MenuEntry::separator(), quit.into()]
+    }
+
+    /// While it's asked who's watching there's nowhere to go, but back if it wasn't locked.
+    fn bar_of_who(&self, window: &Window, cx: &mut Context<Self>) -> gpui::Div {
+        let back = (!self.who.is_locked()).then(|| {
+            icon_button("back", "Back", Icon::new(IconName::ArrowLeft))
+                .on_click(cx.listener(|this, _, window, cx| this.back_from_who(window, cx)))
+        });
+        div()
+            .absolute()
+            .top_0()
+            .left_0()
+            .right_0()
+            .h(px(TOP))
+            .pl(px(MARGIN - 8.0))
+            .flex()
+            .items_center()
+            .justify_between()
+            .window_control_area(WindowControlArea::Drag)
+            .child(div().children(back))
+            .child(window_buttons(
+                cx.theme().tokens.foreground.color(1.0),
+                window,
+            ))
+    }
+
+    pub fn top_bar(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        if self.page == Page::Who {
+            return self.bar_of_who(window, cx).into_any_element();
+        }
         let t = cx.theme().tokens;
         // A title's name and facts, once they've left the page.
         let title = self.title.as_ref().filter(|_| self.page == Page::Title);
@@ -188,11 +248,17 @@ impl Root {
             // The others are lit in the row of places, or say it themselves.
             _ => div(),
         };
+        // At the top of a title's page, or of a Board with a spotlight, there's only a picture
+        // under the bar.
+        let bare = self.page == Page::Title
+            && self.title.as_ref().is_some_and(|title| title.at_top())
+            || self.page == Page::Board && self.board.is_bare();
         // Where the name and the search box don't both fit, the box waits behind its icon.
         let room = window.viewport_size().width;
         let small = room < px(TIGHT) && says && !self.search.focus.is_focused(window);
         let back = self.has_a_way_back().then(|| {
             icon_button("back", "Back", Icon::new(IconName::ArrowLeft))
+                .when(bare, |button| button.color(ink()))
                 .on_click(cx.listener(|this, _, window, cx| this.back(window, cx)))
         });
         let search = InputGroup::new("search-box")
@@ -220,10 +286,7 @@ impl Root {
             room - px(2.0 * 490.0)
         };
         let across = across.clamp(px(220.0), px(380.0));
-        // Over the page, which scrolls under it. At the top of a title's page there's only its
-        // picture there.
-        let bare =
-            self.page == Page::Title && self.title.as_ref().is_some_and(|title| title.at_top());
+        // Over the page, which scrolls under it.
         div()
             .absolute()
             .top_0()
@@ -238,7 +301,15 @@ impl Root {
             // Dark enough for what stands on it, whatever the picture is.
             .when(bare, |bar| {
                 let dark = |much, at| linear_color_stop(t.background.color(much), at);
-                bar.bg(linear_gradient(180.0, dark(0.85, 0.0), dark(0.0, 1.0)))
+                bar.child(
+                    div()
+                        .absolute()
+                        .top_0()
+                        .left_0()
+                        .right_0()
+                        .h(px(TOP * 3.0))
+                        .bg(linear_gradient(180.0, dark(0.85, 0.0), dark(0.0, 1.0))),
+                )
             })
             .when(!bare, |bar| {
                 bar.bg(t.background.color(0.6))
@@ -255,7 +326,7 @@ impl Root {
                     .flex()
                     .items_center()
                     .gap(px(8.0))
-                    .child(self.places(room, cx))
+                    .child(self.places(room, bare, cx))
                     .children(back)
                     .child(
                         div()
@@ -286,9 +357,10 @@ impl Root {
                     .gap(px(12.0))
                     .children(self.busy().then(|| Spinner::new().size(px(16.0))))
                     .children(self.updating(cx))
-                    .child(self.account_menu(cx))
+                    .child(self.account_menu(window, cx))
                     .child(window_buttons(t.foreground.color(1.0), window)),
             )
+            .into_any_element()
     }
 }
 

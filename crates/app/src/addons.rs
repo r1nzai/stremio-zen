@@ -29,6 +29,8 @@ const LOGO: f32 = 52.0;
 
 #[derive(Default)]
 pub struct Addons {
+    /// This profile isn't let change them.
+    fixed: bool,
     installed: Vec<Plugin>,
     lists: Vec<PluginList>,
     /// The list that shows, by its name; None for what's installed.
@@ -81,10 +83,15 @@ fn stands<'a>(plugin: &Plugin, installed: &'a [Plugin]) -> Stands<'a> {
 impl Root {
     /// Reads what's installed, while it's on screen or about to be.
     pub fn read_addons(&mut self) {
-        let (installed, lists) = self
-            .bridge
-            .read(|model| (model.plugins(), model.plugin_lists()));
+        let (installed, lists, may) = self.bridge.read(|model| {
+            (
+                model.plugins(),
+                model.plugin_lists(),
+                model.may_change_addons(),
+            )
+        });
         let page = &mut self.addon_page;
+        page.fixed = !may;
         (page.installed, page.lists) = (installed, lists);
         let there = |name: &String| page.lists.iter().any(|list| &list.name == name);
         page.showing = page.showing.take().filter(there);
@@ -128,6 +135,10 @@ impl Root {
     /// Shows what the addon at `link` is, to be added.
     pub fn look_at_addon(&mut self, link: String, window: &mut Window, cx: &mut Context<Self>) {
         self.go(Page::Addons, window, cx);
+        if self.addon_page.fixed {
+            // The page says why.
+            return;
+        }
         self.addon_page.link = link;
         self.addon_page.adding = true;
         self.look_at_link(window, cx);
@@ -304,13 +315,20 @@ impl Root {
                     .items_center()
                     .gap(px(12.0))
                     .child(div().w(px(260.0)).child(search))
-                    .child(add),
+                    .children((!page.fixed).then_some(add)),
             );
-        let note = self.email.is_none().then(|| {
-            Alert::new()
-                .title("You aren't signed in")
-                .child("What you add or remove here stays on this PC.")
-        });
+        let note = if self.email.is_none() {
+            Some((
+                "You aren't signed in",
+                "What you add or remove here stays on this PC.",
+            ))
+        } else {
+            page.fixed.then_some((
+                "This profile can't change its addons",
+                "Whoever has the account can allow it, in Profiles.",
+            ))
+        };
+        let note = note.map(|(title, why)| Alert::new().title(title).child(why));
         let body = div()
             .flex()
             .flex_col()
@@ -393,7 +411,9 @@ impl Root {
         let act = |id: &'static str, variant: ButtonVariant| {
             Button::new((id, at)).size(ButtonSize::Sm).variant(variant)
         };
-        let setup = plugin.setup().filter(|_| installed).map(|page| {
+        let fixed = self.addon_page.fixed;
+        let setup = plugin.setup().filter(|_| installed && !fixed);
+        let setup = setup.map(|page| {
             act("set-up", ButtonVariant::Secondary)
                 .child("Configure")
                 .on_click(move |_, _, cx| cx.open_url(page.as_str()))
@@ -407,7 +427,7 @@ impl Root {
             stands(plugin, &self.addon_page.installed),
             Stands::Installed | Stands::Renewed
         );
-        let does = if stays {
+        let does = if stays || fixed && (installed || !there) {
             None
         } else if installed {
             let remove = act("remove", ButtonVariant::Ghost).child("Remove");

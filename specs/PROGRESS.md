@@ -1,6 +1,6 @@
 # Progress
 
-**Phase 1, the spike.** Version 0.18.0. Last updated 2026-12-25.
+**Phase 1, the spike.** Version 0.19.0. Last updated 2026-12-25.
 
 The spike runs on the PC. Seen there in screenshots on 2026-12-24: the window with its own title bar, Board with real addons and posters, Continue Watching, a series with its episodes, and releases from a real AIOStreams. Films have been played there since: the controls, the audio and subtitle menus and the volume work. **Not told yet: how the picture itself behaves**, and everything else in [WINDOWS.md](WINDOWS.md).
 
@@ -10,7 +10,7 @@ Seen working on Linux, with the made-up addons of `tools/demo.py`, unless it say
 
 - **The window.** Zen draws all of it, title bar included, and every way round it is in there. Pages: Board, Discover, Library, Calendar, Search, a title's own, Account, Addons, Settings, Updates, Speed.
 - **Core.** Upstream stremio-core runs on our DesktopEnv. Addon answers are kept on disk, shown at once and refreshed behind. Tested against a local addon.
-- **Board.** Continue Watching and a row per catalog, five rows ahead of what's in view. A slow or broken addon holds nothing up.
+- **Board.** The spotlight, Continue Watching and a row per catalog, five rows ahead of what's in view. A slow or broken addon holds nothing up.
 - **Library.** Everything the account keeps, by kind, by how far it's watched, by name and in five orders ([design.md](design.md#library)).
 - **Discover.** Any catalog, by kind and genre, page after page ([browse.md](browse.md#discover)).
 - **Settings and addons**, eleven pages on one layout ([design.md](design.md#settings-and-the-like)), and streams of every addon ([browse.md](browse.md#settings), [addons.md](addons.md)). Installing and removing were tried on a made-up account.
@@ -35,6 +35,9 @@ Seen working on Linux, with the made-up addons of `tools/demo.py`, unless it say
 - `tools/measure.ps1` for both apps. *Never run.*
 - **The installer.** Setup, uninstaller, icon, one running copy, and its own libmpv ([installer.md](installer.md)). Tried under Wine, from the setup to a film playing.
 - **It opens as it was left**, and a crash leaves its reason behind ([design.md](design.md#whats-remembered), [architecture.md](architecture.md)).
+- **Profiles**, the official app's own, with a PIN and *Who's watching?*, and nothing mixed between them ([profiles.md](profiles.md)). Only on a made-up account.
+- **Beside the clock** when the window is closed: an icon that tells of new episodes ([tray.md](tray.md)). Tried with the Windows build under Wine.
+- **Stremio's links** open here once that's asked for ([tray.md](tray.md#stremios-links)). Under Wine too.
 - **Updating from source.** The Updates page, the hourly look and the script, tried here against a made-up repository.
 
 ## What was asked for
@@ -96,6 +99,12 @@ Seen working on Linux, with the made-up addons of `tools/demo.py`, unless it say
 | A review of all the code, for structure, correctness, cleanliness and speed: every file was read ([review.md](review.md)). What was wrong and is fixed is [below](#what-the-review-found) | 0.17.3 |
 | The cast on a title's page: directors, writers and who is in it, and a name opens a search ([design.md](design.md#cast-and-crew)) | 0.18.0 |
 | Better than the official app in everything: every screen of it was compared with ours in the source of both ([00-bar.md](00-bar.md#side-by-side)), and what was missing or less good is built ([below](#what-the-comparison-found)). What was left out here without asking is [a list of questions](00-bar.md#left-out) | 0.18.0 |
+| Trailers open in the browser, as before: kept so by choice | 0.19.0 |
+| A spotlight on Board, from catalogs of one's choice ([design.md](design.md#board)) | 0.19.0 |
+| An icon beside the clock with notices of new episodes: what stays is a small process without a window ([tray.md](tray.md)) | 0.19.0 |
+| Stremio's links open here, after a press in Settings ([tray.md](tray.md#stremios-links)) | 0.19.0 |
+| Profiles: changing, adding, changing one and deleting, with a PIN ([profiles.md](profiles.md)) | 0.19.0 |
+| Buttons over pictures were hard to see: one dark backing for all of them, in rows, on title pages, in the spotlight and over films, measured on white pictures ([design.md](design.md#buttons-over-pictures)) | 0.19.0 |
 
 ## What the comparison found
 
@@ -180,7 +189,8 @@ After playing, Linux's allocator keeps what mpv gave back, so the figure stays u
 
 ## Not there yet
 
-- What's asked in [00-bar.md](00-bar.md#left-out).
+- What stays out by decision: [00-bar.md](00-bar.md#left-out).
+- Of the official app's profiles: copying another account's library into one, and choosing a Gravatar ([profiles.md](profiles.md#not-here)).
 - AIOStreams' admin parts, on purpose ([aiostreams.md](aiostreams.md#settings-and-posters)).
 
 ## Unverified
@@ -194,6 +204,8 @@ After playing, Linux's allocator keeps what mpv gave back, so the figure stays u
 - What real addons send of cast and crew: made after core's and the shell's source, and after how AIOMetadata's is described ([design.md](design.md#cast-and-crew)).
 - Windows' media panel, the media keys and NVIDIA's upscaling: built for Windows, and nothing here can show them.
 - Like and love, notices of new episodes, the rows' order: only against a made-up Stremio.
+- Profiles of a real account: made after core's and the official app's source, tried on a made-up account.
+- The icon beside the clock, its notices, sleep, and Windows' page to choose an app for links: under Wine only ([tray.md](tray.md#checked)).
 - Changing the settings of a real AIOStreams, and its rating posters.
 - Picture in picture on Windows itself: whether the picture and its controls stay together while it's dragged. Under Wine they do.
 - An update in the app with the real git, Rust and Visual Studio on Windows ([updates.md](updates.md#checked)): under Wine they were stand-ins.
@@ -209,6 +221,8 @@ General parts the app needs that Zen for GPUI v0.58.0 doesn't export. They're ma
 - `Avatar` draws a photo square: its round corners don't cut what's in them (GPUI clips to a rectangle). Here: `people.rs` draws the photo round over it.
 - Window buttons for an app that draws its own title bar. Here: `frame.rs`.
 - Whether Escape closed a popup, for a page that would otherwise go back on it. Only Zen's own handler knows, so the key is sent a second time to ask it. Here: `Root::escape`.
+- A ground for buttons over a picture: `Button` has none that's seen on any picture. Here: `look.rs` puts one behind it ([design.md](design.md#buttons-over-pictures)).
+- `CodeInput` can't hide what's typed, for a PIN. Here it shows, as nothing else can take four digits one by one.
 - Icons: link, a circled minus for *Mark as unwatched*, home, window minimize, maximize and restore, fullscreen, subtitles, person, a filled bookmark, a compass, a puzzle piece.
 - `Backdrop` drifts six times a second for as long as the window is open, and each step draws the whole window again. It could rest while the window isn't the active one. (Without a graphics card, as on the Linux machine, that's a whole processor core; with one it should hardly show. M12 will tell.)
 - `Side` has Below and Beside; a player bar would like its menus Above by choice (they do flip up by themselves).

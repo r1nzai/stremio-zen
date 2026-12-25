@@ -253,6 +253,11 @@ impl Bridge {
         );
     }
 
+    /// Forgets where it was.
+    pub fn leave_discover(&self) {
+        self.dispatch(Some(Field::Discover), Action::Unload);
+    }
+
     /// Asks for the page after the last. Nothing while one is on its way, or at the end.
     pub fn explore_further(&self) {
         self.dispatch(

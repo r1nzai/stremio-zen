@@ -140,6 +140,27 @@ Each line is something only the PC can tell. Write what you see beside it, or ju
 - [ ] Scroll the left side: the name, episode, year and rating come into the title bar, and the picture goes dark.
 - [ ] Snap the window to a third of the screen: pressing an episode shows its releases, and Esc goes back to the same place in the list.
 
+**Closed, but beside the clock** (0.19.0)
+- [ ] Close the window: an icon stays beside the clock, perhaps under the arrow, and a notice says so once. Task Manager shows one small `stremio-zen.exe`. Its memory, please.
+- [ ] Click the icon: the app opens at once, as it was. Right click: *Open* and *Quit*, which ends all of it.
+- [ ] When a series in your library has a new episode, a notice names it. A press on it opens the app.
+- [ ] Close the window while an update builds: the icon goes on with it, and the app that's opened later is the new one.
+- [ ] Put the PC to sleep over an hour and wake it: the icon is there and works.
+- [ ] *Stay beside the clock* off, in Settings, This PC: closing the window ends all of it.
+
+**Stremio's links** (0.19.0)
+- [ ] Before anything is pressed, a `stremio:` link in the browser opens what it did before.
+- [ ] Settings, This PC, *Open them here*. With the official app installed Windows asks which one: choose Stremio Zen. A link then opens here, with the app open and closed.
+- [ ] *Stop*: the links are the official app's again. Uninstalling does the same.
+
+**Profiles** (0.19.0)
+- [ ] The account's menu has your profiles, with the official app's names and pictures. Change to another one: another library and Continue watching. The PIN is asked for where there's one.
+- [ ] Watch something in one. The other one, and its Trakt, know nothing of it.
+
+**The spotlight, and buttons over pictures** (0.19.0)
+- [ ] Large pictures over Board's rows that change by themselves, and stop while the pointer is on them.
+- [ ] The row's arrows, the small player and the buttons over a film are easy to see on a bright picture.
+
 **Cast, trailers and the rest of a title's page** (0.18.0)
 - [ ] A film from Cinemeta has directors, writers and a cast under the button, and a name opens a search. The same with your own metadata addon: photos and roles too? If a title you know has none, tell me which addon its page comes from.
 - [ ] The title's own lettering stands where the name was.

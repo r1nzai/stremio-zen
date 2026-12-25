@@ -17,7 +17,7 @@ use super::{
     small::{shade, waiting},
 };
 use crate::{
-    look::{round, words},
+    look::{OnPicture, ink, round, words},
     remembered::change,
 };
 
@@ -290,6 +290,7 @@ impl Watch {
         let button = |id: &'static str, label: &'static str, icon: Icon| {
             Button::new(id)
                 .variant(ButtonVariant::Ghost)
+                .color(ink())
                 .size(ButtonSize::IconSm)
                 .focusable(false)
                 .label(label)
@@ -323,6 +324,7 @@ impl Watch {
             .child(
                 apart()
                     .flex()
+                    .behind_buttons(cx)
                     .child(
                         button("inside", "Back to the app", Icon::path("fullscreen.svg"))
                             .on_click(cx.listener(|this, _, _, cx| this.come_inside(cx))),
@@ -348,6 +350,8 @@ impl Watch {
                     .flex()
                     .items_center()
                     .gap(px(6.0))
+                    .p(px(4.0))
+                    .behind_buttons(cx)
                     .children(self.episode_button(false, ButtonSize::IconSm, cx))
                     .child(
                         button("behind", "Back a little", Icon::new(IconName::Backward))

@@ -76,7 +76,7 @@ Ctrl+4, or the fourth place in the title bar. In code: `app/src/calendar.rs`, `b
 - Weeks start on Sunday.
 - **In another calendar** (0.18.0): *Copy link* gives the account's own calendar feed of Stremio's, as in the official app. Whoever has the link can see it.
 
-**No notifications.** The app doesn't run when it's closed, and a program in the background for this alone would be against what was asked for of its memory. New episodes are in Continue watching, in the marks on posters, and here.
+**New episodes** are also told of by the icon beside the clock when the app is closed, since 0.19.0 ([tray.md](tray.md)). While it's open they're in Continue watching, in the marks on posters, and here.
 
 **Checks** (Linux, made-up series, 2026-12-24):
 - [x] Months back and on, days, the list, opening an episode and coming back to the same day.
@@ -111,7 +111,7 @@ From the menu at the right, or Ctrl+comma. Everything but AIOStreams takes effec
 
 What core has a setting for is kept there (`crates/bridge/src/settings.rs`). Those stay on this PC: core doesn't send settings to the account (*confirmed* in its source). The controls for sound and subtitles are the same code as the player's panel (`crates/app/src/tastes.rs`), so the two can't differ.
 
-Settings of the official app that aren't here: the streaming server's and external players (there is no server), the interface language, profiles, Discord, the gamepad and the spotlight: [questions](00-bar.md#left-out).
+Settings of the official app that aren't here: the streaming server's and external players (there is no server), the interface language, Discord and the gamepad, [by decision](00-bar.md#left-out).
 
 **Escape** closes a list or a dialog that's open, and only then leaves the page.
 

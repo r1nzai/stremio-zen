@@ -1,0 +1,478 @@
+//! The spotlight over Board's rows: a few titles with large pictures, one after another. It turns
+//! by itself, but not while it's pointed at, has been stopped, or can't be seen.
+
+use std::time::Duration;
+
+use bridge::{FROM, Highlight, Highlights, Source};
+use gpui::{
+    AnyElement, Context, IntoElement, Pixels, SharedString, Task, Window, div, linear_color_stop,
+    linear_gradient, prelude::*, px, size,
+};
+use zen::{
+    ActiveTheme, Button, ButtonSize, ButtonVariant, Carousel, CarouselContent, CarouselControls,
+    CarouselDots, CarouselItem, CarouselNext, CarouselPrevious, Icon, IconName, Select, SelectItem,
+    TextSize, ZenTextExt, use_carousel,
+};
+
+use crate::{
+    card::{look, picture},
+    frame::{MARGIN, hint},
+    look::ink,
+    menus::What,
+    people::named,
+    place::{Block, part},
+    remembered::{change_habits, habits},
+    root::{Page, Root},
+    settings::toggle,
+    tastes::Setting,
+    title::lettering,
+};
+
+/// How long each is there.
+const TURN: Duration = Duration::from_secs(9);
+const NAME: f32 = 88.0;
+const WORDS: f32 = 560.0;
+
+#[derive(Default)]
+pub struct Spotlight {
+    shown: Highlights,
+    /// As it was drawn last.
+    carousel: Option<Carousel>,
+    at: usize,
+    /// It's on its way back to the first.
+    back: bool,
+    stopped: bool,
+    pointed: bool,
+    turns: Option<Task<()>>,
+}
+
+impl Spotlight {
+    pub fn read(&mut self, now: Highlights) {
+        // What's only being asked for again stays.
+        let again = now == Highlights::Waiting && matches!(self.shown, Highlights::Ready(_));
+        if !again {
+            self.shown = now;
+        }
+    }
+
+    pub fn is_there(&self) -> bool {
+        match &self.shown {
+            Highlights::Off => false,
+            Highlights::Waiting => true,
+            Highlights::Ready(all) => !all.is_empty(),
+        }
+    }
+}
+
+/// How high it is.
+pub fn height(window: &Window) -> Pixels {
+    let view = window.viewport_size();
+    (view.height * 0.56)
+        .min(view.width * 0.42)
+        .clamp(px(340.0), px(720.0))
+}
+
+/// Which comes after the one `at`, of `count`, and whether it goes `back` then: at the last it
+/// turns round, rather than run past all of them to the first.
+fn next(at: usize, count: usize, back: bool) -> (usize, bool) {
+    let back = if at + 1 >= count {
+        true
+    } else {
+        back && at > 0
+    };
+    (if back { at.saturating_sub(1) } else { at + 1 }, back)
+}
+
+impl Root {
+    pub fn spotlight(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
+        if !self.board.spotlight.is_there() {
+            return None;
+        }
+        let tall = height(window);
+        let Highlights::Ready(all) = self.board.spotlight.shown.clone() else {
+            // Its place, so that the rows don't jump once it's here.
+            return Some(div().h(tall).into_any_element());
+        };
+        let carousel = use_carousel("spotlight", window, cx);
+        let at = carousel.index().min(all.len() - 1);
+        let spot = &mut self.board.spotlight;
+        if spot.at != at {
+            // However it got there, it has its whole time.
+            spot.at = at;
+            spot.turns = None;
+        }
+        spot.carousel = Some(carousel.clone());
+        if spot.turns.is_none() && all.len() > 1 {
+            self.turn_later(window, cx);
+        }
+        let slides: Vec<_> = all
+            .iter()
+            .enumerate()
+            .map(|(n, one)| {
+                // The others' pictures aren't kept in memory for nothing.
+                let near = n.abs_diff(at) <= 1;
+                self.highlight(n, one, near, tall, window, cx)
+            })
+            .collect();
+        let stopped = self.board.spotlight.stopped;
+        let (says, icon) = if stopped {
+            ("Turn by itself", IconName::Play)
+        } else {
+            ("Stop turning", IconName::Pause)
+        };
+        let stops = Button::new("spotlight-stops")
+            .variant(ButtonVariant::Ghost)
+            .color(ink())
+            .size(ButtonSize::Icon)
+            .label(says)
+            .child(Icon::new(icon).size(px(16.0)))
+            .on_click(cx.listener(|this, _, _, cx| {
+                let spot = &mut this.board.spotlight;
+                spot.stopped = !spot.stopped;
+                spot.turns = None;
+                cx.notify();
+            }));
+        let controls = CarouselControls::new()
+            .child(hint("spotlight-stops", says, stops))
+            .child(CarouselPrevious::new(&carousel))
+            .child(CarouselDots::new(&carousel))
+            .child(CarouselNext::new(&carousel));
+        let slides = CarouselContent::new(&carousel)
+            .label("Spotlight")
+            .gap(px(0.0))
+            .items(slides);
+        Some(
+            div()
+                .id("spotlight")
+                .relative()
+                .h(tall)
+                .on_hover(cx.listener(|this, over: &bool, _, _| {
+                    this.board.spotlight.pointed = *over;
+                }))
+                .child(slides)
+                .children((all.len() > 1).then(|| {
+                    div()
+                        .absolute()
+                        .right(px(MARGIN))
+                        .bottom(px(28.0))
+                        .child(controls)
+                }))
+                .into_any_element(),
+        )
+    }
+
+    fn turn_later(&mut self, window: &Window, cx: &mut Context<Self>) {
+        self.board.spotlight.turns = Some(cx.spawn_in(window, async move |this, cx| {
+            loop {
+                cx.background_executor().timer(TURN).await;
+                let goes_on = this.update_in(cx, |this, window, cx| this.turn(window, cx));
+                if !matches!(goes_on, Ok(true)) {
+                    return;
+                }
+            }
+        }));
+    }
+
+    /// Goes to the next one, if there's somebody to see it. Whether to come back later.
+    fn turn(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let seen = -self.board.scroll_offset() < height(window) / 2.0;
+        let on_board =
+            self.page == Page::Board && self.watch.as_ref().is_none_or(|w| w.read(cx).is_small());
+        let spot = &mut self.board.spotlight;
+        if !on_board || spot.stopped || cx.reduce_motion() {
+            // Drawn again, it begins again.
+            spot.turns = None;
+            return false;
+        }
+        if spot.pointed || !seen || !window.is_window_active() {
+            return true;
+        }
+        if let Some(carousel) = &spot.carousel {
+            let (to, back) = next(spot.at, carousel.stops(), spot.back);
+            spot.back = back;
+            carousel.scroll_to(to, window, cx);
+            cx.notify();
+        }
+        true
+    }
+
+    fn highlight(
+        &self,
+        n: usize,
+        one: &Highlight,
+        near: bool,
+        tall: Pixels,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> CarouselItem {
+        let t = cx.theme().tokens;
+        let area = size(window.viewport_size().width, tall);
+        let backdrop = near
+            .then(|| look(&self.art, &one.backdrop, area, window, cx))
+            .and_then(|look| picture(look, area, px(0.0)));
+        let base = |amount| t.background.color(amount);
+        // Dark enough as far as the words go, also where they fill most of a small window.
+        let words_end = (px(MARGIN + WORDS * 1.9) / area.width).max(0.7);
+        let muted = t.muted_foreground.color(1.0);
+        let title = &one.title;
+        let facts = title.year.map(|year| year.to_string()).into_iter();
+        let facts = facts.chain(one.runtime.clone());
+        let facts = facts.chain(title.rating.as_ref().map(|rating| format!("IMDb {rating}")));
+        let facts = facts.map(|fact| div().child(fact).into_any_element());
+        let mut facts: Vec<_> = facts.collect();
+        for (at, genre) in one.genres.iter().take(3).enumerate() {
+            facts.push(named(format!("spotlight {n} genre {at}"), genre, cx));
+        }
+        let dot = || div().child("·").into_any_element();
+        let facts = facts
+            .into_iter()
+            .enumerate()
+            .flat_map(|(at, fact)| (at > 0).then(dot).into_iter().chain([fact]));
+        let (plays, opens) = (title.clone(), title.clone());
+        let buttons = div()
+            .flex()
+            .items_center()
+            .gap(px(8.0))
+            .child(
+                Button::new(("spotlight-plays", n))
+                    .size(ButtonSize::Lg)
+                    .child(Icon::new(IconName::Play).size(px(20.0)))
+                    .child("Watch")
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.open_and_play(plays.clone(), None, window, cx);
+                    })),
+            )
+            .child(
+                Button::new(("spotlight-opens", n))
+                    .size(ButtonSize::Lg)
+                    .variant(ButtonVariant::Outline)
+                    .child("More")
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.open(opens.clone(), None, window, cx);
+                    })),
+            )
+            .child(self.highlight_kept(n, one, cx))
+            .children(one.trailer.clone().map(|link| {
+                let trailer = Button::new(("spotlight-trailer", n))
+                    .variant(ButtonVariant::Ghost)
+                    .color(ink())
+                    .size(ButtonSize::Icon)
+                    .label("Trailer")
+                    .child(Icon::path("trailer.svg").size(px(20.0)))
+                    .on_click(move |_, _, cx| cx.open_url(link.as_str()));
+                hint(format!("spotlight-trailer {n}"), "Trailer", trailer)
+            }));
+        let words = div()
+            .absolute()
+            .left(px(MARGIN))
+            .bottom(px(32.0))
+            .w(px(WORDS))
+            .max_w(gpui::relative(0.8))
+            .flex()
+            .flex_col()
+            .gap(px(12.0))
+            .child(
+                div()
+                    .h(px(NAME))
+                    .flex()
+                    .flex_col()
+                    .justify_end()
+                    .items_start()
+                    .child(lettering(
+                        &self.art,
+                        one.logo.as_ref().filter(|_| near),
+                        &title.name,
+                        size(px(380.0), px(NAME)),
+                        window,
+                        cx,
+                    )),
+            )
+            .child(
+                div()
+                    .h(px(20.0))
+                    .flex()
+                    .flex_wrap()
+                    .overflow_hidden()
+                    .gap_x(px(8.0))
+                    .text(TextSize::Sm)
+                    .text_color(muted)
+                    .children(facts),
+            )
+            .children(title.about.clone().map(|about| {
+                div()
+                    .text(TextSize::Sm)
+                    .line_height(px(22.0))
+                    .text_color(t.foreground.color(0.82))
+                    .line_clamp(2)
+                    .child(about)
+            }))
+            .child(div().pt(px(4.0)).child(buttons));
+        CarouselItem::new()
+            .relative()
+            .h(tall)
+            .overflow_hidden()
+            .children(backdrop)
+            // In from the left under the words, and down into the rows.
+            .child(div().absolute().inset_0().bg(linear_gradient(
+                90.0,
+                linear_color_stop(base(0.9), 0.0),
+                linear_color_stop(base(0.0), words_end),
+            )))
+            .child(div().absolute().inset_0().bg(linear_gradient(
+                180.0,
+                linear_color_stop(base(0.0), 0.3),
+                linear_color_stop(base(1.0), 1.0),
+            )))
+            .child(words)
+    }
+
+    fn highlight_kept(
+        &self,
+        n: usize,
+        one: &Highlight,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let kept = self.standing(&one.title).in_library;
+        let (says, icon) = if kept {
+            ("Remove from library", "bookmark.svg")
+        } else {
+            ("Add to library", "bookmark-empty.svg")
+        };
+        let tone = cx.theme().tokens.primary.color(1.0);
+        let icon = Icon::path(icon).size(px(20.0));
+        let title = one.title.clone();
+        let button = Button::new(("spotlight-keeps", n))
+            .variant(ButtonVariant::Ghost)
+            .color(ink())
+            .size(ButtonSize::Icon)
+            .label(says)
+            .child(if kept { icon.color(tone) } else { icon })
+            .on_click(cx.listener(move |this, _, window, cx| {
+                if kept {
+                    this.change_later(What::LeaveLibrary, title.clone(), window, cx);
+                } else {
+                    this.add_to_library(title.clone(), window, cx);
+                }
+            }));
+        hint(format!("spotlight-keeps {n}"), says, button)
+    }
+
+    /// Core has it off for everyone. Here it's there until it's turned off.
+    pub fn begin_spotlight(&self) {
+        if !habits(&self.bridge).knows_spotlight {
+            change_habits(&self.bridge, |habits| habits.knows_spotlight = true);
+            self.bridge.show_spotlight(true);
+        }
+    }
+
+    pub fn spotlight_settings(&self, cx: &mut Context<Self>) -> Block {
+        let (shows, repeats, (sources, chosen)) = self.bridge.read(|model| {
+            (
+                model.has_spotlight(),
+                model.repeats_spotlight(),
+                model.spotlight_sources(),
+            )
+        });
+        let mut rows = vec![
+            Setting::new(
+                "Show it on Board",
+                toggle(
+                    "spotlight-shows",
+                    "Show it on Board",
+                    shows,
+                    cx,
+                    |this, on, _| {
+                        this.bridge.show_spotlight(on);
+                    },
+                ),
+            )
+            .says("A few titles with large pictures, over the rows."),
+        ];
+        if shows {
+            for place in 0..FROM.min(chosen.len() + 1) {
+                rows.push(self.spotlight_source(place, &sources, &chosen, cx));
+            }
+            rows.push(
+                Setting::new(
+                    "Keep their rows too",
+                    toggle(
+                        "spotlight-repeats",
+                        "Keep their rows too",
+                        repeats,
+                        cx,
+                        |this, on, _| this.bridge.repeat_spotlight(on),
+                    ),
+                )
+                .says("Without it, the catalogs that are in the spotlight have no row."),
+            );
+        }
+        part("Spotlight", rows, cx)
+    }
+
+    /// One of the catalogs that it's from.
+    fn spotlight_source(
+        &self,
+        place: usize,
+        sources: &[Source],
+        chosen: &[usize],
+        cx: &mut Context<Self>,
+    ) -> Setting {
+        let this = cx.weak_entity();
+        let (all, had) = (sources.to_vec(), chosen.to_vec());
+        let none = if place == 0 {
+            "The first films and series"
+        } else {
+            "None"
+        };
+        let now = chosen.get(place).map(ToString::to_string);
+        let others = |at: &usize| !chosen.contains(at) || chosen.get(place) == Some(at);
+        let items = (0..sources.len()).filter(others).map(|at| {
+            let source = &sources[at];
+            SelectItem::new(
+                at.to_string(),
+                format!("{} ({})", source.name, source.addon),
+            )
+        });
+        let list = Select::new(("spotlight-from", place))
+            .value(Some(now.unwrap_or_default()))
+            .item(SelectItem::new("", none))
+            .items(items)
+            .on_change(move |to: &SharedString, _, cx| {
+                let mut now = had.clone();
+                now.truncate(FROM);
+                match to.parse::<usize>() {
+                    Ok(to) if place < now.len() => now[place] = to,
+                    Ok(to) => now.push(to),
+                    Err(_) if place < now.len() => {
+                        now.remove(place);
+                    }
+                    Err(_) => {}
+                }
+                let from: Vec<_> = now.iter().filter_map(|at| all.get(*at)).collect();
+                let _ = this.update(cx, |this, cx| {
+                    this.bridge.take_spotlight_from(&from);
+                    cx.notify();
+                });
+            })
+            .w(px(260.0));
+        Setting::new(if place == 0 { "From" } else { "And from" }, list)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn turns_round_at_either_end() {
+        let mut now = (0, false);
+        let all: Vec<_> = (0..7)
+            .map(|_| {
+                now = next(now.0, 4, now.1);
+                now.0
+            })
+            .collect();
+        assert_eq!(all, [1, 2, 3, 2, 1, 0, 1]);
+        assert_eq!(next(0, 1, false).0, 0);
+    }
+}

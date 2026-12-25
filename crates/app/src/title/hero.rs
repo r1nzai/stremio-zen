@@ -2,12 +2,58 @@
 
 use bridge::{Lead, Named, Opinion};
 
-use crate::{art::Look, people::named};
+use gpui::{App, Entity, Pixels, Size};
+use url::Url;
+
+use crate::{
+    art::{Art, Look},
+    look::ink,
+    people::named,
+};
 
 use super::*;
 
 /// No wider than this is a title's logo.
 const LOGO: f32 = 420.0;
+
+/// A title's name as its own lettering, no larger than `area`, or in words.
+pub fn lettering(
+    art: &Entity<Art>,
+    logo: Option<&Url>,
+    name: &str,
+    area: Size<Pixels>,
+    window: &Window,
+    cx: &mut App,
+) -> AnyElement {
+    let logo = logo.map(|link| art.update(cx, |art, cx| art.get_whole(link, area, window, cx)));
+    match logo {
+        Some(Look::Ready(image, faded)) => {
+            let size = image.size(0);
+            let (wide, high) = (size.width.0 as f32, size.height.0 as f32);
+            let fit = (f32::from(area.width) / wide)
+                .min(f32::from(area.height) / high)
+                .min(1.0);
+            gpui::img(image)
+                .w(px(wide * fit))
+                .h(px(high * fit))
+                .opacity(faded)
+                .into_any_element()
+        }
+        // Not the name for a moment and then the logo.
+        Some(Look::Loading) => div().into_any_element(),
+        _ if name.is_empty() => Skeleton::new("name-waits")
+            .w(px(280.0))
+            .h(px(40.0))
+            .into_any_element(),
+        _ => div()
+            .text(TextSize::Xl4)
+            .font_weight(FontWeight::BOLD)
+            .tracking_tight()
+            .line_clamp(2)
+            .child(name.to_owned())
+            .into_any_element(),
+    }
+}
 
 impl Root {
     /// The name, the facts, the button and what it's about.
@@ -21,7 +67,7 @@ impl Root {
             .and_then(|details| details.title.about.clone())
             .or_else(|| page.title.about.clone());
         div()
-            .max_w(px(760.0))
+            .max_w(px(WORDS))
             .flex()
             .flex_col()
             .gap(px(12.0))
@@ -49,38 +95,8 @@ impl Root {
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
         let area = size(px(LOGO), px(NAME));
-        let link = page.details().and_then(|details| details.logo.clone());
-        let logo = link.map(|link| {
-            self.art
-                .update(cx, |art, cx| art.get_whole(&link, area, window, cx))
-        });
-        let name = match logo {
-            Some(Look::Ready(image, faded)) => {
-                let (wide, high) = {
-                    let size = image.size(0);
-                    (size.width.0 as f32, size.height.0 as f32)
-                };
-                let fit = (LOGO / wide).min(NAME / high).min(1.0);
-                gpui::img(image)
-                    .w(px(wide * fit))
-                    .h(px(high * fit))
-                    .opacity(faded)
-                    .into_any_element()
-            }
-            // Not the name for a moment and then the logo.
-            Some(Look::Loading) => div().into_any_element(),
-            _ if page.title.name.is_empty() => Skeleton::new("name-waits")
-                .w(px(280.0))
-                .h(px(40.0))
-                .into_any_element(),
-            _ => div()
-                .text(TextSize::Xl4)
-                .font_weight(FontWeight::BOLD)
-                .tracking_tight()
-                .line_clamp(2)
-                .child(page.title.name.clone())
-                .into_any_element(),
-        };
+        let logo = page.details().and_then(|details| details.logo.as_ref());
+        let name = lettering(&self.art, logo, &page.title.name, area, window, cx);
         div()
             .h(px(NAME))
             .flex()
@@ -228,6 +244,7 @@ impl Root {
             let icon = icon.size(px(20.0)).when(on, |icon| icon.color(tone));
             let button = Button::new(id)
                 .variant(ButtonVariant::Ghost)
+                .color(ink())
                 .size(ButtonSize::Icon)
                 .label(says.clone())
                 .child(icon);

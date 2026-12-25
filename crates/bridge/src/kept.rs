@@ -63,7 +63,7 @@ impl Bridge {
     pub fn library(&self) -> Vec<Kept> {
         let finished: HashMap<_, _> = {
             let choices = self.choices.lock().expect("choices");
-            choices.finished.iter().cloned().collect()
+            choices.mine.finished.iter().cloned().collect()
         };
         self.read(|model| {
             let items = model.ctx.library.items.values();

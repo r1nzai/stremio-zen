@@ -6,6 +6,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+use crate::look::{OnPicture, ink};
 use gpui::{
     AnyElement, App, Div, ElementId, IntoElement, Pixels, ScrollHandle, SharedString, Window, div,
     point, prelude::*, px,
@@ -113,7 +114,8 @@ impl Shelf {
                 let (shelf, group) = (self.clone(), group.clone());
                 let pressed = self.pressed.clone();
                 let button = Button::new(ElementId::from((id.clone(), usize::from(ahead))))
-                    .variant(ButtonVariant::Secondary)
+                    .variant(ButtonVariant::Ghost)
+                    .color(ink())
                     .size(ButtonSize::Icon)
                     .label(if ahead { "Further" } else { "Back" })
                     .focusable(false)
@@ -130,7 +132,7 @@ impl Shelf {
                 let place = div()
                     .id(ElementId::from((id.clone(), 2 + usize::from(ahead))))
                     .absolute()
-                    .top(px((height - 40.0) / 2.0))
+                    .top(px((height - 42.0) / 2.0))
                     // What's under it isn't pressed, nor pointed at. The wheel still moves the row.
                     .block_mouse_except_scroll()
                     .on_hover(move |over, window, _| {
@@ -143,7 +145,7 @@ impl Shelf {
                     .group_hover(group, |s| s.opacity(1.0))
                     // The row isn't pointed at then either.
                     .hover(|s| s.opacity(1.0))
-                    .child(button);
+                    .child(div().behind_buttons(cx).child(button));
                 if ahead {
                     place.right(px(16.0))
                 } else {

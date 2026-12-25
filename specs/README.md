@@ -12,6 +12,8 @@ Written so that someone with none of the earlier conversations can pick the work
 | [trakt.md](trakt.md) | The direct Trakt module |
 | [addons.md](addons.md) | Stremio addon compatibility |
 | [browse.md](browse.md) | Board, Discover, Details, Search, Library, Calendar, Settings |
+| [profiles.md](profiles.md) | Several people with one account, and what's kept apart for each |
+| [tray.md](tray.md) | What stays when the window is closed, notices of new episodes, and Stremio's links |
 | [player.md](player.md) | mpv, its window under the app's, controls, tracks, next episode |
 | [updates.md](updates.md) | Updating from source |
 | [review.md](review.md) | How every version's code is reviewed before it goes out |

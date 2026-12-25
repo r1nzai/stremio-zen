@@ -4,6 +4,7 @@
 ;   %LOCALAPPDATA%\Programs\Stremio Zen   the app, libmpv, the licences and the uninstaller
 ;   Start menu, and the desktop if asked  a shortcut
 ;   HKCU\...\Uninstall\Stremio Zen        what Windows' Installed apps shows
+; The app itself lists what opens Stremio's links, once that's asked for. The uninstaller takes it away.
 ; Its data, %LOCALAPPDATA%\stremio-zen, is where a copy run from source keeps it too, so a sign-in
 ; carries over. The setup never touches it; the uninstaller asks.
 ;
@@ -77,6 +78,11 @@ VIAddVersionKey "ProductVersion" "${VERSION}"
 !insertmacro MUI_UNPAGE_INSTFILES
 !insertmacro MUI_LANGUAGE "English"
 
+; What stays beside the clock once the window is closed (crates/app/src/door.rs). It has no window
+; that shows, and isn't worth a question.
+!define DOOR "StremioZen::Door"
+!define ICON_DOOR "Stremio Zen's icon"
+
 ; Closes the app wherever it runs from, as its own close button does, which saves where a film is.
 ; Leaves with an error on Cancel, or if it can't be closed and nobody is there to ask.
 !macro CLOSE_IT un
@@ -94,6 +100,11 @@ Function ${un}CloseIt
   ; Its file can be written to once it has gone.
   StrCpy $1 0
   ${Do}
+    ; It comes as the window goes.
+    FindWindow $0 "${DOOR}" "${ICON_DOOR}"
+    ${If} $0 <> 0
+      SendMessage $0 ${WM_CLOSE} 0 0 /TIMEOUT=2000
+    ${EndIf}
     ClearErrors
     ${IfNot} ${FileExists} "$INSTDIR\${EXE}"
       Goto done
@@ -115,6 +126,30 @@ FunctionEnd
 !macroend
 !insertmacro CLOSE_IT ""
 !insertmacro CLOSE_IT "un."
+
+; Stremio's links, if they were asked for in the app (crates/app/src/links.rs) and by this copy.
+; Another app's entries stay as they are.
+!define LINK "Software\Classes\StremioZen.Link"
+!define RUNS "shell\open\command"
+Function un.GiveLinksBack
+  Push $0
+  Push $1
+  StrCpy $1 '"$INSTDIR\${EXE}" "%1"'
+  ReadRegStr $0 HKCU "Software\Classes\stremio\${RUNS}" ""
+  ${If} $0 == $1
+    DeleteRegKey HKCU "Software\Classes\stremio"
+  ${EndIf}
+  ReadRegStr $0 HKCU "${LINK}\${RUNS}" ""
+  ${If} $0 == $1
+    DeleteRegKey HKCU "${LINK}"
+    DeleteRegKey HKCU "Software\${NAME}"
+    DeleteRegValue HKCU "Software\RegisteredApplications" "${NAME}"
+    ; SHCNE_ASSOCCHANGED: browsers and Explorer look again.
+    System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'
+  ${EndIf}
+  Pop $1
+  Pop $0
+FunctionEnd
 
 Function .onInit
   ${IfNot} ${AtLeastWin10}
@@ -176,6 +211,7 @@ Section "Uninstall"
   Delete "$SMPROGRAMS\${NAME}.lnk"
   Delete "$DESKTOP\${NAME}.lnk"
   DeleteRegKey HKCU "${LISTED}"
+  Call un.GiveLinksBack
 
   ${If} ${FileExists} "$LOCALAPPDATA\stremio-zen\*.*"
     MessageBox MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2 "Also delete what ${NAME} keeps on this PC: your sign-in, settings and saved pictures?$\r$\n$\r$\nYour library, addons and history stay in your Stremio account." /SD IDNO IDNO +2

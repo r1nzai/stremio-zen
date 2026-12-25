@@ -18,7 +18,7 @@ use crate::{
     keys,
     look::{round, round_card},
     place::{Block, GAP, Sheet, Spot, columns, part, titled},
-    remembered::{Looks, change, looks},
+    remembered::{Habits, change_habits, habits},
     root::{Page, Root},
     tastes::{self, HasTastes, Setting},
     update::COMMIT,
@@ -42,7 +42,9 @@ pub enum Section {
     Rows,
     Sources,
     Trakt,
+    Profiles,
     Keys,
+    ThisPc,
     About,
 }
 
@@ -55,7 +57,7 @@ pub struct Settings {
     autoplay: Autoplay,
     playback: Playback,
     ours: Ours,
-    looks: Looks,
+    habits: Habits,
     hides_unseen: bool,
 }
 
@@ -63,6 +65,10 @@ impl Settings {
     /// Where everything this app keeps is.
     pub fn folder(&self) -> &Path {
         &self.folder
+    }
+
+    pub fn habits(&self) -> &Habits {
+        &self.habits
     }
 
     pub fn scroll(&self) -> &ScrollHandle {
@@ -78,23 +84,23 @@ impl Settings {
             autoplay: bridge.read(|model| model.autoplay()),
             playback: bridge.read(|model| model.playback()),
             ours: bridge.ours(),
-            looks: looks(bridge),
+            habits: habits(bridge),
             hides_unseen: bridge.read(|model| model.hides_unseen()),
         }
     }
 }
 
 /// The posters' size, the colour and the lines behind the pages, as they were chosen.
-pub fn wear(looks: &Looks, cx: &mut App) {
-    card::set_scale(looks.posters.unwrap_or(100));
-    let preset = looks.colour.as_deref().and_then(ThemePreset::from_id);
-    let settings = ThemeSettings::from(preset.unwrap_or_default()).topography(lines(looks));
+pub fn wear(habits: &Habits, cx: &mut App) {
+    card::set_scale(habits.posters.unwrap_or(100));
+    let preset = habits.colour.as_deref().and_then(ThemePreset::from_id);
+    let settings = ThemeSettings::from(preset.unwrap_or_default()).topography(lines(habits));
     set_theme(cx, Theme::from_settings(settings, true));
 }
 
 /// None unless they were asked for: words stand on every page, and lines run through them.
-fn lines(looks: &Looks) -> Topography {
-    let lines = looks.lines.as_deref().and_then(Topography::from_id);
+fn lines(habits: &Habits) -> Topography {
+    let lines = habits.lines.as_deref().and_then(Topography::from_id);
     lines.unwrap_or(Topography::Off)
 }
 
@@ -140,10 +146,10 @@ impl Root {
         self.tell_the_player(cx);
     }
 
-    fn set_looks(&mut self, cx: &mut Context<Self>, set: impl Fn(&mut Looks)) {
-        set(&mut self.settings.looks);
-        change(&self.bridge, set);
-        wear(&self.settings.looks, cx);
+    fn set_looks(&mut self, cx: &mut Context<Self>, set: impl Fn(&mut Habits)) {
+        set(&mut self.settings.habits);
+        change_habits(&self.bridge, set);
+        wear(&self.settings.habits, cx);
         cx.notify();
     }
 
@@ -161,6 +167,7 @@ impl Root {
 
     fn show_section(&mut self, section: Section, window: &Window, cx: &mut Context<Self>) {
         self.settings.section = section;
+        self.open_profiles(section == Section::Profiles);
         if section == Section::Sources {
             self.read_sources(window, cx);
         }
@@ -180,7 +187,9 @@ impl Root {
                 Sheet::new(body).foot(self.sources_to_save(cx))
             }
             Section::Trakt => self.trakt_settings(window, cx),
+            Section::Profiles => self.profile_settings(window, cx),
             Section::Keys => Sheet::new(columns(keys_there_are(), window)),
+            Section::ThisPc => Sheet::new(columns(self.this_pc_settings(cx), window)),
             Section::About => Sheet::new(columns(self.about(cx), window)),
         };
         let scroll = self.settings.scroll.clone();
@@ -450,9 +459,9 @@ impl Root {
     }
 
     fn look_settings(&self, window: &mut Window, cx: &mut Context<Self>) -> Vec<Block> {
-        let looks = &self.settings.looks;
+        let habits = &self.settings.habits;
         let this = cx.weak_entity();
-        let now = looks.colour.as_deref().and_then(ThemePreset::from_id);
+        let now = habits.colour.as_deref().and_then(ThemePreset::from_id);
         let colours = ThemePreset::ALL.iter().map(|preset| {
             let own = Theme::from_settings((*preset).into(), true).tokens;
             RadioCard::new(preset.id())
@@ -470,7 +479,7 @@ impl Root {
             .on_change(move |to: &SharedString, _, cx| {
                 let to = to.to_string();
                 let _ = this.update(cx, |this, cx| {
-                    this.set_looks(cx, |looks| looks.colour = Some(to.clone()));
+                    this.set_looks(cx, |habits| habits.colour = Some(to.clone()));
                 });
             })
             .grid()
@@ -483,11 +492,11 @@ impl Root {
         )
         .aria_label("Posters")
         .fill(true)
-        .value(Some(looks.posters.unwrap_or(100).to_string()))
+        .value(Some(habits.posters.unwrap_or(100).to_string()))
         .on_change(move |to, _, cx| {
             let to = to.parse().ok();
             let _ = this.update(cx, |this, cx| {
-                this.set_looks(cx, |looks| looks.posters = to)
+                this.set_looks(cx, |habits| habits.posters = to)
             });
         });
         let this = cx.weak_entity();
@@ -501,11 +510,11 @@ impl Root {
             .map(|(lines, name)| SegmentedItem::new(lines.id()).child(name)),
         )
         .aria_label("Lines behind the pages")
-        .value(Some(lines(looks).id()))
+        .value(Some(lines(habits).id()))
         .on_change(move |to, _, cx| {
             let to = to.to_string();
             let _ = this.update(cx, |this, cx| {
-                this.set_looks(cx, |looks| looks.lines = Some(to.clone()))
+                this.set_looks(cx, |habits| habits.lines = Some(to.clone()))
             });
         });
         let this = cx.weak_entity();

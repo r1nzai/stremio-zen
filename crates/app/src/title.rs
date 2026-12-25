@@ -20,6 +20,7 @@ use zen::{
 };
 
 use episodes::Finding;
+pub use hero::lettering;
 
 use crate::{
     card::{episode, look, picture, progress, still, still_of, tick},
@@ -36,6 +37,8 @@ use crate::{
 const BESIDE: f32 = 1000.0;
 /// So wide at most is what's read on the left.
 const READ: f32 = 1120.0;
+/// No wider are the lines that tell of it.
+const WORDS: f32 = 760.0;
 /// How high the box is that the name stands at the foot of, or its logo.
 const NAME: f32 = 88.0;
 /// How far the name in the title bar takes to come in.
@@ -533,6 +536,8 @@ impl Root {
         let gone = (-page.scroll.offset().y / view.height * 2.5).clamp(0.0, 1.0);
         let gone = if page.only_releases() { 1.0 } else { gone };
         let base = |amount| t.background.color(amount);
+        // As far as the words go in a small window too.
+        let words_end = (px(MARGIN + WORDS * 1.5) / area.width).max(0.75);
         let behind = div()
             .absolute()
             .top_0()
@@ -543,8 +548,8 @@ impl Root {
             // In from the left under the words, and down into the page.
             .child(div().absolute().inset_0().bg(linear_gradient(
                 90.0,
-                linear_color_stop(base(0.82), 0.0),
-                linear_color_stop(base(0.1), 0.75),
+                linear_color_stop(base(0.88), 0.0),
+                linear_color_stop(base(0.1), words_end),
             )))
             .child(div().absolute().inset_0().bg(linear_gradient(
                 180.0,

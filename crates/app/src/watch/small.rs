@@ -4,7 +4,7 @@
 use gpui::{
     AnyElement, Background, Bounds, Context, CursorStyle, DispatchPhase, Div, FontWeight,
     IntoElement, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Role, Window,
-    black, canvas, div, linear_color_stop, linear_gradient, prelude::*, px, relative, white,
+    black, canvas, div, linear_color_stop, linear_gradient, prelude::*, px, relative, rgb, white,
 };
 use player::Phase;
 use zen::{
@@ -12,7 +12,10 @@ use zen::{
 };
 
 use super::{FADE, Happened, PATIENCE, Watch};
-use crate::{look::round_card, mini::Mini};
+use crate::{
+    look::{OnPicture, ink, round_card},
+    mini::Mini,
+};
 
 impl Watch {
     /// How much of the bottom of a page the small one covers.
@@ -23,7 +26,7 @@ impl Watch {
     }
 
     /// What Back does. What's playing plays on in a corner; what isn't, goes.
-    pub(super) fn leave(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub fn leave(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.player.is_none() || self.is_small() {
             return;
         }
@@ -111,6 +114,7 @@ impl Watch {
         let button = |id: &'static str, label: &'static str, icon: Icon| {
             Button::new(id)
                 .variant(ButtonVariant::Ghost)
+                .color(ink())
                 .size(ButtonSize::IconSm)
                 .label(label)
                 .child(icon.size(px(18.0)))
@@ -201,6 +205,7 @@ impl Watch {
                             .child(
                                 apart()
                                     .flex()
+                                    .behind_buttons(cx)
                                     .child(
                                         button(
                                             "outside",
@@ -241,31 +246,40 @@ impl Watch {
                                 .flex()
                                 .items_center()
                                 .justify_center()
-                                .gap(px(6.0))
-                                .children(
-                                    self.episode_button(false, ButtonSize::IconSm, cx)
-                                        .map(|button| apart().child(button)),
-                                )
                                 .child(
-                                    apart().child(
-                                        Button::new("small-pause")
-                                            .variant(ButtonVariant::Secondary)
-                                            .size(ButtonSize::IconLg)
-                                            .label(if playing { "Pause" } else { "Play" })
-                                            .child(
-                                                Icon::new(if playing {
-                                                    IconName::Pause
-                                                } else {
-                                                    IconName::Play
-                                                })
-                                                .size(px(22.0)),
-                                            )
-                                            .on_click(cx.listener(|this, _, _, cx| this.pause(cx))),
-                                    ),
-                                )
-                                .children(
-                                    self.episode_button(true, ButtonSize::IconSm, cx)
-                                        .map(|button| apart().child(button)),
+                                    apart()
+                                        .flex()
+                                        .items_center()
+                                        .gap(px(6.0))
+                                        .p(px(4.0))
+                                        .behind_buttons(cx)
+                                        .children(self.episode_button(
+                                            false,
+                                            ButtonSize::IconSm,
+                                            cx,
+                                        ))
+                                        .child(
+                                            Button::new("small-pause")
+                                                .variant(ButtonVariant::Secondary)
+                                                .size(ButtonSize::IconLg)
+                                                .label(if playing { "Pause" } else { "Play" })
+                                                .child(
+                                                    Icon::new(if playing {
+                                                        IconName::Pause
+                                                    } else {
+                                                        IconName::Play
+                                                    })
+                                                    .size(px(22.0)),
+                                                )
+                                                .on_click(
+                                                    cx.listener(|this, _, _, cx| this.pause(cx)),
+                                                ),
+                                        )
+                                        .children(self.episode_button(
+                                            true,
+                                            ButtonSize::IconSm,
+                                            cx,
+                                        )),
                                 ),
                         )
                     }),
@@ -295,7 +309,8 @@ impl Watch {
             .bottom(px(8.0))
             .h(px(3.0))
             .rounded_full()
-            .bg(white().opacity(0.3))
+            // Seen on a white picture and on a black one.
+            .bg(rgb(0x5c5c5c))
             .child(
                 div().h_full().w(relative(done)).rounded_full().bg(cx
                     .theme()
@@ -359,6 +374,15 @@ pub(super) fn shade() -> Background {
     )
 }
 
+/// A spinner that's seen on a white picture too.
+pub(super) fn turning(size: f32) -> Div {
+    div()
+        .p(px(size / 4.0))
+        .rounded_full()
+        .bg(black().opacity(0.6))
+        .child(Spinner::new().size(px(size)).color(white()))
+}
+
 /// In the middle of a small picture that waits for more.
 pub(super) fn waiting() -> Div {
     div()
@@ -367,5 +391,5 @@ pub(super) fn waiting() -> Div {
         .flex()
         .items_center()
         .justify_center()
-        .child(Spinner::new().size(px(28.0)).color(white()))
+        .child(turning(28.0))
 }

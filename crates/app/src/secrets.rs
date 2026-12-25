@@ -5,8 +5,18 @@
 use std::{
     fs,
     io::{self, Write},
-    path::Path,
+    path::{Path, PathBuf},
 };
+
+/// Where the secret `name` is of whoever `whose` is. What was kept before there were profiles
+/// becomes theirs.
+pub fn file(folder: &Path, name: &str, whose: &str) -> PathBuf {
+    let own = folder.join(format!("{name}-{whose}.key"));
+    if !own.exists() {
+        let _ = fs::rename(folder.join(format!("{name}.key")), &own);
+    }
+    own
+}
 
 /// None takes it away.
 pub fn keep(file: &Path, secret: Option<&[u8]>) -> io::Result<()> {

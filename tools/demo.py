@@ -16,6 +16,9 @@ kind, and a made-up Stremio answers for it. The app has to be sent there, and to
 The account is linked to Trakt, with TRAKT=expired it was, and with TRAKT=none it isn't. What the app
 tells Stremio for it is printed.
 
+With PROFILES=yes it has three profiles: the account's own, one with a PIN (1234) that can't change
+addons, and one without. They can be added to, changed and deleted.
+
 With ADDONS=FILE the account has the addons in FILE too. Nobody answers for those here.
 
 The same address is a made-up Trakt, for any client ID; put `made-up-app` in Settings. It has no
@@ -24,8 +27,13 @@ app opened. What the app tells it is printed. While there's a file called
 `trakt-is-gone` in FOLDER it can't be reached. The Windows build looks for the certificate in the
 machine's own store, so under Wine it has to be put there first.
 
+Once there's a file called `something-new` in FOLDER, every other series in the library has a new
+episode. The app asks for those every six hours.
+
 The made-up AIOStreams' password is `made-up`. One of its sources, NZBHydra2, can't be turned on, to see
 a save refused.
+
+With PICTURES=white, black or busy all posters and stills are that.
 
 With EPISODES=300 a series has seasons as long as the longest there are.
 
@@ -52,9 +60,18 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 PORT = 7799
 BASE = f"http://127.0.0.1:{PORT}"
 STREMIO = os.environ.get("STREMIO")
+# To see what stands on a picture: white, black or busy ones.
+PICTURES = os.environ.get("PICTURES")
 # What the account knows of Trakt: linked, expired or none.
 LINK = os.environ.get("TRAKT", "linked") if STREMIO else "none"
 USER = "made-up"
+# Who else watches with the account. Each has a library and addons of its own.
+PEOPLE = {
+    USER: {"name": "Ada", "avatar": 2},
+    "made-up-kid": {"name": "Bo", "avatar": 7, "hasPin": True, "canManageAddons": False},
+    "made-up-guest": {"name": "Somebody with a rather long name", "gravatar": None},
+} if os.environ.get("PROFILES") else {}
+PINS = {"made-up-kid": "1234"}
 # In each season of a series that's opened.
 EPISODES = int(os.environ.get("EPISODES", 8))
 UUID = "11111111-2222-4333-8444-555555555555"
@@ -148,6 +165,8 @@ def picture(n, width, height, rated=False):
     bottom = colorsys.hsv_to_rgb((hue + 0.12) % 1, 0.8, 0.12)
     if n % 9 == 4:  # some are nearly white
         top, bottom = (0.96, 0.94, 0.9), (0.9, 0.92, 0.95)
+    if PICTURES in ("white", "black"):
+        top = bottom = (1.0, 1.0, 1.0) if PICTURES == "white" else (0.0, 0.0, 0.0)
     x0, y0, r = width * (0.3 + n % 5 / 10), height * (0.25 + n % 3 / 8), min(width, height) * 0.24
     rows = []
     for y in range(height):
@@ -157,6 +176,9 @@ def picture(n, width, height, rated=False):
         if rated and t > 0.9:
             full = width * (n % 5 + 5) // 10
             rows.append(bytes(row) + b"\xff\xc8\x3c" * full + b"\x1e\x1e\x1e" * (width - full))
+            continue
+        if PICTURES == "busy":  # small squares, as light and as dark as they come
+            rows.append(bytes(row) + b"".join((b"\xff\xff\xff", b"\x10\x10\x10")[(x // 6 + y // 6) % 2] for x in range(width)))
             continue
         for x in range(width):
             lit = 0.28 if (x - x0) ** 2 + (y - y0) ** 2 < r * r else 0
@@ -269,6 +291,16 @@ def coming(n):
              midnight + hour + ((s - 2) * 90 + n % 11 - 5 + (0 if all_at_once else 7 * (e - 3))) * 86400))}
         for s in (1, 2) for e in range(1, 9)
     ]}
+
+
+def just_out(n):
+    """A series whose first season came out long ago, and whose next episode an hour ago, once there's something new."""
+    hour = lambda ago: time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime(time.time() - ago * 3600))
+    episode = lambda s, e, ago: {"id": f"tt{9000000 + n}:{s}:{e}", "season": s, "episode": e, "title": "Out", "released": hour(ago)}
+    videos = [episode(1, e, 90000) for e in range(1, 9)]
+    if n % 8 == 3 and os.path.exists(os.path.join(sys.argv[1], "something-new")):
+        videos.append(episode(2, 1, 1))
+    return film(n) | {"videos": videos}
 
 
 def captions(video):
@@ -479,6 +511,9 @@ class Server(BaseHTTPRequestHandler):
             wanted = [n for n in wanted if all(w in said(n) for w in words)]
         elif "calendarVideosIds" in extra:
             return self.send({"metasDetailed": [coming(int(id[2:]) - 9000000) for id in extra["calendarVideosIds"].split(",")]})
+        elif "lastVideosIds" in extra:
+            known = [int(id[2:]) - 9000000 for id in extra["lastVideosIds"].split(",")]
+            return self.send({"metasDetailed": [just_out(n) for n in known]})
         elif addon == "one":
             # Pages of 30, by genre; the third page of Mystery never comes.
             genre, skip = extra.get("genre"), int(extra.get("skip", 0))
@@ -528,22 +563,26 @@ class Stremio(BaseHTTPRequestHandler):
         if self.host == "images.metahub.space":
             _, kind, _, imdb, _ = self.path.split("/")
             size = (300, 450) if kind == "poster" else (1280, 720)
-            body = picture(int(imdb[2:]) - 9000000, *size)
-            self.send_response(200)
-            self.send_header("content-type", "image/png")
-            self.send_header("content-length", str(len(body)))
-            self.end_headers()
-            return self.wfile.write(body)
+            return self.picture(picture(int(imdb[2:]) - 9000000, *size))
         if self.host == "api.github.com":
             # Three new versions, for the Updates page.
             commits = [{"commit": {"message": f"0.99.{n}: something new"}} for n in range(3)]
             return self.answer(200, {"ahead_by": 3, "commits": commits})
         if self.host == "www.strem.io":
             return self.answer(*stremios_trakt(self.path))
+        if self.host == "www.stremio.com":
+            return self.picture(picture(int(self.path.split("-")[-1].split(".")[0]) * 9 + 5, 256, 256))
         if self.host == "likes.stremio.com":
             asked = dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(self.path).query))
             return self.answer(200, {"status": LIKES.get(asked["mediaId"])})
         self.answer(*trakt("GET", self.path, None))
+
+    def picture(self, body):
+        self.send_response(200)
+        self.send_header("content-type", "image/png")
+        self.send_header("content-length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
 
     def answer(self, status, content):
         body = json.dumps(content).encode()
@@ -563,6 +602,8 @@ class Stremio(BaseHTTPRequestHandler):
         if self.host != "api.strem.io":
             return self.answer(*trakt("POST", self.path, asked))
         what = self.path.strip("/").split("/")[-1]
+        whose = asked.get("authKey") or USER
+        addons = ACCOUNT if whose == USER else THEIRS.setdefault(whose, ACCOUNT[:1] + ACCOUNT[-2:])
         result = {}
         if what == "getSkipGaps":
             asked["authKey"] = "..."
@@ -573,19 +614,37 @@ class Stremio(BaseHTTPRequestHandler):
         elif what == "supporterToken":
             result = {"token": "made-up", "expiresIn": 3600}
         elif what == "getUser":
-            result = user()
+            result = user(whose)
         elif what == "addonCollectionGet":
-            result = {"addons": ACCOUNT, "lastModified": "2026-12-01T00:00:00.000Z"}
+            result = {"addons": addons, "lastModified": "2026-12-01T00:00:00.000Z"}
         elif what == "addonCollectionSet":
-            ACCOUNT[:] = asked["addons"]
-            print("the account's addons:", [a["manifest"]["name"] for a in ACCOUNT], flush=True)
+            addons[:] = asked["addons"]
+            print("the account's addons:", whose, [a["manifest"]["name"] for a in addons], flush=True)
+            result = {"success": True}
+        elif what == "authenticateProfile":
+            who = asked["profileId"]
+            print("let in as", who, "with a PIN" if asked["pin"] else "without a PIN", flush=True)
+            if PINS.get(who, "") != asked["pin"]:
+                return self.answer(200, {"error": {"code": 54, "message": "Incorrect PIN."}})
+            result = {"authKey": who, "user": user(who)}
+        elif what in ("createProfile", "updateProfile", "deleteProfile"):
+            tend(what, asked)
+            result = {"success": True}
+        elif what == "getProfilesAddons":
+            result = {"profiles": {who: {"addons": ACCOUNT if who == USER else THEIRS.setdefault(who, ACCOUNT[:1] + ACCOUNT[-2:])}
+                                   for who in PEOPLE}}
+        elif what == "setProfileAddons":
+            print("addons of", asked["profileId"], sorted(set(asked) - {"authKey", "profileId", "type"}), flush=True)
             result = {"success": True}
         elif what == "events":
             for event in asked["events"]:
                 print("told to Stremio:", json.dumps(event), flush=True)
             result = {"success": True}
         elif what in ("datastoreMeta", "datastoreGet"):
-            result = []
+            result = theirs(whose, what == "datastoreMeta") if PEOPLE else []
+        elif what == "datastorePut":
+            print("kept for", whose, [(one["name"], one["state"]["timeOffset"]) for one in asked["changes"]], flush=True)
+            result = {"success": True}
         else:
             print("Stremio was asked for", what, flush=True)
             result = {"success": True}
@@ -605,7 +664,8 @@ def stremios_trakt(path):
 
 
 # Whom the app reaches here in place of the real ones. Nobody else is reached at all.
-HOSTS = ["api.strem.io", "likes.stremio.com", "api.github.com", "www.strem.io", "auth.trakt.tv", "api.trakt.tv", "images.metahub.space"]
+HOSTS = ["api.strem.io", "likes.stremio.com", "api.github.com", "www.strem.io", "auth.trakt.tv", "api.trakt.tv", "images.metahub.space",
+         "www.stremio.com"]
 
 
 def now(days=0.0):
@@ -690,14 +750,49 @@ def trakt(method, path, asked):
     return 201, {"added": {"movies": 1}, "not_found": {"movies": [], "shows": []}}
 
 
-def user():
+def tend(what, asked):
+    """Adds, changes or deletes a profile, as the account's own asks."""
+    print(what, {key: value for key, value in asked.items() if key != "authKey"}, flush=True)
+    who = asked.get("profileId") or f"made-up-{len(PEOPLE)}-{int(time.time())}"
+    if what == "deleteProfile":
+        PEOPLE.pop(who, None)
+        return
+    # The account's own is one too, as soon as there's another.
+    PEOPLE.setdefault(USER, {"name": "Somebody"})
+    about = PEOPLE.setdefault(who, {})
+    for key in ("name", "avatar", "canManageAddons"):
+        if asked.get(key) is not None:
+            about[key] = asked[key]
+    if asked.get("pin") is not None:
+        about["hasPin"] = bool(asked["pin"])
+        PINS[who] = asked["pin"]
+
+
+def theirs(whose, short):
+    """The library of a profile. Another than the account's own has two films."""
+    if whose == USER:
+        items = library()["items"]
+        return [[id, 1766260800000] for id in items] if short else list(items.values())
+    at = 20 + 4 * sorted(PEOPLE).index(whose)
+    items = [film(n) for n in (at, at + 1)]
+    day = "2026-12-20T20:00:00Z"
+    return [[one["id"], 1766260800000] for one in items] if short else [{
+        "_id": one["id"], "name": one["name"], "type": one["type"], "poster": one["poster"], "posterShape": "poster",
+        "removed": False, "temp": False, "_ctime": day, "_mtime": day,
+        "state": {"lastWatched": day, "timeWatched": 1, "timeOffset": 900000, "overallTimeWatched": 1, "timesWatched": 0,
+                  "flaggedWatched": 0, "duration": 6000000, "video_id": one["id"], "watched": None, "noNotif": False},
+        "behaviorHints": {}} for one in items]
+
+
+def user(whose=USER):
     until = {"premium": "2099-01-01T00:00:00Z", "expired": "2026-01-01T00:00:00Z"}.get(STREMIO)
     return {
-        "_id": USER, "email": "somebody@example.com", "lastModified": "2026-12-01T00:00:00Z",
+        "_id": whose, "email": "somebody@example.com",
+        "parent_id": None if whose == USER else USER, "premiumPrefs": {"userProfiles": PEOPLE} if PEOPLE else None, "lastModified": "2026-12-01T00:00:00Z",
         "dateRegistered": "2020-01-01T00:00:00Z", "premium_expire": until,
-        "features": {"profiles": 1, "catalogWeights": STREMIO == "premium", "streamPresets": False, "downloads": False},
+        "features": {"profiles": 6 if STREMIO == "premium" else 1, "catalogWeights": STREMIO == "premium", "streamPresets": False, "downloads": False},
         "gdpr_consent": {"tos": True, "privacy": True, "marketing": False, "from": None},
-        "trakt": None if LINK == "none" else {
+        "trakt": None if LINK == "none" or whose != USER else {
             "created_at": int(time.time()) - (100 if LINK == "expired" else 1) * 86400, "expires_in": 90 * 86400,
             "access_token": "made-up"},
     }
@@ -719,6 +814,8 @@ LIKES = {}
 
 # What the account has. It changes as addons are installed and removed.
 ACCOUNT = []
+# And what its other profiles have.
+THEIRS = {}
 
 
 def profile():
@@ -731,7 +828,9 @@ def profile():
                     [{"name": "skip"}, {"name": "genre", "options": GENRES}] if id == "one" else [])}
                 for t, i, n in catalogs
             ] + ([{"type": "series", "id": "calendar-videos", "name": "Calendar videos",
-                   "extra": [{"name": "calendarVideosIds", "isRequired": True, "optionsLimit": 100}]}] if id == "one" else []),
+                   "extra": [{"name": "calendarVideosIds", "isRequired": True, "optionsLimit": 100}]},
+                  {"type": "series", "id": "last-videos", "name": "Last videos",
+                   "extra": [{"name": "lastVideosIds", "isRequired": True, "optionsLimit": 100}]}] if id == "one" else []),
             "addonCatalogs": [{"type": t, "id": i, "name": i.capitalize()} for i in ("official", "community")
                               for t in ("movie", "all")] if id == "one" else [],
         }

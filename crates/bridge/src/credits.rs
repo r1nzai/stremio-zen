@@ -170,6 +170,16 @@ pub(crate) fn lead(url: &Url, addons: &[Descriptor]) -> Option<Lead> {
     }
 }
 
+/// A link of Stremio's own to where `lead` leads, if it's a title's page.
+pub fn link_to(lead: &Lead) -> Option<String> {
+    let Lead::Title(kind, id) = lead else {
+        return None;
+    };
+    let mut link = Url::parse("stremio:///detail").expect("it's an address");
+    link.path_segments_mut().ok()?.push(kind).push(id);
+    Some(link.into())
+}
+
 /// What the last few titles' answers said beyond what core keeps, by who was asked.
 #[derive(Default)]
 pub(crate) struct Told(VecDeque<(String, Credits)>);

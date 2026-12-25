@@ -19,7 +19,7 @@ use super::{
 use crate::{
     card::{picture, progress, still_of, tick},
     frame::TOP,
-    look::{OnPicture, round, round_card, round_inside},
+    look::{OnPicture, ink, round, round_card, round_inside},
     streams::{Asks, named},
 };
 
@@ -288,6 +288,7 @@ impl Watch {
         Some(
             Button::new(id)
                 .variant(ButtonVariant::Ghost)
+                .color(ink())
                 .size(size)
                 .focusable(size != ButtonSize::Icon)
                 .label(label)

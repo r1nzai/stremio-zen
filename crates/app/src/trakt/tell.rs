@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use trakt::{Act, Client, Follow, What};
 
-const LATER: &str = "stremio_zen_trakt_later";
+pub const LATER: &str = "stremio_zen_trakt_later";
 /// The oldest go first.
 const MOST: usize = 3000;
 
@@ -63,6 +63,8 @@ pub struct Teller {
 }
 
 struct Later {
+    /// What it's called where it's kept.
+    name: String,
     list: Mutex<Vec<Watched>>,
     /// The account was left: nothing is kept for it any more.
     over: AtomicBool,
@@ -79,15 +81,17 @@ pub struct Following {
 }
 
 impl Teller {
-    pub fn new(client: Client, bridge: Bridge) -> Self {
+    /// `later` is what holds what couldn't be sent yet.
+    pub fn new(client: Client, bridge: Bridge, later: String) -> Self {
         let (out, told) = unbounded_channel();
         let teller = Self {
             out,
             client,
             later: Arc::new(Later {
-                list: Mutex::new(bridge.stored(LATER).unwrap_or_default()),
+                list: Mutex::new(bridge.stored(&later).unwrap_or_default()),
                 over: AtomicBool::new(false),
                 busy: tokio::sync::Mutex::default(),
+                name: later,
             }),
             bridge,
         };
@@ -217,13 +221,13 @@ impl Teller {
         let mut list = self.later.list.lock().expect("later");
         self.later.over.store(true, Ordering::Relaxed);
         list.clear();
-        forget(&self.bridge);
+        forget(&self.bridge, &self.later.name);
     }
 }
 
 /// What waited was another account's.
-pub fn forget(bridge: &Bridge) {
-    bridge.store(LATER, None::<&()>);
+pub fn forget(bridge: &Bridge, later: &str) {
+    bridge.store(later, None::<&()>);
 }
 
 impl Later {
@@ -245,7 +249,7 @@ impl Later {
             return;
         }
         change(&mut list);
-        bridge.store(LATER, Some(&*list).filter(|list| !list.is_empty()));
+        bridge.store(&self.name, Some(&*list).filter(|list| !list.is_empty()));
     }
 }
 

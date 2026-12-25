@@ -15,7 +15,7 @@ use crate::{
     grid::rows_below,
     look::round,
     menus::{release_menu, with_menu},
-    remembered::change,
+    remembered::change_habits,
     root::Root,
     streams::Streams,
     title::{Showing, Takes, TitlePage},
@@ -158,7 +158,7 @@ impl Root {
                 .on_click(cx.listener(move |this, _, _, cx| {
                     if let Some(page) = &mut this.title {
                         page.showing = showing;
-                        change(&this.bridge, |looks| looks.releases = showing);
+                        change_habits(&this.bridge, |habits| habits.releases = showing);
                         page.releases_scroll.set_offset(gpui::Point::default());
                         cx.notify();
                     }

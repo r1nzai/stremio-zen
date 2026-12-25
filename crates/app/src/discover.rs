@@ -14,7 +14,7 @@ use zen::{
 use crate::{
     frame::alone,
     grid::{Grid, head_height, over},
-    remembered::{change, looks},
+    remembered::{change_habits, habits},
     root::{Page, Root},
 };
 
@@ -52,7 +52,7 @@ impl Root {
     pub fn read_discover(&mut self) {
         // The first time, or once the addon it was from has gone.
         if !self.bridge.read(|model| model.is_exploring()) {
-            let last = looks(&self.bridge).discover;
+            let last = habits(&self.bridge).discover;
             let last = last.and_then(|spot| self.bridge.read(|model| model.place_at(&spot)));
             self.bridge.explore(last);
             self.discover.grid.begin_again();
@@ -88,7 +88,7 @@ impl Root {
         self.discover.again = false;
         self.discover.grid.begin_again();
         if let Some(spot) = self.bridge.read(|model| model.spot(&place)) {
-            change(&self.bridge, |looks| looks.discover = Some(spot));
+            change_habits(&self.bridge, |habits| habits.discover = Some(spot));
         }
         self.bridge.explore(Some(place));
         self.read_discover();

@@ -75,7 +75,11 @@ pub struct Trakt {
     own: Own,
     state: State,
     client: Option<Client>,
+    /// Where the tokens of whoever is here are.
     file: PathBuf,
+    /// What the rest of it is called where it's kept, and what waits to be sent.
+    kept: String,
+    later: String,
     places: Vec<Place>,
     /// Rows for Board.
     pub rows: Vec<Row>,
@@ -114,15 +118,17 @@ impl Kept for File {
 
 impl Trakt {
     pub fn new(bridge: &Bridge, folder: &std::path::Path) -> Self {
-        let own: Own = bridge.stored(KEPT).unwrap_or_default();
-        let file = folder.join("trakt.key");
+        let kept = bridge.own_name(KEPT);
+        let later = bridge.own_name(tell::LATER);
+        let own: Own = bridge.stored(&kept).unwrap_or_default();
+        let file = secrets::file(folder, "trakt", &bridge.whose());
         let tokens =
             secrets::read(&file).and_then(|bytes| serde_json::from_slice::<Tokens>(&bytes).ok());
         let client = tokens.and_then(|tokens| {
             Client::new(&own.app, Some(tokens), Box::new(File(file.clone()))).ok()
         });
         let state = match &client {
-            Some(client) => State::On(Teller::new(client.clone(), bridge.clone())),
+            Some(client) => State::On(Teller::new(client.clone(), bridge.clone(), later.clone())),
             None if own.name.is_empty() => State::Off,
             None => State::Lost,
         };
@@ -132,6 +138,8 @@ impl Trakt {
             state,
             client,
             file,
+            kept,
+            later,
             places: vec![],
             rows: vec![],
             wrong: None,
@@ -148,6 +156,13 @@ impl Trakt {
         };
         this.work_out();
         this
+    }
+
+    /// Somebody else is here. What still waits for the browser isn't theirs.
+    pub fn leave(&self) {
+        if let State::Asking(job) = &self.state {
+            job.abort();
+        }
     }
 
     fn teller(&self) -> Option<&Teller> {
@@ -329,7 +344,7 @@ impl Root {
 
     fn keep_trakt(&mut self, cx: &mut Context<Self>) {
         self.trakt.work_out();
-        self.bridge.store(KEPT, Some(&self.trakt.own));
+        self.bridge.store(&self.trakt.kept, Some(&self.trakt.own));
         self.read_board();
         cx.notify();
     }
@@ -396,7 +411,7 @@ impl Root {
         gone.push((id, Utc::now()));
         let too_many = gone.len().saturating_sub(200);
         gone.drain(..too_many);
-        self.bridge.store(KEPT, Some(&self.trakt.own));
+        self.bridge.store(&self.trakt.kept, Some(&self.trakt.own));
     }
 
     /// A film or episodes were marked as watched here, or as not watched.
@@ -442,6 +457,7 @@ impl Root {
         if self.trakt.episodes.0 != id {
             self.trakt.episodes = (id.clone(), HashSet::new());
         }
+        let whose = self.trakt.file.clone();
         let job = self
             .bridge
             .tokio()
@@ -449,7 +465,7 @@ impl Root {
         cx.spawn(async move |this, cx| {
             let Ok(Ok(watched)) = job.await else { return };
             let _ = this.update(cx, |this, cx| {
-                if this.trakt.episodes.0 == id {
+                if this.trakt.episodes.0 == id && this.trakt.file == whose {
                     this.trakt.episodes.1 = watched.into_iter().collect();
                     cx.notify();
                 }
@@ -468,6 +484,7 @@ impl Root {
         cx: &mut Context<Self>,
     ) {
         let was = self.trakt.own.lists.entry(what);
+        let whose = self.trakt.file.clone();
         change(&mut self.trakt.own.lists);
         self.keep_trakt(cx);
         let sending = self.bridge.sending();
@@ -479,6 +496,8 @@ impl Root {
         cx.spawn_in(window, async move |this, cx| {
             let answer = job.await;
             let _ = this.update_in(cx, |this, window, cx| match answer {
+                // Somebody else is here by now, with lists of their own.
+                _ if this.trakt.file != whose => {}
                 Ok(Ok(())) => this.refresh_trakt(SETTLES, cx),
                 Ok(Err(error)) => {
                     this.trakt.own.lists.put_back(was);
@@ -636,10 +655,11 @@ impl Root {
             // Another's lists, and what was to go into their history.
             own.lists = Lists::default();
             own.gone = vec![];
-            tell::forget(&self.bridge);
+            tell::forget(&self.bridge, &self.trakt.later);
         }
         (own.app, own.name) = (app, name);
-        self.trakt.state = State::On(Teller::new(client.clone(), self.bridge.clone()));
+        let (bridge, later) = (self.bridge.clone(), self.trakt.later.clone());
+        self.trakt.state = State::On(Teller::new(client.clone(), bridge, later));
         self.trakt.client = Some(client);
         self.trakt.sets_up = false;
         self.tell_trakt();
@@ -674,7 +694,7 @@ impl Root {
         });
         match self.trakt.teller() {
             Some(teller) => teller.end(),
-            None => tell::forget(&self.bridge),
+            None => tell::forget(&self.bridge, &self.trakt.later),
         }
         let app = std::mem::take(&mut self.trakt.own.app);
         self.trakt.own = Own {

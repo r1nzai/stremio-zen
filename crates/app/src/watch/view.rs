@@ -6,14 +6,14 @@ use gpui::{
     white,
 };
 use player::{Failure, Phase};
-use zen::{Button, ButtonVariant, Icon, IconName, Spinner, TextSize, ZenTextExt};
+use zen::{Button, ButtonVariant, Icon, IconName, TextSize, ZenTextExt};
 
-use super::{BAR, FADE, Happened, PATIENCE, Watch};
+use super::{BAR, FADE, Happened, PATIENCE, Watch, small::turning};
 use crate::{
     card::{look, picture},
     desktop::time_of_day,
     frame::{TOP, hint, icon_button, window_buttons},
-    look::{OnPicture, round},
+    look::{OnPicture, ink, round},
 };
 
 impl Watch {
@@ -50,7 +50,7 @@ impl Watch {
                 .children(ends.map(|ends| {
                     div()
                         .text(TextSize::Xs)
-                        .text_color(white().opacity(0.66))
+                        .text_color(white().opacity(0.82))
                         .child(ends)
                 })),
         )
@@ -114,12 +114,12 @@ impl Render for Watch {
             .top_0()
             .left_0()
             .right_0()
-            .h(px(TOP * 2.0))
+            .h(px(TOP * 3.0))
             .flex()
             .items_start()
             .bg(linear_gradient(
                 180.0,
-                linear_color_stop(black().opacity(0.72), 0.0),
+                linear_color_stop(black().opacity(0.85), 0.0),
                 linear_color_stop(black().opacity(0.0), 1.0),
             ))
             .transition(FADE, zen::ease::out())
@@ -135,6 +135,7 @@ impl Render for Watch {
                     .window_control_area(WindowControlArea::Drag)
                     .child(
                         icon_button("leave", "Back", Icon::new(IconName::ArrowLeft))
+                            .color(ink())
                             .on_click(cx.listener(|this, _, window, cx| this.leave(window, cx))),
                     )
                     .child(
@@ -151,12 +152,13 @@ impl Render for Watch {
                                 div()
                                     .truncate()
                                     .text(TextSize::Xs)
-                                    .text_color(white().opacity(0.66))
+                                    .text_color(white().opacity(0.82))
                                     .child(self.asked.about.clone()),
                             ),
                     )
                     .children(self.series.is_some().then(|| {
                         let button = icon_button("about", "About it", Icon::path("info.svg"))
+                            .color(ink())
                             .focusable(false)
                             .on_click(cx.listener(|this, _, _, cx| this.toggle_about(cx)));
                         hint("about", "About it (I)", button)
@@ -232,7 +234,7 @@ impl Render for Watch {
                             .flex_col()
                             .items_center()
                             .gap(px(14.0))
-                            .child(Spinner::new().size(px(44.0)).color(white()))
+                            .child(turning(44.0))
                             .children(self.loads_at().map(|rate| {
                                 div()
                                     .text(TextSize::Sm)
@@ -316,6 +318,8 @@ impl Render for Watch {
                             .right_0()
                             .bottom_0()
                             .h(px(BAR))
+                            // Its glass is made for a page.
+                            .bg(black().opacity(0.55))
                             .transition(FADE, zen::ease::out())
                             .opacity(seen)
                             .child(self.bar(window, cx)),

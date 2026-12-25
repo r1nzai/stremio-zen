@@ -3,6 +3,7 @@
 //! ([`Title`], [`Row`]). See `specs/architecture.md`.
 
 mod addons;
+mod alerts;
 mod arrange;
 mod cache;
 mod calendar;
@@ -19,10 +20,12 @@ mod model;
 mod offered;
 mod opinion;
 mod plain;
+mod profiles;
 mod runtime;
 mod searches;
 mod settings;
 mod skip;
+mod spotlight;
 mod store;
 mod timing;
 mod trakt_link;
@@ -30,10 +33,11 @@ mod views;
 mod watching;
 
 pub use addons::{Plugin, PluginList, addon_link, look_at};
+pub use alerts::Fresh;
 pub use arrange::{Arranged, Rows};
 pub use calendar::{Calendar, Coming};
-pub use choices::{ForRelease, ForTitle, Ours, Picked, Subtitles, Timing};
-pub use credits::{Credits, Lead, Named, Person};
+pub use choices::{Followed, ForRelease, ForTitle, Ours, Picked, Subtitles, Timing};
+pub use credits::{Credits, Lead, Named, Person, link_to};
 pub use env::{DesktopEnv, Sending};
 pub use explore::{Choice, Explore, Filling, Filter, Place, Spot};
 pub use kept::{Kept, Order};
@@ -45,10 +49,12 @@ pub use model::{AppModel, AppModelField as Field};
 pub use offered::{Offered, Short, StremioSays, body_within};
 pub use opinion::Opinion;
 pub use plain::{Leads, PlainStream};
+pub use profiles::{Edit, Member, PICTURES, PIN, face};
 pub use runtime::{Bridge, Change, StartError, error_text};
-pub use searches::Pasted;
+pub use searches::{Called, Pasted};
 pub use settings::{Autoplay, Playback, Tastes};
 pub use skip::SkipTimes;
+pub use spotlight::{FROM, Highlight, Highlights, Source};
 pub use stremio_core::runtime::msg::Event;
 pub use timing::HostTiming;
 pub use trakt_link::TraktLink;

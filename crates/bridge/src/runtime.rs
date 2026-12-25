@@ -101,7 +101,9 @@ impl Bridge {
         DesktopEnv::exec_concurrent(forward(events, send));
         DesktopEnv::exec_concurrent(DesktopEnv::shared().trakt.work());
         let choices = Arc::new(Mutex::new(choices));
-        Ok((Self { runtime, choices }, changes))
+        let this = Self { runtime, choices };
+        this.follow_account();
+        Ok((this, changes))
     }
 
     /// Reads the model. Copy out what's needed and let go: core waits meanwhile.

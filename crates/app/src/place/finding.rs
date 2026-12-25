@@ -18,6 +18,15 @@ const HOLDS: &[(Spot, &[Held])] = &[
         ],
     ),
     (
+        Spot::Settings(Section::Profiles),
+        &[
+            ("Profiles", "people users family kids children switch"),
+            ("Add profile", "new user member"),
+            ("PIN", "lock code password parental"),
+            ("Ask who's watching", "lock timeout start"),
+        ],
+    ),
+    (
         Spot::Addons,
         &[
             ("Addons", "install remove order configure link manifest"),
@@ -90,7 +99,23 @@ const HOLDS: &[(Spot, &[Held])] = &[
     ),
     (
         Spot::Settings(Section::Rows),
-        &[("Rows", "catalogs order hide board search organize")],
+        &[
+            ("Rows", "catalogs order hide board search organize"),
+            (
+                "Spotlight",
+                "banner carousel large pictures board top featured",
+            ),
+        ],
+    ),
+    (
+        Spot::Settings(Section::ThisPc),
+        &[
+            (
+                "Stay beside the clock",
+                "tray icon notifications new episodes close quit background",
+            ),
+            ("Links from your browser", "stremio link default app open"),
+        ],
     ),
     (
         Spot::Updates,
@@ -183,9 +208,12 @@ mod tests {
             include_str!("../addons.rs"),
             include_str!("../arrange.rs"),
             include_str!("../place.rs"),
+            include_str!("../profiles.rs"),
             include_str!("../settings.rs"),
             include_str!("../sources.rs"),
+            include_str!("../spotlight.rs"),
             include_str!("../tastes.rs"),
+            include_str!("../this_pc.rs"),
             include_str!("../trakt/page.rs"),
             include_str!("../update.rs"),
         ]

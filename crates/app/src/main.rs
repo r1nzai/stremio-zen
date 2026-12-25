@@ -14,16 +14,19 @@ mod card;
 mod crashes;
 mod desktop;
 mod discover;
+mod door;
 mod frame;
 mod grid;
 mod keys;
 mod library;
+mod links;
 mod look;
 mod measure;
 mod menus;
 mod mini;
 mod people;
 mod place;
+mod profiles;
 mod releases;
 mod remembered;
 mod root;
@@ -33,12 +36,16 @@ mod settings;
 mod shelf;
 mod sources;
 mod speed;
+mod spotlight;
 mod streams;
 mod tastes;
+mod this_pc;
 mod title;
 mod trakt;
+mod tray;
 mod update;
 mod watch;
+mod who;
 mod zoom;
 
 use std::{borrow::Cow, fs, path::PathBuf, sync::Mutex, time::Instant};
@@ -82,12 +89,15 @@ assets!(
     "bookmark-empty.svg",
     "star.svg",
     "star-full.svg",
+    "people.svg",
     "person.svg",
     "restore.svg",
     "settings.svg",
     "next.svg",
     "outside.svg",
+    "pc.svg",
     "previous.svg",
+    "quit.svg",
     "subtitles.svg",
     "thumb.svg",
     "thumb-full.svg",
@@ -112,13 +122,16 @@ fn data_folder() -> PathBuf {
 
 /// Into `log.txt` beside the data, from the start each time. Addresses never go in: addon links
 /// and stream links are credentials.
-fn log_to(folder: &std::path::Path) {
+fn log_to(folder: &std::path::Path, alone: bool) {
     let filter = tracing_subscriber::EnvFilter::try_from_env("STREMIO_ZEN_LOG")
         .unwrap_or_else(|_| "warn,stremio_zen=info,bridge=info,player=info".into());
     let log = tracing_subscriber::fmt().with_env_filter(filter);
-    // The one of a crash is asked for when the app has been started again.
-    let _ = fs::rename(folder.join("log.txt"), folder.join("log-before.txt"));
-    match fs::File::create(folder.join("log.txt")) {
+    let name = if alone { "log-tray.txt" } else { "log.txt" };
+    if !alone {
+        // The one of a crash is asked for when the app has been started again.
+        let _ = fs::rename(folder.join(name), folder.join("log-before.txt"));
+    }
+    match fs::File::create(folder.join(name)) {
         Ok(file) => log.with_ansi(false).with_writer(Mutex::new(file)).init(),
         Err(_) => log.init(),
     }
@@ -130,10 +143,19 @@ fn main() {
     let exe = std::env::current_exe().ok();
     let folder = data_folder();
     let made = fs::create_dir_all(&folder);
-    if !desktop::is_alone(&folder) {
+    let mut given = std::env::args().skip(1);
+    // What stays beside the clock, once the window has closed.
+    let alone = given.any(|text| text == tray::ALONE);
+    let link = std::env::args()
+        .skip(1)
+        .find(|text| text.starts_with("stremio:"));
+    if alone && !desktop::is_free(&folder) {
         return;
     }
-    log_to(&folder);
+    if !alone && !desktop::is_alone(&folder, link.as_deref()) {
+        return;
+    }
+    log_to(&folder, alone);
     crashes::write_down(&folder);
     if let Err(error) = made {
         desktop::tell(&format!("{} can't be made: {error}", folder.display()));
@@ -142,11 +164,18 @@ fn main() {
     update::started_from(exe);
     let (bridge, changes) = match bridge::Bridge::start(&folder) {
         Ok(started) => started,
+        Err(error) if alone => {
+            tracing::error!("nothing stays beside the clock: {}", error.0);
+            return;
+        }
         Err(error) => {
             desktop::tell(&format!("Stremio Zen can't start: {}", error.0));
             std::process::exit(1);
         }
     };
+    if alone {
+        return tray::run(&folder, bridge, changes);
+    }
 
     // While the window opens, Board is read from disk: its first frame then has posters.
     bridge.open_board();
@@ -157,7 +186,7 @@ fn main() {
         .run(move |cx: &mut App| {
             zen::init(cx);
             let looks = remembered::looks(&bridge);
-            settings::wear(&looks, cx);
+            settings::wear(&remembered::habits(&bridge), cx);
             let place = looks.window;
             let (window_bounds, display_id) = remembered::window(place, cx);
             let options = WindowOptions {
@@ -176,7 +205,13 @@ fn main() {
             };
             let opened = cx.open_window(options, move |window, cx| {
                 desktop::wear_icon(window);
-                cx.new(|cx| root::Root::new(bridge, changes, folder, started, window, cx))
+                cx.new(|cx| {
+                    let mut root = root::Root::new(bridge, changes, folder, started, window, cx);
+                    if let Some(link) = link {
+                        root.open_link(link, window, cx);
+                    }
+                    root
+                })
             });
             cx.spawn(async move |cx| {
                 if let Err(error) = opened.await {
@@ -197,5 +232,9 @@ fn main() {
             cx.activate(true);
         });
     update::close();
-    update::start_again();
+    if update::starts_again() {
+        update::start(None);
+    } else if tray::comes() {
+        update::start(Some(tray::ALONE));
+    }
 }

@@ -23,6 +23,16 @@ pub struct Looks {
     pub mini: mini::Place,
     /// Where picture in picture was.
     pub outside: Option<outside::Place>,
+    /// Whether an icon beside the clock stays when the window is closed. It does until it's said.
+    pub stays: Option<bool>,
+    /// It was said once where the app went.
+    pub knows_tray: bool,
+}
+
+/// What's as whoever is here left it, and as they like it to look.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Habits {
     /// Which releases are listed, of any title.
     pub releases: Showing,
     /// Which kind of title is shown in the library: a [`bridge::Title`]'s, or None for all.
@@ -36,6 +46,21 @@ pub struct Looks {
     pub colour: Option<String>,
     /// How clear the lines behind the pages are, by Zen's name for it.
     pub lines: Option<String>,
+    /// The spotlight was put on Board once. From then on it's as they leave it.
+    pub knows_spotlight: bool,
+}
+
+pub fn habits(bridge: &Bridge) -> Habits {
+    bridge.habits().unwrap_or_default()
+}
+
+pub fn change_habits(bridge: &Bridge, change: impl FnOnce(&mut Habits)) {
+    let before = habits(bridge);
+    let mut now = before.clone();
+    change(&mut now);
+    if now != before {
+        bridge.keep_habits(&now);
+    }
 }
 
 /// Where the window is when it isn't maximized, and whether it is.
@@ -153,9 +178,12 @@ mod tests {
 
     #[test]
     fn reads_what_an_older_version_wrote() {
-        let old: Looks = serde_json::from_str(r#"{"volume":70.0,"gone":1}"#).unwrap();
+        let old = r#"{"volume":70.0,"gone":1,"posters":120}"#;
+        // They were one until there were profiles.
+        let habits: Habits = serde_json::from_str(old).unwrap();
+        assert_eq!((habits.posters, habits.releases), (Some(120), Showing::All));
+        let old: Looks = serde_json::from_str(old).unwrap();
         assert_eq!(old.volume, Some(70.0));
-        assert_eq!(old.releases, Showing::All);
         let now = serde_json::to_string(&old).unwrap();
         assert_eq!(serde_json::from_str::<Looks>(&now).unwrap(), old);
     }

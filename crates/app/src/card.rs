@@ -187,7 +187,7 @@ impl<'a> Card<'a> {
                         .bg(linear_gradient(
                             180.0,
                             linear_color_stop(black().opacity(0.0), 0.0),
-                            linear_color_stop(black().opacity(0.86), 1.0),
+                            linear_color_stop(black().opacity(0.88), 0.7),
                         ))
                         .text_color(white())
                         .when(!always, |caption| {

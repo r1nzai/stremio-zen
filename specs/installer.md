@@ -9,7 +9,8 @@ A setup like that of a finished product, with an icon and all (asked for on 2026
 - **What a copy run with Cargo knew stays.** Both keep their data in `%LOCALAPPDATA%\stremio-zen`, so the sign-in, settings and pictures carry over. The setup never touches that folder.
 - **Installs over an older version.** If the app is open it says so, closes it as its own cross does, which saves the position, and waits up to 10 seconds for it to go. Cancel changes nothing.
 - **Installed apps** in Windows shows its name, icon, version, publisher and size. An update from source corrects the version there at its first start (`desktop.rs`).
-- **Uninstalling** removes what the setup wrote and the shortcuts, and asks whether to delete the data too. No is the button that's ready. A file of someone else's in the folder keeps the folder.
+- **The icon beside the clock** ([tray.md](tray.md)) is closed too, by the setup and by the uninstaller, without a question.
+- **Uninstalling** removes what the setup wrote, the shortcuts, and the entries that open Stremio's links with this copy, and asks whether to delete the data too. No is the button that's ready. A file of someone else's in the folder keeps the folder.
 - **`/S`** does either without a word, keeps the data and starts nothing. `/D=folder`, last on the line, says where.
 
 ## The app's side

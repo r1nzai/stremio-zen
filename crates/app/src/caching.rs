@@ -282,15 +282,13 @@ impl Root {
         }
     }
 
-    /// It was all asked for with another account.
+    /// It's another's, and is kept for when they're back.
     pub fn forget_caching(&mut self) {
-        if !self.caching.wanted.is_empty() || !self.caching.there.is_empty() {
-            self.caching = Cachings {
-                last: self.caching.last,
-                ..Cachings::default()
-            };
-            self.keep_caching();
-        }
+        self.caching = Cachings {
+            // What still looks for one by its number finds none.
+            last: self.caching.last,
+            ..Cachings::default()
+        };
     }
 
     /// Has the debrid service get the release at `at` in the title page's list, also when it was

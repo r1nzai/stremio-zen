@@ -51,8 +51,9 @@ enum Doing {
 }
 
 impl Sources {
-    pub fn new(folder: &Path) -> Self {
-        let file = folder.join("aiostreams.key");
+    /// Those of whoever `whose` is.
+    pub fn new(folder: &Path, whose: &str) -> Self {
+        let file = secrets::file(folder, "aiostreams", whose);
         let mine = secrets::read(&file).and_then(|bytes| serde_json::from_slice(&bytes).ok());
         Self {
             file,

@@ -48,6 +48,7 @@ const SPOTS: [(&str, &[Spot]); 3] = [
         "Your account",
         &[
             Spot::Account,
+            Spot::Settings(Section::Profiles),
             Spot::Addons,
             Spot::Settings(Section::Sources),
             Spot::Settings(Section::Trakt),
@@ -61,6 +62,7 @@ const SPOTS: [(&str, &[Spot]); 3] = [
             Spot::Settings(Section::Look),
             Spot::Settings(Section::Rows),
             Spot::Settings(Section::Keys),
+            Spot::Settings(Section::ThisPc),
         ],
     ),
     (
@@ -76,11 +78,13 @@ impl Spot {
             Self::Addons => "Addons",
             Self::Settings(Section::Sources) => "AIOStreams",
             Self::Settings(Section::Trakt) => "Trakt",
+            Self::Settings(Section::Profiles) => "Profiles",
             Self::Settings(Section::Playback) => "Playback",
             Self::Settings(Section::Subtitles) => "Subtitles",
             Self::Settings(Section::Look) => "Appearance",
             Self::Settings(Section::Rows) => "Rows",
             Self::Settings(Section::Keys) => "Shortcuts",
+            Self::Settings(Section::ThisPc) => "This PC",
             Self::Settings(Section::About) => "About",
             Self::Updates => "Updates",
             Self::Speed => "Speed",
@@ -96,6 +100,7 @@ impl Spot {
                 "Which sources and debrids are searched, and what's left out."
             }
             Self::Settings(Section::Trakt) => "Keeps your watch history in one place.",
+            Self::Settings(Section::Profiles) => "Who watches with this account.",
             Self::Settings(Section::Playback) => "How films and episodes play and sound.",
             Self::Settings(Section::Subtitles) => "Your languages, and how subtitles look.",
             Self::Settings(Section::Look) => "The colour, and how large posters are.",
@@ -103,6 +108,9 @@ impl Spot {
                 "What's on Board and in which order, and what's searched."
             }
             Self::Settings(Section::Keys) => "What the keyboard does, here and in the player.",
+            Self::Settings(Section::ThisPc) => {
+                "The icon beside the clock, and links from your browser."
+            }
             Self::Settings(Section::About) => "The version you have, and its files on this PC.",
             Self::Updates => "New versions, built on this PC from the source.",
             Self::Speed => "What the app uses and how fast it is, measured as it runs.",
@@ -115,11 +123,13 @@ impl Spot {
             Self::Addons => Icon::path("addons.svg"),
             Self::Settings(Section::Sources) => Icon::new(IconName::QueueList),
             Self::Settings(Section::Trakt) => Icon::new(IconName::ArrowsRightLeft),
+            Self::Settings(Section::Profiles) => Icon::path("people.svg"),
             Self::Settings(Section::Playback) => Icon::new(IconName::Play),
             Self::Settings(Section::Subtitles) => Icon::path("subtitles.svg"),
             Self::Settings(Section::Look) => Icon::new(IconName::Squares),
             Self::Settings(Section::Rows) => Icon::path("list.svg"),
             Self::Settings(Section::Keys) => Icon::path("keyboard.svg"),
+            Self::Settings(Section::ThisPc) => Icon::path("pc.svg"),
             Self::Settings(Section::About) => Icon::path("info.svg"),
             Self::Updates => Icon::new(IconName::ArrowPath),
             Self::Speed => Icon::path("gauge.svg"),
@@ -222,7 +232,8 @@ fn share(tall: &[f32], columns: usize) -> Vec<usize> {
 
 /// The cards, side by side as far as there's room.
 pub fn columns(blocks: Vec<Block>, window: &Window) -> gpui::Div {
-    let count = fits(room(window), blocks.len());
+    let room = room(window);
+    let count = fits(room, blocks.len());
     let tall: Vec<_> = blocks.iter().map(|block| block.tall).collect();
     let mut columns: Vec<Vec<AnyElement>> = (0..count).map(|_| vec![]).collect();
     for (block, column) in blocks.into_iter().zip(share(&tall, count)) {
@@ -236,7 +247,7 @@ pub fn columns(blocks: Vec<Block>, window: &Window) -> gpui::Div {
             div()
                 .flex_1()
                 .min_w_0()
-                .when(count > 1, |column| column.max_w(px(MOST)))
+                .when(fits(room, COLUMNS) > 1, |column| column.max_w(px(MOST)))
                 .flex()
                 .flex_col()
                 .gap(px(GAP))

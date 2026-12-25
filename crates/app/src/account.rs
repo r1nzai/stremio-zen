@@ -31,6 +31,11 @@ pub struct AccountForm {
 }
 
 impl AccountForm {
+    /// For another account. What's typed goes too.
+    pub fn begin_again(&mut self) {
+        *self = Self::default();
+    }
+
     pub fn is_known(&mut self, text: &str) -> bool {
         let known = self.told.iter().any(|told| told == text);
         if !known {
@@ -50,6 +55,12 @@ impl Root {
         form.failed = None;
         self.bridge
             .sign_in(form.email.trim(), form.password.clone());
+        cx.notify();
+    }
+
+    pub fn sign_out(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.let_go(window, cx);
+        self.bridge.sign_out();
         cx.notify();
     }
 
@@ -111,12 +122,7 @@ impl Root {
         let leaves = Button::new("sign-out")
             .variant(ButtonVariant::Outline)
             .child("Sign out")
-            .on_click(cx.listener(|this, _, _, cx| {
-                // It's this account's, not the next one's.
-                this.save_position(cx);
-                this.bridge.sign_out();
-                cx.notify();
-            }));
+            .on_click(cx.listener(|this, _, window, cx| this.sign_out(window, cx)));
         let site = Button::new("account-site")
             .variant(ButtonVariant::Outline)
             .child("Open")

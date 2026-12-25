@@ -4,7 +4,7 @@ use std::{collections::HashMap, ops::Range};
 
 use bridge::{Field, Resume, Row, RowState, Shape, Title, keep_ready};
 use gpui::{
-    AnyElement, Context, FontWeight, IntoElement, ScrollHandle, SharedString, Window, div,
+    AnyElement, Context, FontWeight, IntoElement, Pixels, ScrollHandle, SharedString, Window, div,
     prelude::*, px,
 };
 use zen::{
@@ -19,6 +19,7 @@ use crate::{
     menus::{What, title_menu, with_menu},
     root::{Page, Root},
     shelf::{GAP, Shelf},
+    spotlight::{Spotlight, height},
 };
 
 const HEAD: f32 = 44.0;
@@ -40,6 +41,7 @@ pub struct Board {
     shelves: HashMap<String, Shelf>,
     /// The last row in view, of `rows`.
     seen_to: usize,
+    pub spotlight: Spotlight,
 }
 
 /// A row of Board: one of Trakt's, which come first, or an addon's.
@@ -50,9 +52,23 @@ enum Which {
 }
 
 impl Board {
+    /// For somebody else's rows.
+    pub fn begin_again(&mut self) {
+        *self = Self::default();
+    }
+
     /// The rows that should be filled by now.
     pub fn wanted(&self) -> Range<usize> {
         0..(self.seen_to.max(2) + AHEAD).min(self.rows.len().max(1))
+    }
+
+    pub fn scroll_offset(&self) -> Pixels {
+        self.scroll.offset().y
+    }
+
+    /// Whether the title bar is over the spotlight's picture alone.
+    pub fn is_bare(&self) -> bool {
+        self.spotlight.is_there() && self.scroll_offset() > px(-8.0)
     }
 
     pub fn loading(&self) -> bool {
@@ -72,9 +88,10 @@ impl Board {
 impl Root {
     pub fn read_board(&mut self) {
         self.marks.borrow_mut().clear();
-        let (rows, resumes) = self
+        let (rows, resumes, highlights) = self
             .bridge
-            .read(|model| (model.board_rows(), model.resumes()));
+            .read(|model| (model.board_rows(), model.resumes(), model.highlights()));
+        self.board.spotlight.read(highlights);
         self.board.rows = keep_ready(&self.board.rows, rows);
         let seen = |title: &Title| {
             let left = self.bridge.read(|model| model.left(title));
@@ -122,7 +139,8 @@ impl Root {
             .map(Which::Trakt)
             .chain(self.board.shown().into_iter().map(Which::Addon))
             .collect();
-        if shown.is_empty() && self.board.resumes.is_empty() {
+        let spotlight = self.spotlight(window, cx);
+        if shown.is_empty() && self.board.resumes.is_empty() && spotlight.is_none() {
             let sign_in = Button::new("sign-in")
                 .child("Sign in")
                 .on_click(cx.listener(|this, _, window, cx| this.go(Page::Account, window, cx)));
@@ -135,16 +153,19 @@ impl Root {
         }
         let resumes = self.resume_row(window, cx);
         let rows = virtual_rows(&self.board.scroll, shown.len(), px(row_height()), window);
-        if let Some(&Which::Addon(last)) = shown.get(rows.range.end.saturating_sub(1))
+        // They begin under the spotlight, so some more of those that have just gone still show.
+        let over = spotlight.as_ref().map_or(px(0.0), |_| height(window));
+        let over = (over / px(row_height())).ceil() as usize;
+        let range = rows.range.start.saturating_sub(over)..rows.range.end;
+        let (before, after) = (range.start, shown.len() - range.end);
+        if let Some(&Which::Addon(last)) = shown.get(range.end.saturating_sub(1))
             && last > self.board.seen_to
         {
             // `virtual_rows` goes some rows past those in view already.
             self.board.seen_to = last.saturating_sub(AHEAD);
             self.fill_board();
         }
-        let drawn: Vec<_> = rows
-            .range
-            .clone()
+        let drawn: Vec<_> = range
             .map(|at| self.board_row(shown[at], window, cx))
             .collect();
         ScrollArea::new("board")
@@ -152,12 +173,13 @@ impl Root {
             .size_full()
             .child(
                 div()
-                    .pt(px(TOP + 24.0))
+                    .when(spotlight.is_none(), |page| page.pt(px(TOP + 24.0)))
                     .pb(self.foot(window, cx))
+                    .children(spotlight.map(|spotlight| div().pb(px(20.0)).child(spotlight)))
                     .children(resumes)
-                    .child(div().h(rows.before))
+                    .child(div().h(px(row_height()) * before as f32))
                     .children(drawn)
-                    .child(div().h(rows.after)),
+                    .child(div().h(px(row_height()) * after as f32)),
             )
             .into_any_element()
     }

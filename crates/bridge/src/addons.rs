@@ -15,7 +15,7 @@ use crate::{
 
 /// An addon, installed or not. Its link can hold a password: it isn't for the log or the screen.
 #[derive(Clone, PartialEq)]
-pub struct Plugin(Descriptor);
+pub struct Plugin(pub(crate) Descriptor);
 
 /// A list of addons that one of the installed ones has.
 #[derive(Clone, PartialEq)]

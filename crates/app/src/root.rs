@@ -24,6 +24,7 @@ use crate::{
     caching::Cachings,
     calendar::CalendarPage,
     discover::Discover,
+    door::{Behind, Door},
     frame::{MARGIN, place},
     library::Library,
     look::words,
@@ -31,7 +32,8 @@ use crate::{
     mini::with_hole,
     people::Follows,
     place::Looking,
-    remembered::looks,
+    profiles::Profiles,
+    remembered::habits,
     search::Search,
     settings::{Section, Settings},
     sources::Sources,
@@ -39,8 +41,10 @@ use crate::{
     streams::Found,
     title::TitlePage,
     trakt::{SETTLES, Trakt},
-    update::Updates,
+    tray,
+    update::{self, Updates},
     watch::{Asked, Happened, Watch},
+    who::Who,
     zoom::{self, zoomed},
 };
 
@@ -63,6 +67,8 @@ pub enum Page {
     Account,
     Addons,
     Settings,
+    /// Who's watching.
+    Who,
 }
 
 impl Page {
@@ -80,7 +86,7 @@ impl Page {
     }
 
     /// Opened from the menu at the right: from one to another, the way back stays the same.
-    fn is_in_the_menu(self) -> bool {
+    pub fn is_in_the_menu(self) -> bool {
         self.has_a_way_back() && self != Self::Title
     }
 }
@@ -129,11 +135,15 @@ pub struct Root {
     pub updates: Updates,
     pub sources: Sources,
     pub trakt: Trakt,
+    pub who: Who,
+    pub profiles: Profiles,
     pub later: Later,
     pub caching: Cachings,
     /// How posters are marked, by title, until something changes.
     pub marks: RefCell<HashMap<String, Marks>>,
     pub watch: Option<Entity<Watch>>,
+    /// A link from another program, until somebody says who's watching.
+    pub called: Option<String>,
     /// To play as soon as the one before has let go.
     pub next: Option<Asked>,
     refresh: Option<Task<()>>,
@@ -174,7 +184,7 @@ impl Root {
             board: Board::default(),
             search: Search::new(cx),
             discover: Discover::default(),
-            library: Library::new(bridge.ours().library, looks(&bridge)),
+            library: Library::new(bridge.ours().library, habits(&bridge)),
             library_typed: 0,
             calendar: CalendarPage::default(),
             title: None,
@@ -189,12 +199,15 @@ impl Root {
             looking: Looking::default(),
             addon_page: Addons::default(),
             updates: Updates::new(&folder),
-            sources: Sources::new(&folder),
+            sources: Sources::new(&folder, &bridge.whose()),
             trakt: Trakt::new(&bridge, &folder),
+            who: Who::new(window, cx),
+            profiles: Profiles::new(cx),
             later: Later::default(),
             caching: Cachings::default(),
             marks: RefCell::default(),
             watch: None,
+            called: None,
             next: None,
             refresh: None,
             moved: None,
@@ -205,11 +218,17 @@ impl Root {
         Self::follow_window(window, cx);
         Self::tell_of_crash(&folder, window, cx);
         this.read_profile();
+        this.ask_at_start();
+        this.begin_spotlight();
         this.go_on_caching(window, cx);
         this.rate_posters(cx);
         this.read_board();
         this.bridge.sync();
         this.watch_for_updates(window, cx);
+        if update::take_over(&folder) {
+            this.update_from_source(window, cx);
+        }
+        Self::listen_at(Door::open(Behind::App), window, cx);
         this.refresh_trakt(Duration::ZERO, cx);
         cx.observe_window_activation(window, |this, window, cx| {
             if window.is_window_active() {
@@ -241,6 +260,8 @@ impl Root {
     }
 
     fn hear(&mut self, heard: Vec<Change>, window: &mut Window, cx: &mut Context<Self>) {
+        // Before anything is read or written for whoever it is by now.
+        self.follow_account(window, cx);
         let mut fields: Vec<Field> = vec![];
         let mut events = false;
         for change in heard {
@@ -310,7 +331,11 @@ impl Root {
                     self.go(Page::Board, window, cx);
                 }
             }
-            Event::AddonsPulledFromAPI { .. } => self.refresh_soon(window, cx),
+            Event::ProfileSwitched { .. } => self.is_them(window, cx),
+            Event::AddonsPulledFromAPI { .. } => {
+                self.refresh_soon(window, cx);
+                self.addons_came(window, cx);
+            }
             Event::AddonInstalled { id, .. } | Event::AddonUpgraded { id, .. } => {
                 self.told_of_addon(&id, true, window, cx);
                 self.refresh_soon(window, cx);
@@ -319,10 +344,12 @@ impl Root {
                 self.told_of_addon(&id, false, window, cx);
                 self.refresh_soon(window, cx);
             }
-            Event::Error { error, .. } => {
+            Event::Error { error, source } => {
                 let text = bridge::error_text(&error);
                 tracing::warn!("core: {text}");
-                if std::mem::take(&mut self.account.signing_in) {
+                if matches!(*source, Event::ProfileSwitched { .. }) {
+                    self.isnt_them(text, window, cx);
+                } else if std::mem::take(&mut self.account.signing_in) {
                     self.account.failed = Some(text);
                 } else if !self.account.is_known(&text) {
                     Toast::new("Something didn't work")
@@ -346,7 +373,7 @@ impl Root {
         }));
     }
 
-    fn read_profile(&mut self) {
+    pub fn read_profile(&mut self) {
         let (addons, email) = self
             .bridge
             .read(|model| (model.addons(), model.email().map(str::to_owned)));
@@ -360,25 +387,31 @@ impl Root {
                 self.aiostreams = account.and_then(|account| aiostreams::Client::new(account).ok());
             }
         }
-        if email != self.email {
-            self.forget_caching();
-        }
         (self.addons, self.email) = (addons, email);
         self.tell_trakt();
     }
 
     pub fn busy(&self) -> bool {
-        self.page == Page::Board && self.board.loading()
+        self.who.is_going()
+            || self.page == Page::Board && self.board.loading()
             || self.page == Page::Discover && self.discover.loading()
             || self.page == Page::Calendar && self.calendar.loading()
             || self.page == Page::Search && self.search.waiting() > 0
     }
 
     pub fn go(&mut self, page: Page, window: &mut Window, cx: &mut Context<Self>) {
+        if self.who.is_locked() {
+            return;
+        }
+        if page != Page::Settings {
+            self.open_profiles(false);
+        }
         if !page.has_a_way_back() {
             self.before.clear();
         } else if self.page != page && !(self.page.is_in_the_menu() && page.is_in_the_menu()) {
             self.before.push(match self.page {
+                // Asked for from the page that was there before.
+                Page::Who => Step::Page(Page::Board),
                 Page::Search => Step::Search(self.search.typed().to_owned()),
                 page => Step::Page(page),
             });
@@ -403,7 +436,7 @@ impl Root {
     }
 
     /// What's read only while it's looked at.
-    fn read_page(&mut self) {
+    pub fn read_page(&mut self) {
         match self.page {
             Page::Discover => self.read_discover(),
             Page::Library => self.read_library(),
@@ -415,7 +448,15 @@ impl Root {
         }
     }
 
+    /// Of where it was nothing is left.
+    pub fn leave_steps(&mut self) {
+        self.before.clear();
+    }
+
     pub fn back(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.page == Page::Who {
+            return self.back_from_who(window, cx);
+        }
         if !self.has_a_way_back() || self.page == Page::Title && self.back_to_episodes(cx) {
             return;
         }
@@ -460,11 +501,14 @@ impl Root {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.who.is_locked() {
+            return;
+        }
         let id = title.key().to_owned();
         self.bridge.open_title(&title.kind, &id);
         let film = title.kind == "movie";
         let played = self.bridge.played_of(title.key());
-        let showing = looks(&self.bridge).releases;
+        let showing = habits(&self.bridge).releases;
         let left = self.left_of(&title);
         self.read_trakts_episodes(&title, cx);
         let halfway = left.as_ref().filter(|left| left.at > 0.0);
@@ -499,6 +543,7 @@ impl Root {
     /// Search and Discover have one only if a title's page led there.
     pub fn has_a_way_back(&self) -> bool {
         self.page.has_a_way_back()
+            || self.page == Page::Who
             || matches!(self.page, Page::Search | Page::Discover) && !self.before.is_empty()
     }
 
@@ -622,6 +667,11 @@ impl Root {
     fn finish(&mut self, cx: &mut gpui::App) {
         self.save_position(cx);
         self.change_all_now();
+        self.note_active();
+        tray::note(&self.bridge);
+        if self.updates.goes_on() && tray::comes() {
+            update::hand_over(self.settings.folder());
+        }
         self.bridge.finish();
     }
 
@@ -669,6 +719,9 @@ impl Root {
 
     fn key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let key = &event.keystroke;
+        if self.who.is_locked() && key.key != "f11" {
+            return;
+        }
         match key.key.as_str() {
             "escape" if self.has_a_way_back() => {
                 if self.passes_escape {
@@ -747,9 +800,13 @@ impl Root {
             self.focus.focus(window, cx);
         }
         let t = cx.theme().tokens;
+        let here = |this: &mut Self| this.who.touched = chrono::Utc::now();
         let whole = words(div())
             .relative()
             .size_full()
+            .on_mouse_move(cx.listener(move |this, _, _, _| here(this)))
+            .capture_any_mouse_down(cx.listener(move |this, _, _, _| here(this)))
+            .capture_key_down(cx.listener(move |this, _, _, _| here(this)))
             .text_color(t.foreground.color(1.0));
         if let Some(watch) = &self.watch
             && !watch.read(cx).is_small()
@@ -772,6 +829,7 @@ impl Root {
             Page::Account => self.account_page(window, cx),
             Page::Addons => self.addons_page(window, cx),
             Page::Settings => self.settings_page(window, cx),
+            Page::Who => self.who_page(window, cx),
         };
         let which = match (&self.page, &self.title) {
             (Page::Title, Some(title)) => format!("title {}", title.title.id),
@@ -797,6 +855,7 @@ impl Root {
             )
             .child(self.rating_dialog(window, cx))
             .child(self.about_dialog(window, cx))
+            .child(self.pin_dialog(window, cx))
             .into_any_element();
         let whole = whole
             .track_focus(&self.focus)

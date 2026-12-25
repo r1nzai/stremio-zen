@@ -42,15 +42,17 @@ impl Store {
     }
 
     fn path(&self, key: &str) -> PathBuf {
-        let name: String = key
-            .chars()
-            .map(|c| match c {
-                'a'..='z' | 'A'..='Z' | '0'..='9' | '_' | '-' => c,
-                _ => '_',
-            })
-            .collect();
-        self.folder.join(name).with_extension("json")
+        self.folder.join(safe(key)).with_extension("json")
     }
+}
+
+/// For a file's name.
+pub fn safe(name: &str) -> String {
+    let safe = |c| match c {
+        'a'..='z' | 'A'..='Z' | '0'..='9' | '_' | '-' => c,
+        _ => '_',
+    };
+    name.chars().map(safe).collect()
 }
 
 /// What a file is worth.

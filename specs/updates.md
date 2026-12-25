@@ -42,6 +42,8 @@ Cargo counts what was built before as done from the start (*confirmed*, 1.100): 
 
 **Cancel, and closing the app.** Two things are finished once they're begun: moving the checkout, which would leave git's own lock behind, and the swap. Closing waits for them, and ends the rest. What was built so far is kept, so the next one goes on from there.
 
+Since 0.19.0 closing hands the build on to the icon beside the clock, if that stays: this copy ends what runs, and the icon's goes on from there ([tray.md](tray.md#updates)).
+
 **A failure** is a sentence that says what to do, for: no Git, no Rust, no C++ tools, a Rust that's too old, the network, a sign-in, an SSH key or a host that isn't known, a full disk, no memory left, a folder of another Windows account, and what the checkout itself doesn't allow. Anything else is the first error of git or cargo. *Open the log* has all they said (`update.log` in the data folder, without the passwords that web addresses can hold).
 
 **The script stays**, for updating by hand and for versions up to 0.16.1, which start it in a window. Both hold the same lock.

@@ -2,7 +2,7 @@
 //! are for the rows, posters and panels that Zen doesn't have, so that they look like its own.
 //! What departs from Zen's look, and why, is listed in specs/design.md under "Zen's look".
 
-use gpui::{App, Pixels, Styled, black, px};
+use gpui::{App, Hsla, Pixels, Styled, black, px, white};
 use zen::{ActiveTheme, GlassExt};
 
 /// What's pressed: a row, a poster, a button. As Zen's buttons, fields and menu items.
@@ -28,7 +28,22 @@ pub fn words<E: Styled>(whole: E) -> E {
         .line_height(px(20.0))
 }
 
+/// What stands on a film or a picture is written in this: Zen's grey is for a page. Zen's buttons
+/// go to white when they're pointed at.
+pub fn ink() -> Hsla {
+    white().opacity(0.9)
+}
+
 pub trait OnPicture: Styled + Sized {
+    /// Under buttons that stand on a picture, one or a few together: dark enough for them where
+    /// it's white, and with a light edge for where it's black.
+    fn behind_buttons(self, cx: &App) -> Self {
+        self.rounded(round(cx))
+            .bg(black().opacity(0.66))
+            .border_1()
+            .border_color(white().opacity(0.24))
+    }
+
     /// Zen's glass for what stands on a picture, darker than on a page: the film isn't drawn by
     /// the app, so there's nothing to blur, and it can be white.
     fn on_picture(self, cx: &App) -> Self {
