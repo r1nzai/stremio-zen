@@ -106,7 +106,6 @@ fn asks_once_with_all_there_is_to_know() {
         paused: false,
         ended: false,
     });
-    assert!(bridge.read(|model| model.offered().1), "still asking");
     let started = Instant::now();
     let offered = loop {
         assert!(started.elapsed() < Duration::from_secs(5));

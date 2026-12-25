@@ -106,6 +106,7 @@ Built in 0.18.0. Seen on Linux with the made-up addons and account, unless it sa
 - **Search**: what was searched before; links to a title, an addon or a video.
 - **The player**: Windows' media panel and the media keys (*only built, for the PC to try*), a clock with when it ends, twice the speed while the mouse is held, the loading speed, only the languages wanted, the outline's colour, saving subtitles, one's own `mpv.conf`, what it's about and who is in it, NVIDIA's upscaling (*only built, for the PC to try*).
 - **The app**: everything larger or smaller, the official app's keys without Ctrl, a search for settings, Stremio's pages for the account, an addon's link, the calendar's link.
+- **Found on the way**: a title with less than a minute left said "0 min left" on Board.
 
 ## Next
 
@@ -113,7 +114,7 @@ Built in 0.18.0. Seen on Linux with the made-up addons and account, unless it sa
 2. From that: keep the two windows, or the one-line change in the GPUI fork ([player.md](player.md)); and tighten the targets in [00-bar.md](00-bar.md).
 3. Everything asked for was to reach the PC in one version. So `main` went from 0.5.1 to 0.11.1 at once, with every row above without "phase 8". All of it is built and was tried together on 2026-12-24: on Linux, hundreds of random keys and clicks while playing, and the player opened and closed ten times over without memory growing; and under Wine every test but those that need libmpv, and the one that reads the process's memory, which Wine doesn't tell. 
 4. **The installer went first**, in 0.12.0, and the rest reached the installed copy together as 0.13.0: Discover, Settings, addons, streams from other addons. Tried together on 2026-12-24: about 1,500 random clicks and keys over all pages on Linux and more on the Windows build under Wine, without a crash.
-   0.15.0, with AIOStreams' settings, the calendar and picture in picture, had about 1,000 random clicks and keys on Linux and as many with the Windows build under Wine, a fifth of them with the small window out. 0.16.0 had about 700 on Linux and 250 with the Windows build.
+   0.15.0, with AIOStreams' settings, the calendar and picture in picture, had about 1,000 random clicks and keys on Linux and as many with the Windows build under Wine, a fifth of them with the small window out. 0.16.0 had about 700 on Linux and 250 with the Windows build. 0.18.0 had about 460 on Linux and 260 with the Windows build, the new keys and sizes among them, and a film played with everything at 125%.
 5. Watching something with 0.16.0 or later on the PC, and it's checked that Trakt has it once. An own Trakt app only for what it adds.
 6. Settings, AIOStreams with the password of a real one, once. Then the same for the made-up AIOStreams.
 7. The video and the rest of the app are to move as one when the window is minimized, maximized or sized. Since 0.16.0 neither animates while something plays. The real answer is one window. The GPUI fork has the line for it since `caabd72`, but Zen 0.58.0 still pins `a5c5dc39` from before it, and the app has to use the GPUI that Zen uses. So it waits for a Zen version that pins the newer one ([player.md](player.md#moving-together-and-one-window)).

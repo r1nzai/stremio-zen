@@ -174,9 +174,7 @@ impl Place {
         let left = self.left();
         Resume {
             title: self.title.clone(),
-            minutes_left: self.minutes.filter(|_| left.at > 0.0).map(|minutes| {
-                (f64::from(minutes) * (1.0 - self.share.unwrap_or(0.0))).round() as u32
-            }),
+            minutes_left: self.minutes.filter(|_| left.at > 0.0).and(left.minutes()),
             video: left.video,
             progress: left.progress,
             new_episodes: 0,

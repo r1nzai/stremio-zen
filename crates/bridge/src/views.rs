@@ -20,11 +20,7 @@ use stremio_core::{
 use stremio_watched_bitfield::WatchedBitField;
 use url::Url;
 
-use crate::{
-    AppModel, Credits, DesktopEnv, Named, Rows,
-    credits::Links,
-    watching::{Left, left},
-};
+use crate::{AppModel, Credits, DesktopEnv, Named, Rows, credits::Links, watching::left};
 
 /// Something to watch, as a poster shows it.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -572,21 +568,13 @@ fn trailer(stream: &Stream) -> Option<Url> {
 }
 
 fn resume(item: &LibraryItem, new_episodes: usize) -> Resume {
-    let state = &item.state;
-    let Left {
-        video,
-        at,
-        progress,
-        when,
-        ..
-    } = left(item);
+    let left = left(item);
     Resume {
-        when,
-        video,
-        progress,
-        at,
-        minutes_left: (state.duration > 0)
-            .then(|| (state.duration.saturating_sub(state.time_offset) / 60_000) as u32),
+        minutes_left: left.minutes(),
+        when: left.when,
+        video: left.video,
+        progress: left.progress,
+        at: left.at,
         new_episodes,
         title: of_item(item),
     }
