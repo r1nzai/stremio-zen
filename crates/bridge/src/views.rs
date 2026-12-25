@@ -341,14 +341,13 @@ fn rows(catalogs: &CatalogsWithExtra, which: Rows, ctx: &Ctx) -> Vec<Row> {
                 .addons
                 .iter()
                 .find(|addon| addon.transport_url == first.request.base);
-            let name = addon
-                .and_then(|addon| {
-                    addon
-                        .manifest
-                        .catalogs
-                        .iter()
-                        .find(|catalog| catalog.id == path.id && catalog.r#type == path.r#type)
-                })
+            let catalog = addon.and_then(|addon| {
+                let mut catalogs = addon.manifest.catalogs.iter();
+                catalogs.find(|catalog| catalog.id == path.id && catalog.r#type == path.r#type)
+            });
+            let has_pages = catalog
+                .is_some_and(|catalog| catalog.extra.iter().any(|extra| extra.name == "skip"));
+            let name = catalog
                 .and_then(|catalog| {
                     // As the account calls it, if it was given another name there.
                     let theirs = ctx.content_settings.catalog_title(&group, addon?, catalog);
@@ -375,11 +374,12 @@ fn rows(catalogs: &CatalogsWithExtra, which: Rows, ctx: &Ctx) -> Vec<Row> {
                             titles.extend(page.into_iter().flatten().map(title));
                             given += page.map_or(0, Vec::len);
                             // Some give the first again and again.
-                            more = titles.kept.len() > before;
+                            more = has_pages && titles.kept.len() > before;
                         }
                         let count = titles.kept.len();
                         let last = pages.last().and_then(|page| page.content.as_ref()?.ready());
-                        short = count < ENOUGH
+                        short = has_pages
+                            && count < ENOUGH
                             && count < given
                             && pages.len() < PAGES
                             && last.is_some_and(|last| !last.is_empty());

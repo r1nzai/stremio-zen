@@ -738,7 +738,8 @@ impl Watch {
             let Ok(Ok(Some(to))) = asked.await else {
                 return;
             };
-            let kept = std::fs::copy(&from, &to);
+            let copies = cx.background_spawn(async move { std::fs::copy(&from, &to) });
+            let kept = copies.await;
             let _ = this.update(cx, |this, cx| {
                 let says = match kept {
                     Ok(_) => "Subtitles saved".to_owned(),

@@ -130,7 +130,7 @@ Two panes side by side, each scrolling by itself, in a window from 1000 px wide:
 - **Main button**: *Play*, *Resume*, or *Play S2 E5*. Under it, small: what will play. Beside it, as icons with tooltips: the trailer, the library, watched, like, love, and Trakt's.
 - **Who made it and who is in it** ([below](#cast-and-crew)).
 - **Pressing a fact goes there**: the rating to IMDb, a genre to Discover.
-- **What it's about**, two lines; *More* has all of it, with everybody, awards, the country and the links.
+- **What it's about**, three lines; *More* has all of it, with everybody, awards, the country and the links.
 - Episodes: still, number and name, two lines of what happens, date. One that isn't out yet is dimmed. Double click plays. Each has a tick to mark it as watched ([browse.md](browse.md#right-click)). A begun one says how much is left.
 - **Finding an episode** (0.18.0): by name, number, "s2e30" or day, over all seasons. *Go to S2 E30* is there when the one to go on with isn't in view.
 - **What isn't watched yet can be blurred**, its picture alone (Settings, Playback).
@@ -140,7 +140,7 @@ Two panes side by side, each scrolling by itself, in a window from 1000 px wide:
 
 Asked for on 2026-12-25; since 0.18.0. In code: `bridge/src/credits.rs`, `title/about.rs`, `people.rs`.
 
-- **From what the title's addon already sends**, with nothing new asked for and no key. Core keeps an addon's `links` by category, which is where Cinemeta has actors, directors and writers, each with a search as its link (*inferred* from core and the shell; to be seen on the PC). Core drops older fields such as `cast`, `director` and `writer`, so they're read from the answer itself, on disk. AIOMetadata's `app_extras.cast` has photos and roles; how its fields are named is *inferred* from its issues, so they're read tolerantly.
+- **From what the title's addon already sends**, with nothing new asked for and no key. Core keeps an addon's `links` by category, which is where Cinemeta has actors, directors and writers, each with a search as its link (*inferred* from core and the shell; to be seen on the PC). Core drops older fields such as `cast`, `director` and `writer`, so they're read out of the answer itself as it comes in. AIOMetadata's `app_extras.cast` has photos and roles; how its fields are named is *inferred* from its issues, so they're read tolerantly.
 - *Directed by* and *Written by* are one line. Those who are in it follow under it: faces with their roles where there are photos, or else names. One line in the page; *More* has all of them.
 - **A name opens a search for it**, as in the official app, and Back is the page again, where it was.
 - **Nothing sent, nothing shown**: no heading, and the episodes move up.

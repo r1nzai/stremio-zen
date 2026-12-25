@@ -7,6 +7,7 @@
 use std::collections::VecDeque;
 
 use percent_encoding::percent_decode_str;
+use serde::Deserialize;
 use serde_json::Value;
 use stremio_core::{
     constants::CATALOG_RESOURCE_NAME,
@@ -182,12 +183,10 @@ impl Told {
         if !url.path().contains("/meta/") {
             return;
         }
-        let Ok(answer) = serde_json::from_slice::<Value>(body) else {
-            return;
-        };
         let key = url.to_string();
         self.0.retain(|(there, _)| *there != key);
-        let credits = credits(&answer["meta"]);
+        let answer = serde_json::from_slice::<Answer>(body);
+        let credits = answer.map_or_else(|_| Credits::default(), |answer| credits(answer.meta));
         if !credits.is_empty() {
             self.0.push_front((key, credits));
             self.0.truncate(TOLD);
@@ -221,17 +220,41 @@ fn address(request: &ResourceRequest) -> Option<String> {
     Some(Url::parse(&(whole + &encoded.join("/"))).ok()?.to_string())
 }
 
-fn credits(meta: &Value) -> Credits {
-    let from = |of: &Value, names: [&str; 2]| {
-        let found = names.map(|name| people(&of[name]));
-        found.into_iter().find(|found| !found.is_empty())
+/// Hundreds of episodes may come with it, which aren't read here.
+#[derive(Deserialize)]
+struct Answer {
+    meta: Said,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(default)]
+struct Said {
+    directors: Value,
+    director: Value,
+    writers: Value,
+    writer: Value,
+    cast: Value,
+    actors: Value,
+    app_extras: Value,
+}
+
+fn credits(meta: Said) -> Credits {
+    let either = |one: &Value, other: &Value| {
+        let found = people(one);
+        if found.is_empty() {
+            people(other)
+        } else {
+            found
+        }
     };
-    let read = |of: &Value| Credits {
-        directors: from(of, ["directors", "director"]).unwrap_or_default(),
-        writers: from(of, ["writers", "writer"]).unwrap_or_default(),
-        cast: from(of, ["cast", "actors"]).unwrap_or_default(),
+    let read = |of: &Said| Credits {
+        directors: either(&of.directors, &of.director),
+        writers: either(&of.writers, &of.writer),
+        cast: either(&of.cast, &of.actors),
     };
-    read(&meta["app_extras"]).or(read(meta))
+    let plain = read(&meta);
+    let extras: Said = serde_json::from_value(meta.app_extras).unwrap_or_default();
+    read(&extras).or(plain)
 }
 
 /// A list of names, of names with more about them, or names in one text.
@@ -273,6 +296,10 @@ mod tests {
 
     use super::*;
 
+    fn credits(meta: Value) -> Credits {
+        super::credits(serde_json::from_value(meta).unwrap())
+    }
+
     fn names(people: &[Person]) -> Vec<&str> {
         people.iter().map(|person| &*person.name).collect()
     }
@@ -287,14 +314,14 @@ mod tests {
     #[test]
     fn reads_names_roles_and_photos_wherever_they_are() {
         // As Cinemeta has them.
-        let plain = credits(&json!({
+        let plain = credits(json!({
             "director": ["A One"], "writer": "B Two, C Three", "cast": ["D Four", "E Five", "D Four"],
         }));
         assert_eq!(names(&plain.directors), ["A One"]);
         assert_eq!(names(&plain.writers), ["B Two", "C Three"]);
         assert_eq!(names(&plain.cast), ["D Four", "E Five"]);
         // As AIOMetadata has them, with less in the old places.
-        let rich = credits(&json!({
+        let rich = credits(json!({
             "cast": ["D Four"], "writer": ["B Two"],
             "app_extras": {"cast": [
                 {"name": "D Four", "character": "The baker", "photo": "https://pictures.example/4.jpg"},
@@ -306,7 +333,7 @@ mod tests {
         assert_eq!(rich.cast[0].role.as_deref(), Some("The baker"));
         assert!(rich.cast[0].photo.is_some() && rich.cast[1].photo.is_none());
         assert_eq!(names(&rich.writers), ["B Two"]);
-        assert!(credits(&json!({"cast": null, "director": "N/A"})).is_empty());
+        assert!(credits(json!({"cast": null, "director": "N/A"})).is_empty());
     }
 
     #[test]

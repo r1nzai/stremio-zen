@@ -290,15 +290,18 @@ impl Root {
         };
         let was = page.details.is_some();
         page.details = self.bridge.read(|model| model.details());
-        let is_no_film = match &page.details {
-            Some(Ok(details)) => details.title.kind != page.title.kind,
-            Some(Err(_)) => true,
-            None => false,
+        let kind = match &page.details {
+            Some(Ok(details)) => Some(&*details.title.kind),
+            // There's no such film.
+            Some(Err(_)) => Some("series"),
+            None => None,
         };
-        if page.guessed && is_no_film {
-            let id = page.title.key().to_owned();
+        if page.guessed
+            && let Some(kind) = kind.filter(|kind| *kind != page.title.kind)
+        {
+            let title = Title::unknown(kind.to_owned(), page.title.key().to_owned());
             self.title = None;
-            return self.open(Title::unknown("series".into(), id), None, window, cx);
+            return self.open(title, None, window, cx);
         }
         // It was opened by its id alone.
         if page.title.name.is_empty()

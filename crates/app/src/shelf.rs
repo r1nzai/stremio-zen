@@ -36,8 +36,10 @@ impl Shelf {
     /// Whether there's less than two screenfuls to come, going by how it was drawn last.
     pub fn is_near_the_end(&self) -> bool {
         let wide = self.scroll.bounds().size.width;
-        let left = self.scroll.max_offset().x + self.scroll.offset().x;
-        wide > px(0.0) && self.scroll.offset().x < px(0.0) && left < wide * 2.0
+        let (most, at) = (self.scroll.max_offset().x, self.scroll.offset().x);
+        // One that all fits has nowhere to scroll to.
+        let moved = at < px(0.0) || most <= px(0.0);
+        wide > px(0.0) && moved && most + at < wide * 2.0
     }
 
     /// A screenful further, `ahead` or back, ending on a whole item.
