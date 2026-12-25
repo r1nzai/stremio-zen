@@ -1,0 +1,248 @@
+//! The player as it has the whole window: the picture, and the controls over it.
+
+use gpui::{
+    Context, ExternalPaths, FontWeight, IntoElement, Render, ScrollDelta, ScrollEvent, Window,
+    WindowControlArea, black, div, linear_color_stop, linear_gradient, prelude::*, px, white,
+};
+use player::{Failure, Phase};
+use zen::{Button, ButtonVariant, Icon, IconName, Spinner, TextSize, ZenTextExt};
+
+use super::{BAR, FADE, Happened, PATIENCE, Watch};
+use crate::{
+    card::{look, picture},
+    frame::{TOP, icon_button, window_buttons},
+    look::{OnPicture, round},
+};
+
+impl Render for Watch {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if self.is_out_in(window) {
+            return self.alone(window, cx);
+        }
+        if self.mini.is_some() {
+            return self.small(window, cx);
+        }
+        #[cfg(windows)]
+        if let Some(under) = &self.under {
+            under.place(None);
+        }
+        self.tabbed_to = window.last_input_was_keyboard() && !self.focus.is_focused(window);
+        let view = window.viewport_size();
+        let state = &self.state;
+        // Until there's a picture, the title's own; once there is, nothing in front of it.
+        let covered = self.player.is_none() || matches!(state.phase, Phase::Idle | Phase::Loading);
+        let failed = match &state.phase {
+            Phase::Failed(failure) => Some(failure.reason()),
+            _ => None,
+        };
+        let broke = matches!(state.phase, Phase::Failed(Failure::Broke));
+        #[cfg(windows)]
+        self.stand_in(!covered && failed.is_none(), cx);
+        let still = (covered || failed.is_some())
+            .then_some(self.asked.backdrop.as_ref())
+            .flatten()
+            .map(|link| look(&self.art, link, view, window, cx))
+            .and_then(|look| picture(look, view, px(0.0)));
+        let waits = self.waiting_since.is_some_and(|since| {
+            let long = since.elapsed() > PATIENCE;
+            if !long {
+                window.request_animation_frame();
+            }
+            long
+        }) && self.player.is_some()
+            && failed.is_none();
+        let controls = self.controls || covered || failed.is_some();
+        let seen = if controls { 1.0 } else { 0.0 };
+        let lifted = if controls && !covered {
+            (f64::from(BAR) + 12.0) / f64::from(view.height) * 100.0
+        } else {
+            0.0
+        };
+        if lifted != self.lifted {
+            self.lifted = lifted;
+            self.look();
+        }
+        let top = div()
+            .id("above")
+            // What's under a bar isn't pressed with it.
+            .occlude()
+            .absolute()
+            .top_0()
+            .left_0()
+            .right_0()
+            .h(px(TOP * 2.0))
+            .flex()
+            .items_start()
+            .bg(linear_gradient(
+                180.0,
+                linear_color_stop(black().opacity(0.72), 0.0),
+                linear_color_stop(black().opacity(0.0), 1.0),
+            ))
+            .transition(FADE, zen::ease::out())
+            .opacity(seen)
+            .child(
+                div()
+                    .w_full()
+                    .h(px(TOP))
+                    .pl(px(16.0))
+                    .flex()
+                    .items_center()
+                    .gap(px(12.0))
+                    .window_control_area(WindowControlArea::Drag)
+                    .child(
+                        icon_button("leave", "Back", Icon::new(IconName::ArrowLeft))
+                            .on_click(cx.listener(|this, _, window, cx| this.leave(window, cx))),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .child(
+                                div()
+                                    .truncate()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .child(self.asked.name.clone()),
+                            )
+                            .child(
+                                div()
+                                    .truncate()
+                                    .text(TextSize::Xs)
+                                    .text_color(white().opacity(0.66))
+                                    .child(self.asked.about.clone()),
+                            ),
+                    )
+                    .child(window_buttons(white(), window)),
+            );
+        div()
+            .id("watch")
+            .relative()
+            .size_full()
+            .text_color(white())
+            .track_focus(&self.focus)
+            .capture_key_down(cx.listener(Self::arrow))
+            .on_key_down(cx.listener(Self::key))
+            .on_key_up(cx.listener(Self::key_up))
+            .on_drop(cx.listener(|this, paths: &ExternalPaths, _, cx| {
+                if let Some(path) = paths.paths().first() {
+                    this.open_file(path.clone(), cx);
+                }
+            }))
+            .when(covered || failed.is_some(), |whole| whole.bg(black()))
+            .children(still.map(|still| {
+                div()
+                    .absolute()
+                    .inset_0()
+                    .child(still)
+                    .child(div().absolute().inset_0().bg(black().opacity(0.55)))
+            }))
+            .child(
+                div()
+                    .id("picture")
+                    .absolute()
+                    .inset_0()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .on_scroll(cx.listener(|this, event: &ScrollEvent, _, cx| {
+                        let lines = event.delta.pixel_delta(px(1.0)).y;
+                        // A wheel's notch is three lines or so, and a touchpad tells of pixels.
+                        let by = match event.delta {
+                            ScrollDelta::Lines(_) => f64::from(lines).signum() * 5.0,
+                            ScrollDelta::Pixels(_) => f64::from(lines) / 10.0,
+                        };
+                        if lines != px(0.0) {
+                            this.volume_by(by, cx);
+                        }
+                    }))
+                    .on_click(cx.listener(|this, event: &gpui::ClickEvent, window, cx| {
+                        // The second click of two takes back what the first did.
+                        this.pause(cx);
+                        if event.click_count() == 2 {
+                            window.toggle_fullscreen();
+                        }
+                    }))
+                    .children(waits.then(|| Spinner::new().size(px(44.0)).color(white())))
+                    .children(failed.map(|why| {
+                        div()
+                            .flex()
+                            .flex_col()
+                            .items_center()
+                            .gap(px(16.0))
+                            .child(div().text(TextSize::Xl).child(if broke {
+                                "The stream broke off"
+                            } else {
+                                "This one doesn't play"
+                            }))
+                            .child(div().text_color(white().opacity(0.7)).child(why))
+                            .child(
+                                div()
+                                    .flex()
+                                    .gap(px(8.0))
+                                    .children(broke.then(|| {
+                                        Button::new("again").child("Go on").on_click(cx.listener(
+                                            |_, _, _, cx| {
+                                                cx.emit(Happened::Again);
+                                            },
+                                        ))
+                                    }))
+                                    .child(
+                                        Button::new("another")
+                                            .when(broke, |b| b.variant(ButtonVariant::Outline))
+                                            .child("Choose another")
+                                            .on_click(cx.listener(|this, _, window, cx| {
+                                                this.close(window, cx);
+                                            })),
+                                    ),
+                            )
+                    })),
+            )
+            .child(top)
+            .child(self.hear_pointer(cx))
+            .children(self.waiting_for(cx))
+            .children(self.side_panel(window, cx))
+            .children(self.up_next_card(window, cx))
+            .children(self.skip_button(cx))
+            .children(self.did.as_ref().map(|did| {
+                div()
+                    .absolute()
+                    .top(px(TOP + 36.0))
+                    .left_0()
+                    .right_0()
+                    .flex()
+                    .justify_center()
+                    .child(
+                        div()
+                            .h(px(40.0))
+                            .px(px(16.0))
+                            .flex()
+                            .items_center()
+                            .gap(px(10.0))
+                            .rounded(round(cx))
+                            .on_picture(cx)
+                            .tabular_nums()
+                            .font_weight(FontWeight::MEDIUM)
+                            .child(did.icon.clone().size(px(18.0)))
+                            .child(did.text.clone()),
+                    )
+            }))
+            .when(
+                !covered && !matches!(self.state.phase, Phase::Failed(_)),
+                |whole| {
+                    whole.child(
+                        div()
+                            .id("below")
+                            .occlude()
+                            .absolute()
+                            .left_0()
+                            .right_0()
+                            .bottom_0()
+                            .h(px(BAR))
+                            .transition(FADE, zen::ease::out())
+                            .opacity(seen)
+                            .child(self.bar(window, cx)),
+                    )
+                },
+            )
+            .into_any_element()
+    }
+}

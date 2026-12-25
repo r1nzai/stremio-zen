@@ -23,7 +23,7 @@ pub struct Kept {
 }
 
 impl Kept {
-    /// Whether each word of `looked_for`, itself [`plain_name`]d, begins one of its name's.
+    /// Whether each word of `looked_for`, itself made [`plain`], begins one of its name's.
     pub fn is_called(&self, looked_for: &str) -> bool {
         let words = looked_for
             .split(' ')
@@ -56,11 +56,6 @@ impl Order {
             Self::Most => all.sort_by(|a, b| (b.times, &a.plain).cmp(&(a.times, &b.plain))),
         }
     }
-}
-
-/// As [`Kept::plain`] has it.
-pub fn plain_name(name: &str) -> String {
-    plain(name)
 }
 
 impl Bridge {
@@ -136,10 +131,10 @@ mod tests {
     fn is_found_by_the_beginnings_of_its_words() {
         let wire = kept("The Wire", 0, 0);
         for typed in ["the", "The W", "wir", "Wire"] {
-            assert!(wire.is_called(&plain_name(typed)), "{typed}");
+            assert!(wire.is_called(&plain(typed)), "{typed}");
         }
-        assert!(!wire.is_called(&plain_name("ire")));
-        assert!(kept("Élite: Short Stories", 0, 0).is_called(&plain_name("sto elite")));
+        assert!(!wire.is_called(&plain("ire")));
+        assert!(kept("Élite: Short Stories", 0, 0).is_called(&plain("sto elite")));
         assert!(wire.is_called(""));
     }
 }

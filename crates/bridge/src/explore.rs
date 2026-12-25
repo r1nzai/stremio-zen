@@ -14,7 +14,7 @@ use stremio_core::{
 
 use crate::{
     AppModel, Bridge, Field, Title,
-    views::{Once, kind_name, title, wrong},
+    views::{Once, capital, kind_name, title, wrong},
 };
 
 /// A catalog, and how it's narrowed. It can hold a password: not for the log.
@@ -233,12 +233,6 @@ fn carried(extra: &[ExtraValue], catalog: &ManifestCatalog) -> Option<Vec<ExtraV
         }
     }
     Some(kept)
-}
-
-fn capital(text: &str) -> String {
-    let mut letters = text.chars();
-    let first = letters.next().map(char::to_uppercase);
-    first.into_iter().flatten().chain(letters).collect()
 }
 
 impl Bridge {

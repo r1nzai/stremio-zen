@@ -13,7 +13,7 @@ use gpui::{
     AnyElement, App, Div, FocusHandle, IntoElement, KeyDownEvent, Pixels, ScrollHandle,
     SharedString, Window, div, point, prelude::*, px,
 };
-use zen::{ScrollArea, Skeleton, virtual_rows};
+use zen::{ScrollArea, Skeleton, VirtualList, virtual_rows};
 
 use crate::{
     card,
@@ -46,6 +46,27 @@ struct Laid {
     /// A line's height, and what's above the first.
     line: f32,
     head: f32,
+}
+
+/// What's above the posters of Library and Discover: their choices, in one line or two.
+pub fn head_height(one_line: bool) -> f32 {
+    if one_line { 100.0 } else { 152.0 }
+}
+
+/// [`virtual_rows`] of a list that starts lower on its page, at most `above`: so much more is
+/// drawn over those in view.
+pub fn rows_below(
+    above: Pixels,
+    scroll: &ScrollHandle,
+    count: usize,
+    height: Pixels,
+    window: &Window,
+) -> VirtualList {
+    let mut rows = virtual_rows(scroll, count, height, window);
+    let more = (above / height).ceil() as usize;
+    rows.range.start = rows.range.start.saturating_sub(more);
+    rows.before = height * rows.range.start as f32;
+    rows
 }
 
 /// How many posters fit in `room`, and how wide and high each is: a little wider than a poster

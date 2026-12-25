@@ -1,6 +1,9 @@
 //! One list from every addon's search results, each title once (specs/00-bar.md, B2).
 
-use std::collections::{HashMap, HashSet};
+use std::{
+    collections::{HashMap, HashSet},
+    hash::Hash,
+};
 
 use unicode_normalization::UnicodeNormalization;
 
@@ -17,12 +20,13 @@ pub struct Merged {
 }
 
 /// `rows` in the order the addons are installed, each with its results in the addon's own order.
-pub fn merge(query: &str, rows: &[Vec<Title>]) -> Vec<Merged> {
+pub fn merge(query: &str, rows: &[impl AsRef<[Title]>]) -> Vec<Merged> {
     let entries: Vec<Entry> = rows
         .iter()
         .enumerate()
         .flat_map(|(row, titles)| {
-            titles.iter().enumerate().map(move |(rank, title)| Entry {
+            let titles = titles.as_ref().iter().enumerate();
+            titles.map(move |(rank, title)| Entry {
                 title,
                 name: plain(&title.name),
                 row,
@@ -33,12 +37,12 @@ pub fn merge(query: &str, rows: &[Vec<Title>]) -> Vec<Merged> {
 
     let mut groups = Groups::new(&entries);
     // Ids are certain.
-    groups.join_same(|entry| Some((entry.title.kind.clone(), entry.title.id.clone())));
-    groups.join_same(|entry| entry.title.imdb.clone());
+    groups.join_same(|entry| Some((&entry.title.kind, &entry.title.id)));
+    groups.join_same(|entry| entry.title.imdb.as_ref());
     // A name and a year are nearly so, unless two IMDb ids say otherwise.
     groups.join_same(|entry| {
         let year = entry.title.year?;
-        (!entry.name.is_empty()).then(|| (kind(entry), entry.name.clone(), year))
+        (!entry.name.is_empty()).then(|| (is_film(entry), &entry.name, year))
     });
     // Without a year, only when there's nothing else it could be.
     for at in 0..entries.len() {
@@ -48,7 +52,7 @@ pub fn merge(query: &str, rows: &[Vec<Title>]) -> Vec<Merged> {
         }
         let same: HashSet<usize> = (0..entries.len())
             .filter(|&other| {
-                entries[other].name == entry.name && kind(&entries[other]) == kind(entry)
+                entries[other].name == entry.name && is_film(&entries[other]) == is_film(entry)
             })
             .map(|other| groups.root(other))
             .filter(|&root| root != groups.root(at))
@@ -118,7 +122,7 @@ struct Entry<'a> {
 }
 
 /// Films apart from everything with episodes: addons call the latter series, anime, tv or show.
-fn kind(entry: &Entry) -> bool {
+fn is_film(entry: &Entry) -> bool {
     entry.title.kind == "movie"
 }
 
@@ -147,7 +151,7 @@ fn closeness(name: &str, query: &str) -> u8 {
 }
 
 /// A name without what addons write differently: case, accents, punctuation, "The" in front.
-pub(crate) fn plain(name: &str) -> String {
+pub fn plain(name: &str) -> String {
     let letters: String = name
         .replace('&', " and ")
         .nfd()
@@ -163,31 +167,19 @@ pub(crate) fn plain(name: &str) -> String {
 }
 
 /// Which entries are the same title: each points at one like it, the last at itself.
-struct Groups {
+struct Groups<'a> {
+    entries: &'a [Entry<'a>],
     parent: Vec<usize>,
     /// The IMDb id of each root's group, once one of them has one.
-    imdb: Vec<Option<String>>,
-    entries: Vec<EntryKeys>,
+    imdb: Vec<Option<&'a str>>,
 }
 
-#[derive(Clone)]
-struct EntryKeys {
-    title: Title,
-    name: String,
-}
-
-impl Groups {
-    fn new(entries: &[Entry]) -> Self {
+impl<'a> Groups<'a> {
+    fn new(entries: &'a [Entry<'a>]) -> Self {
         Self {
+            entries,
             parent: (0..entries.len()).collect(),
-            imdb: entries.iter().map(|e| e.title.imdb.clone()).collect(),
-            entries: entries
-                .iter()
-                .map(|e| EntryKeys {
-                    title: e.title.clone(),
-                    name: e.name.clone(),
-                })
-                .collect(),
+            imdb: entries.iter().map(|e| e.title.imdb.as_deref()).collect(),
         }
     }
 
@@ -201,25 +193,18 @@ impl Groups {
     /// Two different IMDb ids are two titles, whatever else agrees.
     fn join(&mut self, a: usize, b: usize) {
         let (a, b) = (self.root(a), self.root(b));
-        if a == b || matches!((&self.imdb[a], &self.imdb[b]), (Some(x), Some(y)) if x != y) {
+        if a == b || matches!((self.imdb[a], self.imdb[b]), (Some(x), Some(y)) if x != y) {
             return;
         }
         let (first, second) = (a.min(b), a.max(b));
         self.parent[second] = first;
-        self.imdb[first] = self.imdb[first].take().or(self.imdb[second].take());
+        self.imdb[first] = self.imdb[first].or(self.imdb[second]);
     }
 
-    fn join_same<K: std::hash::Hash + Eq>(&mut self, key: impl Fn(&Entry) -> Option<K>) {
+    fn join_same<K: Hash + Eq>(&mut self, key: impl Fn(&'a Entry<'a>) -> Option<K>) {
         let mut seen: HashMap<K, Vec<usize>> = HashMap::new();
-        for at in 0..self.entries.len() {
-            let EntryKeys { title, name } = self.entries[at].clone();
-            let entry = Entry {
-                title: &title,
-                name,
-                row: 0,
-                rank: 0,
-            };
-            if let Some(key) = key(&entry) {
+        for (at, entry) in self.entries.iter().enumerate() {
+            if let Some(key) = key(entry) {
                 let same = seen.entry(key).or_default();
                 for &other in same.iter() {
                     self.join(at, other);

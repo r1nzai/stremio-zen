@@ -1,9 +1,7 @@
 //! Library: all that the account keeps, to look through.
 
 use bridge::{Kept, Order, Seen, kind_name, plain_name};
-use gpui::{
-    AnyElement, Context, FontWeight, IntoElement, SharedString, Window, div, prelude::*, px,
-};
+use gpui::{AnyElement, Context, FontWeight, SharedString, Window, div, prelude::*, px};
 use zen::{
     ActiveTheme, Button, ButtonVariant, EmptyState, Icon, Input, Pill, Pills, Select, SelectItem,
     TextSize, ZenTextExt,
@@ -12,7 +10,8 @@ use zen::{
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    grid::{Grid, over},
+    frame::alone,
+    grid::{Grid, head_height, over},
     menus::What,
     remembered::{Looks, change},
     root::{Page, Root},
@@ -162,13 +161,7 @@ impl Root {
                     .child("Go to Board")
                     .on_click(cx.listener(|this, _, window, cx| this.go(Page::Board, window, cx)))
             };
-            return div()
-                .size_full()
-                .flex()
-                .items_center()
-                .justify_center()
-                .child(empty.child(next))
-                .into_any_element();
+            return alone(empty.child(next));
         }
         let wide = window.viewport_size().width >= px(1100.0);
         let head = self.library_head(wide, cx);
@@ -177,7 +170,7 @@ impl Root {
         let (page, _) = library.grid.draw(
             "library",
             library.shown.len(),
-            (head, if wide { 100.0 } else { 152.0 }),
+            (head, head_height(wide)),
             None,
             foot,
             |at, size, focus, window, cx| {

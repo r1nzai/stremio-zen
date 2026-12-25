@@ -30,6 +30,42 @@ pub struct Lists {
     pub picked_at: Option<DateTime<Utc>>,
 }
 
+/// Where one title stands in the lists that the user changes.
+pub struct Entry {
+    what: What,
+    listed: Option<(usize, Listed)>,
+    rated: Option<(usize, Rated)>,
+}
+
+impl Lists {
+    pub fn entry(&self, what: &What) -> Entry {
+        let listed = self.watchlist.iter().position(|one| one.what == *what);
+        let rated = self.ratings.iter().position(|one| one.what == *what);
+        Entry {
+            what: what.clone(),
+            listed: listed.map(|at| (at, self.watchlist[at].clone())),
+            rated: rated.map(|at| (at, self.ratings[at].clone())),
+        }
+    }
+
+    /// Undoes what was done to that title, and nothing that was done to others since.
+    pub fn put_back(&mut self, was: Entry) {
+        let Entry {
+            what,
+            listed,
+            rated,
+        } = was;
+        self.watchlist.retain(|one| one.what != what);
+        if let Some((at, listed)) = listed {
+            self.watchlist.insert(at.min(self.watchlist.len()), listed);
+        }
+        self.ratings.retain(|one| one.what != what);
+        if let Some((at, rated)) = rated {
+            self.ratings.insert(at.min(self.ratings.len()), rated);
+        }
+    }
+}
+
 /// Recommended, or what everyone watches where there's nothing to recommend from.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -214,6 +250,41 @@ mod tests {
 
     fn about(name: &str, id: &str) -> About {
         serde_json::from_value(serde_json::json!({ "title": name, "ids": { "imdb": id } })).unwrap()
+    }
+
+    #[test]
+    fn a_change_is_undone_without_those_made_since() {
+        let listed = |id: &str| Listed {
+            what: What::video("movie", id).unwrap(),
+            about: about(id, id),
+        };
+        let mut lists = Lists {
+            watchlist: vec![listed("tt0000001"), listed("tt0000002")],
+            ..Lists::default()
+        };
+        let first = listed("tt0000001");
+        let was = lists.entry(&first.what);
+        lists.watchlist.remove(0);
+        // Another one comes, and is rated.
+        let other = listed("tt0000003");
+        lists.watchlist.insert(0, other.clone());
+        let rated = Rated {
+            what: other.what.clone(),
+            rating: 8,
+        };
+        lists.ratings.push(rated.clone());
+        lists.put_back(was);
+        assert_eq!(lists.watchlist, [first, other, listed("tt0000002")]);
+        assert_eq!(lists.ratings, vec![rated.clone()]);
+        // One that wasn't there goes again.
+        let new = What::video("movie", "tt0000004").unwrap();
+        let was = lists.entry(&new);
+        lists.ratings.push(Rated {
+            what: new,
+            rating: 1,
+        });
+        lists.put_back(was);
+        assert_eq!(lists.ratings, [rated]);
     }
 
     fn paused(id: &str, share: f64, when: i64) -> Paused {

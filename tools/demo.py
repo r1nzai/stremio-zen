@@ -27,6 +27,8 @@ machine's own store, so under Wine it has to be put there first.
 The made-up AIOStreams' password is `made-up`. One of its sources, NZBHydra2, can't be turned on, to see
 a save refused.
 
+With EPISODES=300 a series has seasons as long as the longest there are.
+
 VIDEO is what every release plays. SRT files beside it are what the subtitle addon has for it, by
 their names: `anything.eng.srt`. Without any it makes some up. The addons answer late on purpose, each by its own delay, and
 the second and third have titles of the first under other ids, as real ones do.
@@ -53,6 +55,8 @@ STREMIO = os.environ.get("STREMIO")
 # What the account knows of Trakt: linked, expired or none.
 LINK = os.environ.get("TRAKT", "linked") if STREMIO else "none"
 USER = "made-up"
+# In each season of a series that's opened.
+EPISODES = int(os.environ.get("EPISODES", 8))
 UUID = "11111111-2222-4333-8444-555555555555"
 
 FIRST = "Silent Paper Hollow Amber Winter Glass Second Northern Velvet Broken Distant Copper".split()
@@ -375,10 +379,10 @@ class Server(BaseHTTPRequestHandler):
                 meta["videos"] = [
                     {
                         "id": f"{meta['id']}:{s}:{e}", "season": s, "episode": e, "title": f"{FILMS[(n + s * 9 + e) % 120]}",
-                        "released": f"20{18 + s}-0{e}-05T00:00:00.000Z", "thumbnail": f"{BASE}/wide/{n + s * 9 + e}.png",
+                        "released": f"20{18 + s}-0{min(e, 8)}-05T00:00:00.000Z", "thumbnail": f"{BASE}/wide/{n + s * 9 + e}.png",
                         "overview": "Two people wait for a train that has already left.",
                     }
-                    for s in (1, 2) for e in range(1, 9)
+                    for s in (1, 2) for e in range(1, EPISODES + 1)
                 ]
             return self.send({"meta": meta})
         if parts[-1] == "manifest.json":

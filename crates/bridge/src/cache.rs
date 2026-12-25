@@ -12,7 +12,7 @@ use std::{
 
 use url::Url;
 
-use crate::store::replace;
+use crate::store::{Care, replace};
 
 /// Shown however stale it is, up to this.
 const KEPT: Duration = Duration::from_secs(7 * 24 * 60 * 60);
@@ -77,9 +77,18 @@ impl AddonCache {
 
     /// Keeps an answer, and says whether it differs from the last.
     pub fn put(&self, url: &str, body: &[u8]) -> io::Result<bool> {
-        let changed = self.get(url).is_none_or(|kept| kept.body != body);
-        replace(&self.path(url), &[url.as_bytes(), b"\n", body].concat())?;
-        Ok(changed)
+        let path = self.path(url);
+        if self.get(url).is_some_and(|kept| kept.body == body) {
+            // Only its age is news.
+            fs::File::options()
+                .write(true)
+                .open(path)?
+                .set_modified(SystemTime::now())?;
+            return Ok(false);
+        }
+        let file = [url.as_bytes(), b"\n", body].concat();
+        replace(&path, &file, Care::Kept)?;
+        Ok(true)
     }
 
     /// Claims the refresh of an address; false if someone is at it.
@@ -163,6 +172,8 @@ mod tests {
         };
         aged(FRESH * 2);
         assert!(!cache.get(url).unwrap().fresh);
+        assert!(!cache.put(url, b"{}").unwrap());
+        assert!(cache.get(url).unwrap().fresh);
         aged(KEPT + FRESH);
         assert!(cache.get(url).is_none());
         AddonCache::new(folder.path().into()).unwrap();

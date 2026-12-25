@@ -6,12 +6,12 @@ use std::{
     fs,
     hash::{Hash, Hasher},
     path::{Path, PathBuf},
-    sync::Arc,
+    sync::{Arc, Mutex},
     time::{Duration, Instant, SystemTime},
 };
 
 use aiostreams::Posters;
-use bridge::{Shape, Title};
+use bridge::{Shape, Title, body_within};
 use gpui::{Context, ImageFrame, Pixels, RenderImage, Size, Window};
 use tokio::{runtime::Handle, sync::Semaphore};
 use url::Url;
@@ -21,7 +21,15 @@ const IN_MEMORY: usize = 64 << 20;
 const ON_DISK: u64 = 300 << 20;
 /// Shown less than this long ago, it's likely still on screen.
 const IN_USE: Duration = Duration::from_secs(3);
+/// Not shown for this long, it isn't fetched or decoded when its turn comes.
+const PASSED: Duration = Duration::from_secs(1);
 const FADE: f32 = 0.18;
+/// Larger than any poster or backdrop.
+const LARGEST: usize = 40 << 20;
+/// One that couldn't be had is asked for again after this long, then after twice as long, and so on
+/// up to the other.
+const AGAIN: Duration = Duration::from_secs(20);
+const RARELY: Duration = Duration::from_secs(30 * 60);
 
 pub struct Art {
     pictures: HashMap<Key, Picture>,
@@ -41,13 +49,43 @@ struct Key {
 
 struct Picture {
     state: State,
-    used: Instant,
+    used: Used,
+}
+
+/// When it was last shown, or would have been. Whoever fetches it looks at this too.
+#[derive(Clone)]
+struct Used(Arc<Mutex<Instant>>);
+
+impl Used {
+    fn now() -> Self {
+        Self(Arc::new(Mutex::new(Instant::now())))
+    }
+
+    fn again(&self) {
+        *self.0.lock().expect("used") = Instant::now();
+    }
+
+    fn last(&self) -> Instant {
+        *self.0.lock().expect("used")
+    }
+}
+
+/// What came of asking for one.
+enum Came {
+    Picture(ImageFrame),
+    Nothing,
+    /// It had gone from the screen before its turn came.
+    Passed,
 }
 
 enum State {
     Loading,
     Ready(Arc<RenderImage>, usize, Instant),
-    Missing,
+    Missing {
+        since: Instant,
+        /// Until it's asked for again.
+        rest: Duration,
+    },
 }
 
 /// What there is to draw now.
@@ -109,10 +147,18 @@ impl Art {
             height: device(size.height).max(1),
         };
         if let Some(picture) = self.pictures.get_mut(&key) {
-            picture.used = Instant::now();
-            return match &picture.state {
+            picture.used.again();
+            return match &mut picture.state {
                 State::Loading => Look::Loading,
-                State::Missing => Look::Missing,
+                State::Missing { since, rest } => {
+                    if since.elapsed() > *rest {
+                        *since = Instant::now();
+                        *rest = (*rest * 2).min(RARELY);
+                        let used = picture.used.clone();
+                        self.ask(key, used, cx);
+                    }
+                    Look::Missing
+                }
                 State::Ready(image, _, since) => {
                     let faded = (since.elapsed().as_secs_f32() / FADE).min(1.0);
                     if faded < 1.0 {
@@ -122,24 +168,29 @@ impl Art {
                 }
             };
         }
+        let used = Used::now();
         self.pictures.insert(
             key.clone(),
             Picture {
                 state: State::Loading,
-                used: Instant::now(),
+                used: used.clone(),
             },
         );
+        self.ask(key, used, cx);
+        Look::Loading
+    }
+
+    fn ask(&self, key: Key, used: Used, cx: &mut Context<Self>) {
         let loader = self.loader.clone();
         let job = loader.tokio.clone().spawn({
             let key = key.clone();
-            async move { loader.load(&key).await }
+            async move { loader.load(&key, &used).await }
         });
         cx.spawn(async move |this, cx| {
-            let frame = job.await.ok().flatten();
-            let _ = this.update(cx, |this, cx| this.arrived(key, frame, cx));
+            let came = job.await.unwrap_or(Came::Nothing);
+            let _ = this.update(cx, |this, cx| this.arrived(key, came, cx));
         })
         .detach();
-        Look::Loading
     }
 
     pub fn rate(&mut self, by: Option<Posters>) {
@@ -162,20 +213,29 @@ impl Art {
         self.bytes
     }
 
-    fn arrived(&mut self, key: Key, frame: Option<ImageFrame>, cx: &mut Context<Self>) {
-        let state = match frame {
-            None => State::Missing,
-            Some(frame) => {
+    fn arrived(&mut self, key: Key, came: Came, cx: &mut Context<Self>) {
+        let before = self.pictures.get(&key);
+        let used = before.map_or_else(Used::now, |picture| picture.used.clone());
+        let was_missing = before.is_some_and(|p| matches!(p.state, State::Missing { .. }));
+        let state = match came {
+            // It rests for longer already.
+            Came::Nothing | Came::Passed if was_missing => return,
+            Came::Passed => {
+                // If it's back by now, it's asked for again as it's drawn.
+                self.pictures.remove(&key);
+                return cx.notify();
+            }
+            Came::Nothing => State::Missing {
+                since: Instant::now(),
+                rest: AGAIN,
+            },
+            Came::Picture(frame) => {
                 let bytes = frame.as_bytes().len();
                 self.bytes += bytes;
                 let image = Arc::new(RenderImage::from_frames([frame]));
                 State::Ready(image, bytes, Instant::now())
             }
         };
-        let used = self
-            .pictures
-            .get(&key)
-            .map_or_else(Instant::now, |p| p.used);
         self.pictures.insert(key, Picture { state, used });
         self.make_room(cx);
         cx.notify();
@@ -190,9 +250,9 @@ impl Art {
             .pictures
             .iter()
             .filter(|(_, picture)| {
-                matches!(picture.state, State::Ready(..)) && picture.used.elapsed() > IN_USE
+                matches!(picture.state, State::Ready(..)) && picture.used.last().elapsed() > IN_USE
             })
-            .map(|(key, picture)| (picture.used, key.clone()))
+            .map(|(key, picture)| (picture.used.last(), key.clone()))
             .collect();
         idle.sort_by_key(|(used, _)| *used);
         for (_, key) in idle {
@@ -213,7 +273,17 @@ impl Art {
 }
 
 impl Loader {
-    async fn load(self, key: &Key) -> Option<ImageFrame> {
+    async fn load(self, key: &Key, used: &Used) -> Came {
+        // Scrolled past, others come first: those that are in view.
+        let passed = || used.last().elapsed() > PASSED;
+        match self.found(key, passed).await {
+            Some(frame) => Came::Picture(frame),
+            None if passed() => Came::Passed,
+            None => Came::Nothing,
+        }
+    }
+
+    async fn found(self, key: &Key, passed: impl Fn() -> bool) -> Option<ImageFrame> {
         let mut hasher = DefaultHasher::new();
         key.link.hash(&mut hasher);
         let file = self.folder.join(format!("{:016x}", hasher.finish()));
@@ -222,25 +292,37 @@ impl Loader {
             Err(_) => {
                 let bytes = {
                     let _turn = self.fetching.acquire().await.ok()?;
+                    if passed() {
+                        return None;
+                    }
                     self.fetch(&key.link).await?
                 };
-                let _ = tokio::fs::write(&file, &bytes).await;
+                // Beside it first: cut off, it would be there for good. Two sizes may come at once.
+                let new = file.with_extension(key.width.to_string());
+                if tokio::fs::write(&new, &bytes).await.is_ok() {
+                    let _ = tokio::fs::rename(&new, &file).await;
+                }
                 bytes
             }
         };
         let _turn = self.decoding.acquire().await.ok()?;
+        if passed() {
+            return None;
+        }
         let (width, height) = (key.width, key.height);
-        self.tokio
-            .spawn_blocking(move || decode(&bytes, width, height))
-            .await
-            .ok()
-            .flatten()
+        let decoding = move || decode(&bytes, width, height);
+        let frame = self.tokio.spawn_blocking(decoding).await.ok().flatten();
+        if frame.is_none() {
+            // Not a picture, or not all of one: the next time it comes from its server again.
+            let _ = tokio::fs::remove_file(&file).await;
+        }
+        frame
     }
 
     async fn fetch(&self, link: &Url) -> Option<Vec<u8>> {
         let answer = self.http.get(link.clone()).send().await.ok()?;
         let answer = answer.error_for_status().ok()?;
-        Some(answer.bytes().await.ok()?.to_vec())
+        body_within(answer, LARGEST).await.ok()
     }
 }
 
@@ -323,5 +405,35 @@ mod tests {
         assert_eq!(fs::read_dir(folder.path()).unwrap().count(), 2);
         prune(folder.path(), 250);
         assert_eq!(fs::read_dir(folder.path()).unwrap().count(), 2);
+    }
+
+    #[test]
+    fn what_isnt_a_picture_isnt_kept() {
+        let folder = tempfile::tempdir().unwrap();
+        let tokio = tokio::runtime::Runtime::new().unwrap();
+        let art = Art::new(folder.path().into(), tokio.handle().clone());
+        let key = Key {
+            // Nobody answers there.
+            link: "http://127.0.0.1:9/poster.png".parse().unwrap(),
+            width: 10,
+            height: 10,
+        };
+        let mut hasher = DefaultHasher::new();
+        key.link.hash(&mut hasher);
+        let file = folder.path().join(format!("{:016x}", hasher.finish()));
+        let load = |used| tokio.block_on(art.loader.clone().load(&key, &used));
+        let load = |used| match load(used) {
+            Came::Picture(_) => "picture",
+            Came::Nothing => "nothing",
+            Came::Passed => "passed",
+        };
+        // Cut off as it was written, or a page that says something went wrong.
+        fs::write(&file, &png(60, 60)[..40]).unwrap();
+        assert!(load(Used::now()) == "nothing" && !file.exists());
+        assert!(load(Used::now()) == "nothing" && !file.exists());
+        fs::write(&file, png(60, 60)).unwrap();
+        assert!(load(Used::now()) == "picture" && file.exists());
+        let long_ago = Used(Arc::new(Mutex::new(Instant::now() - PASSED * 2)));
+        assert!(load(long_ago) == "passed" && file.exists());
     }
 }

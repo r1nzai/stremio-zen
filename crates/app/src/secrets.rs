@@ -2,7 +2,11 @@
 //! encrypted for their Windows account. Elsewhere, where the app is only developed, it's a file
 //! that only its owner can read.
 
-use std::{fs, io, path::Path};
+use std::{
+    fs,
+    io::{self, Write},
+    path::Path,
+};
 
 /// None takes it away.
 pub fn keep(file: &Path, secret: Option<&[u8]>) -> io::Result<()> {
@@ -12,7 +16,8 @@ pub fn keep(file: &Path, secret: Option<&[u8]>) -> io::Result<()> {
             _ => Ok(()),
         };
     };
-    // Beside it and then over it, so that a crash leaves the old one or the new one.
+    // Beside it and then over it, once it's on the disk: a crash or a power cut leaves the old one
+    // or the new one.
     let new = file.with_extension("new");
     write(&new, &guard::lock(secret)?)?;
     fs::rename(&new, file)
@@ -25,7 +30,7 @@ pub fn read(file: &Path) -> Option<Vec<u8>> {
 
 #[cfg(unix)]
 fn write(file: &Path, bytes: &[u8]) -> io::Result<()> {
-    use std::{io::Write, os::unix::fs::OpenOptionsExt};
+    use std::os::unix::fs::OpenOptionsExt;
     let _ = fs::remove_file(file);
     let options = &mut fs::OpenOptions::new();
     let mut file = options
@@ -33,12 +38,15 @@ fn write(file: &Path, bytes: &[u8]) -> io::Result<()> {
         .create_new(true)
         .mode(0o600)
         .open(file)?;
-    file.write_all(bytes)
+    file.write_all(bytes)?;
+    file.sync_all()
 }
 
 #[cfg(not(unix))]
 fn write(file: &Path, bytes: &[u8]) -> io::Result<()> {
-    fs::write(file, bytes)
+    let mut file = fs::File::create(file)?;
+    file.write_all(bytes)?;
+    file.sync_all()
 }
 
 #[cfg(not(windows))]

@@ -18,9 +18,9 @@ use zen::{Icon, IconName};
 
 use super::Watch;
 
-/// Addons get this long before one in a language that's wanted less is taken.
 /// Larger than any text, and than nearly all subtitles made of pictures.
 const LARGEST_FILE: u64 = 50 << 20;
+/// Addons get this long before one in a language that's wanted less is taken.
 const PATIENCE: Duration = Duration::from_secs(10);
 /// Stremio gets this long to say how they fit, before they're listened for.
 const ASKING: Duration = Duration::from_secs(6);
@@ -456,7 +456,7 @@ impl Watch {
         if let Some(player) = &self.player {
             player.set_audio(id);
         }
-        let sounds = self.state.tracks.iter_mut();
+        let sounds = Arc::make_mut(&mut self.state.tracks).iter_mut();
         for track in sounds.filter(|track| track.kind == TrackKind::Audio) {
             track.selected = Some(track.id) == id;
         }

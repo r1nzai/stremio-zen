@@ -9,7 +9,7 @@ use gpui::{
 use player::Phase;
 use zen::{
     ActiveTheme, Button, ButtonSize, ButtonVariant, Icon, PressableExt, ScrollArea, Select,
-    SelectItem, Spinner, TextSize, Toggle, ZenTextExt, format_duration,
+    SelectItem, Spinner, TextSize, Toggle, ZenTextExt, format_duration, virtual_rows,
 };
 
 use super::{
@@ -173,8 +173,7 @@ impl Watch {
 
     /// It has just ended. Goes on to the next episode if it may, and says whether it does.
     pub(super) fn goes_on(&mut self, cx: &mut Context<Self>) -> bool {
-        let next = self.around().1.is_some();
-        if next && self.autoplay.on && !self.stays {
+        if self.has_next() && self.autoplay.on && !self.stays {
             self.go_next(cx);
         }
         self.wants.is_some()
@@ -498,13 +497,17 @@ impl Watch {
             .w(px(168.0));
         let now = chrono::Utc::now();
         let left = self.bridge.read(|model| model.left(&self.asked.title));
-        let rows: Vec<_> = episodes
+        let season: Vec<&Episode> = episodes
             .iter()
             .filter(|episode| episode.season == panel.season)
-            .map(|at| {
+            .collect();
+        let shown = virtual_rows(&panel.scroll, season.len(), px(ROW), window);
+        let rows: Vec<_> = season[shown.range.clone()]
+            .iter()
+            .map(|&at| {
                 let playing = at.id == self.asked.keep.video;
                 let wanted = self.wants.as_ref() == Some(&at.id);
-                let out = at.released.is_none_or(|released| released <= now);
+                let out = at.is_out(now);
                 let still = at
                     .still
                     .as_ref()
@@ -622,7 +625,14 @@ impl Watch {
                     .flex_1()
                     .min_h_0()
                     .w_full()
-                    .child(div().px(px(8.0)).pb(px(8.0)).children(rows)),
+                    .child(
+                        div()
+                            .px(px(8.0))
+                            .pb(px(8.0))
+                            .child(div().h(shown.before))
+                            .children(rows)
+                            .child(div().h(shown.after)),
+                    ),
             );
         Some((head.into_any_element(), body.into_any_element()))
     }

@@ -29,10 +29,10 @@ stremio-core is an Elm-like runtime: `Action`s in, `Effect`s run through an `Env
 
 - **AppModel** derives core's `Model` over the pieces we use: `ctx`, `continue_watching_preview`, `board`, `discover`, `library`, `calendar`, `search`, `meta_details`, `installed_addons`, `remote_addons`, `player` and `streaming_server`. Core's own `WebModel` (stremio-core-web, MIT) is the reference for how each is built.
 - **DesktopEnv** implements `Env`:
-  - `fetch`: reqwest with rustls, on our tokio runtime. JSON body only when it isn't null and the method isn't GET, anything but HTTP 200 is an error, and errors name the JSON path that failed. This is what the official web Env does (confirmed: stremio-core-web `env.rs`).
+  - `fetch`: reqwest with the system's own TLS (Schannel on Windows), on our tokio runtime. JSON body only when it isn't null and the method isn't GET, anything but HTTP 200 is an error, and errors name the JSON path that failed. This is what the official web Env does (confirmed: stremio-core-web `env.rs`).
   - **Addon cache** inside `fetch`: `GET`s for catalogs, metadata and manifests are answered from disk when there's a copy, up to 7 days old, while a refresh runs behind; if the refresh differs, the bridge reloads that model. Streams, subtitles and Stremio's API are never answered from disk. Every request's time is recorded per host.
-  - `get_storage` / `set_storage`: one JSON file per key in the data folder, written to a temporary file and renamed, so a crash can't leave half a file.
-  - `exec_concurrent`: a tokio task. `exec_sequential`: one worker, in order, so storage writes can't overtake each other.
+  - `get_storage` / `set_storage`: one JSON file per key in the data folder, written to a temporary file, put on the disk and renamed, so that neither a crash nor a power cut leaves half a file.
+  - `exec_concurrent`: a tokio task. `exec_sequential`: one task that takes them in order, so storage writes can't overtake each other.
   - `now`: the system clock. Analytics: never sent, `flush_analytics` does nothing.
 - **Start**: run core's storage migration, read its buckets, build the model, then ask for the user, addons and library from Stremio's API.
 - **To the UI**: a task drains runtime events and forwards the changed fields. The app copies what a screen needs out of the model under a short read lock; it never holds core's lock while painting.
@@ -45,7 +45,8 @@ Rules from core's own AGENTS.md that matter here: an effect must never return an
 | --- | --- |
 | Main | GPUI, all windows, Win32 messages. Never blocks |
 | tokio (2 workers) | Core's effects, AIOStreams, Trakt, images |
-| storage | Core's sequential effects |
+| tokio's blocking ones | Files: storage, pictures being decoded |
+| update | An update from source, while it runs ([updates.md](updates.md)) |
 | mpv events | Waits on mpv, turns events into `State` |
 
 GPUI has its own executor. Work from tokio reaches it through a channel that a GPUI task awaits.
@@ -65,12 +66,14 @@ GPUI has its own executor. Work from tokio reaches it through a channel that a G
 | `core\*.json` | Core's storage keys. `profile` includes the Stremio session key |
 | `addons\` | Addon answers, by URL hash |
 | `art\` | Posters and backdrops as they came, by URL hash, 300 MB, oldest used go first |
-| `settings.json` | Our settings that aren't secret: window placement. Later |
+| `core\stremio_zen_choices.json` | What was chosen for each title and release, and how the app was left ([design.md](design.md#whats-remembered)) |
 | `core\stremio_zen_trakt.json` | What Trakt last said, for Board's first frame |
 | `trakt.key` | Trakt's tokens, encrypted |
 | `aiostreams.key` | AIOStreams' password, encrypted, once it was given |
 | `updates.json` | Whether to look for updates, and the source folder ([updates.md](updates.md)) |
-| `log.txt` | The last run's log, with no addresses in it |
+| `update.log` | What git and cargo said in the last update |
+| `log.txt`, `log-before.txt` | This run's log and the last one's, with no addresses in them |
+| `last-crash.txt` | Why it crashed, if it did |
 
 ## Credentials
 

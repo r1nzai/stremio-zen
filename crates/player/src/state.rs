@@ -1,6 +1,6 @@
 //! What the player is doing, as the controls need it.
 
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, sync::Arc};
 
 use serde::Deserialize;
 
@@ -21,8 +21,9 @@ pub struct State {
     pub volume: f64,
     pub muted: bool,
     pub speed: f64,
-    pub tracks: Vec<Track>,
-    pub chapters: Vec<Chapter>,
+    /// These three are shared: they change seldom, and all of this is copied several times a second.
+    pub tracks: Arc<Vec<Track>>,
+    pub chapters: Arc<Vec<Chapter>>,
     /// The picture's shape as shown, in pixels.
     pub size: Option<(u32, u32)>,
     /// The hardware decoder in use: `d3d11va`. None is software.
@@ -31,7 +32,7 @@ pub struct State {
     /// From the last load to its first picture.
     pub first_frame_ms: Option<u64>,
     /// By mpv's own names, while [`crate::Player::tell_details`] is on.
-    pub details: BTreeMap<String, String>,
+    pub details: Arc<BTreeMap<String, String>>,
 }
 
 impl Default for State {
@@ -47,13 +48,13 @@ impl Default for State {
             volume: 100.0,
             muted: false,
             speed: 1.0,
-            tracks: vec![],
-            chapters: vec![],
+            tracks: Arc::default(),
+            chapters: Arc::default(),
             size: None,
             hardware: None,
             dropped_frames: 0,
             first_frame_ms: None,
-            details: BTreeMap::new(),
+            details: Arc::default(),
         }
     }
 }

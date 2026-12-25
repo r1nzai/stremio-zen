@@ -329,7 +329,7 @@ impl Root {
     fn keep_trakt(&mut self, cx: &mut Context<Self>) {
         self.trakt.work_out();
         self.bridge.store(KEPT, Some(&self.trakt.own));
-        self.read_board(cx);
+        self.read_board();
         cx.notify();
     }
 
@@ -457,15 +457,16 @@ impl Root {
         .detach();
     }
 
-    /// Shows a change at once, and takes it back if Trakt doesn't take it.
+    /// Shows a change to `what` at once, and takes it back if Trakt doesn't take it.
     fn change_trakt(
         &mut self,
+        what: &What,
         change: impl FnOnce(&mut Lists),
         send: impl Future<Output = Result<(), Error>> + Send + 'static,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let before = self.trakt.own.lists.clone();
+        let was = self.trakt.own.lists.entry(what);
         change(&mut self.trakt.own.lists);
         self.keep_trakt(cx);
         let sending = self.bridge.sending();
@@ -479,8 +480,7 @@ impl Root {
             let _ = this.update_in(cx, |this, window, cx| match answer {
                 Ok(Ok(())) => this.refresh_trakt(SETTLES, cx),
                 Ok(Err(error)) => {
-                    let lists = &mut this.trakt.own.lists;
-                    (lists.watchlist, lists.ratings) = (before.watchlist, before.ratings);
+                    this.trakt.own.lists.put_back(was);
                     this.keep_trakt(cx);
                     Toast::new("Trakt didn't take that")
                         .description(error.to_string())
@@ -513,6 +513,7 @@ impl Root {
             },
         };
         self.change_trakt(
+            &what.clone(),
             |lists| {
                 lists.watchlist.retain(|had| had.what != listed.what);
                 if there {
@@ -564,6 +565,7 @@ impl Root {
         };
         let of = what.clone();
         self.change_trakt(
+            &what.clone(),
             |lists| {
                 lists.ratings.retain(|had| had.what != of);
                 lists
@@ -633,7 +635,7 @@ impl Root {
             // Another's lists, and what was to go into their history.
             own.lists = Lists::default();
             own.gone = vec![];
-            Teller::forget(&self.bridge);
+            tell::forget(&self.bridge);
         }
         (own.app, own.name) = (app, name);
         self.trakt.state = State::On(Teller::new(client.clone(), self.bridge.clone()));
@@ -669,7 +671,10 @@ impl Root {
             client.sign_out().await;
             drop(sending);
         });
-        Teller::forget(&self.bridge);
+        match self.trakt.teller() {
+            Some(teller) => teller.end(),
+            None => tell::forget(&self.bridge),
+        }
         let app = std::mem::take(&mut self.trakt.own.app);
         self.trakt.own = Own {
             app,

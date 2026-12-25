@@ -2,6 +2,7 @@
 
 use std::collections::HashMap;
 
+use chrono::{DateTime, Utc};
 use stremio_core::{
     models::{
         catalogs_with_extra::CatalogsWithExtra,
@@ -90,7 +91,7 @@ pub struct Resume {
     /// Seconds in, where it was left.
     pub at: f64,
     /// When it was last watched.
-    pub when: Option<chrono::DateTime<chrono::Utc>>,
+    pub when: Option<DateTime<Utc>>,
 }
 
 /// What a title's own page shows.
@@ -107,19 +108,14 @@ pub struct Details {
 impl Details {
     /// The episode before `video` and the one after it. Seasons follow each other; the specials
     /// are apart, and what isn't out yet is never next.
-    pub fn around(
-        &self,
-        video: &str,
-        now: chrono::DateTime<chrono::Utc>,
-    ) -> (Option<&Episode>, Option<&Episode>) {
+    pub fn around(&self, video: &str, now: DateTime<Utc>) -> (Option<&Episode>, Option<&Episode>) {
         let Some(at) = self.episodes.iter().position(|e| e.id == video) else {
             return (None, None);
         };
         let special = |episode: &Episode| episode.season == 0;
         let with = |other: Option<usize>| {
             let other = self.episodes.get(other?)?;
-            let out = other.released.is_none_or(|released| released <= now);
-            (out && special(other) == special(&self.episodes[at])).then_some(other)
+            (other.is_out(now) && special(other) == special(&self.episodes[at])).then_some(other)
         };
         (with(at.checked_sub(1)), with(at.checked_add(1)))
     }
@@ -134,8 +130,19 @@ pub struct Episode {
     pub number: u32,
     pub about: Option<String>,
     pub still: Option<Url>,
-    pub released: Option<chrono::DateTime<chrono::Utc>>,
+    pub released: Option<DateTime<Utc>>,
     pub watched: bool,
+}
+
+impl Episode {
+    pub fn is_out(&self, now: DateTime<Utc>) -> bool {
+        is_out(self.released, now)
+    }
+}
+
+/// Whether an episode can be watched yet. One whose day nobody says can.
+pub(crate) fn is_out(released: Option<DateTime<Utc>>, now: DateTime<Utc>) -> bool {
+    released.is_none_or(|released| released <= now)
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -383,17 +390,26 @@ fn same(a: &Title, b: &Title) -> bool {
 pub fn kind_name(kind: &str) -> String {
     match kind {
         "movie" => "Films".into(),
-        "series" => "Series".into(),
         "tv" => "TV".into(),
         "channel" => "Channels".into(),
-        other => {
-            let mut letters = other.chars();
-            letters
-                .next()
-                .map(|first| first.to_uppercase().chain(letters).collect())
-                .unwrap_or_default()
-        }
+        other => capital(other),
     }
+}
+
+/// What one of that type is: `movie` is "Film".
+pub fn kind_of_one(kind: &str) -> String {
+    match kind {
+        "movie" => "Film".into(),
+        "channel" => "Channel".into(),
+        other => kind_name(other),
+    }
+}
+
+/// With its first letter large.
+pub(crate) fn capital(text: &str) -> String {
+    let mut letters = text.chars();
+    let first = letters.next().into_iter().flat_map(char::to_uppercase);
+    first.chain(letters).collect()
 }
 
 pub(crate) fn title(item: &MetaItemPreview) -> Title {

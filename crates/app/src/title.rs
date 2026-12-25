@@ -14,9 +14,9 @@ use zen::{
 };
 
 use crate::{
-    board::{episode, still},
-    card::{look, picture, progress, tick},
+    card::{episode, look, picture, progress, still, tick},
     frame::{MARGIN, TOP, hint},
+    grid::rows_below,
     look::{round, round_card, round_inside},
     menus::{What, episode_menu, has_episodes, mark_words, season_name, with_menu},
     root::Root,
@@ -212,7 +212,7 @@ impl TitlePage {
     fn next_up(&self, seen: impl Fn(&Episode) -> bool) -> Option<&Episode> {
         let now = chrono::Utc::now();
         let episodes = self.episodes();
-        let is_out = |episode: &&Episode| episode.released.is_none_or(|at| at <= now);
+        let is_out = |episode: &&Episode| episode.is_out(now);
         let left = self.left.as_ref();
         let at = left.and_then(|left| episodes.iter().position(|e| e.id == left.video));
         let Some(at) = at else {
@@ -345,15 +345,10 @@ impl Root {
         };
         let data = match &page.streams {
             Streams::Ready(data) => data.clone(),
-            Streams::Waiting => {
+            // None is a series whose episodes aren't known yet: the first one starts when they are.
+            Streams::Waiting | Streams::None => {
                 page.play_soon = true;
-                cx.notify();
-                return;
-            }
-            // A series whose episodes aren't known yet: the first one starts when they are.
-            Streams::None => {
-                page.play_soon = true;
-                return;
+                return cx.notify();
             }
             Streams::Failed(_) => return,
         };
@@ -773,14 +768,13 @@ impl Root {
                 cx,
             )
         });
-        let markable =
-            title.kind == "movie" || has_episodes(title) && self.all_seen(None).is_some();
-        let seen = markable.then(|| {
-            let watched = if title.kind == "movie" {
-                self.standing(title).watched
-            } else {
-                self.all_seen(None) == Some(true)
-            };
+        // None where there's nothing to mark.
+        let watched = if title.kind == "movie" {
+            Some(self.standing(title).watched)
+        } else {
+            self.all_seen(None).filter(|_| has_episodes(title))
+        };
+        let seen = watched.map(|watched| {
             shown(
                 button("seen", mark_words(!watched).into(), "watched.svg", watched),
                 |this, title, window, cx| {
@@ -821,7 +815,7 @@ impl Root {
             .episodes()
             .iter()
             .filter(|at| season.map_or(at.season != 0, |season| at.season == season))
-            .filter(|at| at.released.is_none_or(|released| released <= now))
+            .filter(|at| at.is_out(now))
             .map(|at| self.has_seen(&page.title, at));
         let first = out.next()?;
         Some(first && out.all(|seen| seen))
@@ -911,13 +905,19 @@ impl Root {
         });
         let now = chrono::Utc::now();
         let this = cx.weak_entity();
-        let episodes: Vec<_> = page
+        let season: Vec<&Episode> = page
             .episodes()
             .iter()
             .filter(|episode| episode.season == page.season)
-            .map(|at| {
+            .collect();
+        // Some have hundreds, each with a still to be had.
+        let above = window.viewport_size().height + px(400.0);
+        let rows = rows_below(above, &page.scroll, season.len(), height, window);
+        let episodes: Vec<_> = season[rows.range.clone()]
+            .iter()
+            .map(|&at| {
                 let chosen = page.video.as_ref() == Some(&at.id);
-                let out = at.released.is_none_or(|released| released <= now);
+                let out = at.is_out(now);
                 let id = at.id.clone();
                 let watched = self.has_seen(&page.title, at);
                 let still = at
@@ -1043,7 +1043,13 @@ impl Root {
                         .children(mark_season.filter(|_| markable)),
                 )
                 // The stills' edge lines up with the words above them.
-                .child(div().mx(px(-8.0)).children(episodes))
+                .child(
+                    div()
+                        .mx(px(-8.0))
+                        .child(div().h(rows.before))
+                        .children(episodes)
+                        .child(div().h(rows.after)),
+                )
                 .into_any_element(),
         ))
     }

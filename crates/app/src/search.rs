@@ -2,13 +2,13 @@
 
 use std::time::Duration;
 
-use bridge::{Field, Merged, Row, RowState, Title, merge};
+use bridge::{Field, Merged, Row, RowState, Title, kind_of_one, merge};
 use gpui::{AnyElement, Context, FocusHandle, IntoElement, Task, Window, div, prelude::*, px};
 use zen::{ActiveTheme, EmptyState, Icon, IconName, TextSize, ZenTextExt};
 
 use crate::{
     board::waiting,
-    frame::TOP,
+    frame::{TOP, alone},
     grid::Grid,
     root::{Page, Root},
 };
@@ -103,14 +103,14 @@ impl Root {
             return;
         }
         search.rows = self.bridge.read(|model| model.search_rows());
-        let answers: Vec<_> = search
+        let answers = search
             .rows
             .iter()
             .filter_map(|row| match &row.state {
-                RowState::Ready(titles) => Some(titles.clone()),
+                RowState::Ready(titles) => Some(titles),
                 _ => None,
             })
-            .collect();
+            .collect::<Vec<_>>();
         // The last search's results stay until this one has some, or has none for certain.
         if answers.iter().any(|titles| !titles.is_empty()) || search.waiting() == 0 {
             let found = merge(&search.asked, &answers);
@@ -128,17 +128,11 @@ impl Root {
     pub fn search_page(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let search = &self.search;
         let empty = |title: String, about: &'static str| {
-            div()
-                .size_full()
-                .flex()
-                .items_center()
-                .justify_center()
-                .child(
-                    EmptyState::new(title)
-                        .icon(Icon::new(IconName::Search))
-                        .description(about),
-                )
-                .into_any_element()
+            alone(
+                EmptyState::new(title)
+                    .icon(Icon::new(IconName::Search))
+                    .description(about),
+            )
         };
         if search.typed.is_empty() {
             return empty(
@@ -203,14 +197,10 @@ impl Root {
 
 /// "Series · 2008".
 fn kind_and_year(title: &Title) -> String {
-    let kind = if title.kind == "movie" {
-        "Film"
-    } else {
-        "Series"
-    };
+    let kind = kind_of_one(&title.kind);
     match title.year {
         Some(year) => format!("{kind} · {year}"),
-        None => kind.into(),
+        None => kind,
     }
 }
 

@@ -3,7 +3,10 @@
 
 use std::{
     collections::VecDeque,
-    sync::{Arc, Mutex, OnceLock},
+    sync::{
+        Arc, Mutex, OnceLock,
+        atomic::{AtomicBool, Ordering},
+    },
 };
 
 use bridge::{Bridge, Moment, Sending};
@@ -61,6 +64,8 @@ pub struct Teller {
 
 struct Later {
     list: Mutex<Vec<Watched>>,
+    /// The account was left: nothing is kept for it any more.
+    over: AtomicBool,
     /// Held while something that counts is sent, so that it isn't sent from two places.
     busy: tokio::sync::Mutex<()>,
 }
@@ -81,6 +86,7 @@ impl Teller {
             client,
             later: Arc::new(Later {
                 list: Mutex::new(bridge.stored(LATER).unwrap_or_default()),
+                over: AtomicBool::new(false),
                 busy: tokio::sync::Mutex::default(),
             }),
             bridge,
@@ -206,10 +212,18 @@ impl Teller {
         self.later.list.lock().expect("later").len()
     }
 
-    /// It was another account's.
-    pub fn forget(bridge: &Bridge) {
-        bridge.store(LATER, None::<&()>);
+    /// The account is left. Something of it may still be under way, or play: that's kept no more.
+    pub fn end(&self) {
+        let mut list = self.later.list.lock().expect("later");
+        self.later.over.store(true, Ordering::Relaxed);
+        list.clear();
+        forget(&self.bridge);
     }
+}
+
+/// What waited was another account's.
+pub fn forget(bridge: &Bridge) {
+    bridge.store(LATER, None::<&()>);
 }
 
 impl Later {
@@ -227,6 +241,9 @@ impl Later {
 
     fn change(&self, bridge: &Bridge, change: impl FnOnce(&mut Vec<Watched>)) {
         let mut list = self.list.lock().expect("later");
+        if self.over.load(Ordering::Relaxed) {
+            return;
+        }
         change(&mut list);
         bridge.store(LATER, Some(&*list).filter(|list| !list.is_empty()));
     }

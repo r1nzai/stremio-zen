@@ -28,7 +28,7 @@ use stremio_core::{
 };
 use url::Url;
 
-use crate::{Bridge, DesktopEnv, Field, Title, marks::all_seen};
+use crate::{Bridge, DesktopEnv, Field, Title, marks::all_seen, views::is_out};
 
 /// Which episodes are meant.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -51,10 +51,8 @@ impl Scope {
 
     /// The same, of one on a page.
     pub fn takes_episode(&self, episode: &crate::Episode, watched: bool) -> bool {
-        let is_out = episode
-            .released
-            .is_none_or(|released| released <= Utc::now());
-        self.takes(&episode.id, episode.season, is_out, watched)
+        let out = episode.is_out(Utc::now());
+        self.takes(&episode.id, episode.season, out, watched)
     }
 }
 
@@ -67,8 +65,8 @@ impl Show {
     pub fn videos(&self, scope: &Scope, watched: bool) -> Vec<String> {
         let now = Utc::now();
         let meant = self.0.videos.iter().filter(|video| {
-            let is_out = video.released.is_none_or(|released| released <= now);
-            scope.takes(&video.id, season(video), is_out, watched)
+            let out = is_out(video.released, now);
+            scope.takes(&video.id, season(video), out, watched)
         });
         meant.map(|video| video.id.clone()).collect()
     }
@@ -118,8 +116,8 @@ fn mark<'a>(
         .iter()
         .filter(|video| was.get_video(&video.id) != watched)
         .filter(|video| {
-            let is_out = video.released.is_none_or(|released| released <= now);
-            scope.takes(&video.id, season(video), is_out, watched)
+            let out = is_out(video.released, now);
+            scope.takes(&video.id, season(video), out, watched)
         })
         .collect();
     let paths = videos_watched_event_paths(item, &was, &changed, watched);

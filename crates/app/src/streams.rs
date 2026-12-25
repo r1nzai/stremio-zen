@@ -1,6 +1,7 @@
 //! Finding releases, and handing one to the player.
 
 use std::{
+    collections::HashSet,
     sync::Arc,
     time::{Duration, Instant},
 };
@@ -77,7 +78,7 @@ impl Found {
         match answer {
             Ok(new) => {
                 // Some pass on what another has.
-                let had: Vec<_> = data
+                let had: HashSet<_> = data
                     .results
                     .iter()
                     .filter_map(|one| one.url.clone())
@@ -121,17 +122,24 @@ pub fn named(title: &Title, episode: &Episode) -> String {
 /// too.
 pub fn take_over(data: &mut Arc<SearchData>, known: &Known, new: &Stream) {
     let old = |one: &Stream| one.is_to_be_cached() && known.comes_with(one);
-    if !data.results.iter().any(old) {
-        return;
-    }
-    for one in &mut Arc::make_mut(data).results {
-        if old(one) {
-            if known.is(one) {
-                one.clone_from(new);
-            } else {
-                one.cached = Some(true);
-            }
+    change_those(data, old, |one| {
+        if known.is(one) {
+            one.clone_from(new);
+        } else {
+            one.cached = Some(true);
         }
+    });
+}
+
+/// Changes those of the results that are `meant`. They're copied only if there are any.
+fn change_those(
+    data: &mut Arc<SearchData>,
+    meant: impl Fn(&Stream) -> bool,
+    change: impl Fn(&mut Stream),
+) {
+    if data.results.iter().any(&meant) {
+        let all = Arc::make_mut(data).results.iter_mut();
+        all.filter(|one| meant(one)).for_each(change);
     }
 }
 
@@ -289,16 +297,8 @@ impl Root {
         };
         add(found);
         found.waiting -= 1;
-        let there = |one: &&mut Stream| self.caching.is_there(video, one);
-        if found
-            .data
-            .results
-            .iter()
-            .any(|one| self.caching.is_there(video, one))
-        {
-            let all = Arc::make_mut(&mut found.data).results.iter_mut();
-            all.filter(there).for_each(|one| one.cached = Some(true));
-        }
+        let is_there = |one: &Stream| self.caching.is_there(video, one);
+        change_those(&mut found.data, is_there, |one| one.cached = Some(true));
         let streams = found.streams();
         if matches!(streams, Streams::Waiting) {
             return;

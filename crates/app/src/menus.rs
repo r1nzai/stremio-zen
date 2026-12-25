@@ -364,7 +364,7 @@ fn marks_of(
         return vec![];
     }
     let mut items = vec![];
-    let number = from.and_then(|video| Some((video, crate::board::episode(video)?)));
+    let number = from.and_then(|video| Some((video, crate::card::episode(video)?)));
     if let Some((video, (season, number))) = number {
         let label = format!("Mark S{season} E{number} as watched");
         items.push(episode_mark(this, title, label, video, true));
@@ -585,7 +585,7 @@ impl Root {
             _ => title.name.clone(),
         };
         let id = self.later.put(what, title, show);
-        self.read_board(cx);
+        self.read_board();
         let root = cx.entity();
         let toast = Toast::new(match what {
             What::StopResuming => "Removed from Continue watching",
@@ -597,7 +597,7 @@ impl Root {
         .action("Undo", move |_, cx| {
             root.update(cx, |this, cx| {
                 this.later.take(id);
-                this.read_board(cx);
+                this.read_board();
                 cx.notify();
             });
         })
@@ -611,7 +611,7 @@ impl Root {
                 if let Some(change) = this.later.take(id) {
                     this.change_now(change);
                     this.refresh_trakt(SETTLES, cx);
-                    this.read_board(cx);
+                    this.read_board();
                     cx.notify();
                 }
             });
@@ -703,7 +703,7 @@ impl Root {
             this.make_mark(&title, window, cx);
             this.mark(&title, &show, &Scope::Episode(video), watched);
             this.refresh_trakt(SETTLES, cx);
-            this.read_board(cx);
+            this.read_board();
             this.read_title(window, cx);
             cx.notify();
         });
@@ -724,7 +724,7 @@ impl Root {
             self.bridge.set_watched(&title, false);
             self.tell_trakt_marked(&title.kind, &[title.key().to_owned()], false);
         }
-        self.read_board(cx);
+        self.read_board();
         cx.notify();
     }
 
@@ -755,7 +755,7 @@ impl Root {
     pub fn add_to_library(&mut self, title: Title, window: &mut Window, cx: &mut Context<Self>) {
         self.later.drop_for(What::LeaveLibrary, &title);
         self.bridge.set_in_library(&title, true);
-        self.read_board(cx);
+        self.read_board();
         Toast::new("Added to your library")
             .description(title.name)
             .show(window, cx);

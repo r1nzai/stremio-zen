@@ -13,4 +13,4 @@ pub use client::{Account, Client, Error, Health};
 pub use config::{Config, Posters, RESOLUTIONS, Source, Switches, spelt};
 pub use pick::{Again, Known, play_best};
 pub use plain::Said;
-pub use types::{MediaTrack, Note, ParsedFile, SearchData, Stream, SubtitleFile, Unplayable};
+pub use types::{Note, ParsedFile, SearchData, Stream, SubtitleFile, Unplayable};

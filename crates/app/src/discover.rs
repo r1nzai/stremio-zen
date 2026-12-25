@@ -12,7 +12,8 @@ use zen::{
 };
 
 use crate::{
-    grid::{Grid, over},
+    frame::alone,
+    grid::{Grid, head_height, over},
     remembered::{change, looks},
     root::{Page, Root},
 };
@@ -112,20 +113,11 @@ impl Root {
                 .variant(ButtonVariant::Outline)
                 .child("Account and addons")
                 .on_click(cx.listener(|this, _, window, cx| this.go(Page::Account, window, cx)));
-            return div()
-                .size_full()
-                .flex()
-                .items_center()
-                .justify_center()
-                .child(empty.child(addons))
-                .into_any_element();
+            return alone(empty.child(addons));
         }
         // One line has room for the kinds, the catalog and two choices more.
         let wide = window.viewport_size().width >= px(1100.0) && seen.filters.len() <= 2;
-        let head = (
-            self.discover_head(wide, cx),
-            if wide { 100.0 } else { 152.0 },
-        );
+        let head = (self.discover_head(wide, cx), head_height(wide));
         let foot = self.foot(window, cx);
         let count = seen.titles.len();
         if count == 0 && discover.loading() {

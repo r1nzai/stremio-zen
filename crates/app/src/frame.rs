@@ -1,7 +1,7 @@
 //! What's round every page: the title bar, which is the app's own and holds all the ways round it.
 
 use gpui::{
-    AnyElement, App, Context, CursorStyle, FontWeight, Hsla, IntoElement, MouseButton, Pixels,
+    AnyElement, Context, CursorStyle, FontWeight, Hsla, IntoElement, MouseButton, Pixels,
     SharedString, Window, WindowControlArea, div, linear_color_stop, linear_gradient, prelude::*,
     px, rgb, white,
 };
@@ -285,7 +285,7 @@ impl Root {
                     .children(self.busy().then(|| Spinner::new().size(px(16.0))))
                     .children(self.updating(cx))
                     .child(self.account_menu(cx))
-                    .child(window_buttons(t.foreground.color(1.0), window, cx)),
+                    .child(window_buttons(t.foreground.color(1.0), window)),
             )
     }
 }
@@ -310,9 +310,20 @@ pub fn icon_button(id: &'static str, label: &'static str, icon: Icon) -> Button 
         .child(icon.size(px(20.0)))
 }
 
+/// What there is instead of a page, in the middle of it.
+pub fn alone(this: impl IntoElement) -> AnyElement {
+    div()
+        .size_full()
+        .flex()
+        .items_center()
+        .justify_center()
+        .child(this)
+        .into_any_element()
+}
+
 /// Minimize, maximize and close, as wide and as tall as Windows makes them. Windows itself presses
 /// them, which is what brings up its snap layouts over the middle one.
-pub fn window_buttons(color: Hsla, window: &Window, _: &mut App) -> AnyElement {
+pub fn window_buttons(color: Hsla, window: &Window) -> AnyElement {
     if window.is_fullscreen() {
         return div().w(px(16.0)).into_any_element();
     }

@@ -100,7 +100,6 @@ pub struct Root {
     pub title: Option<TitlePage>,
     /// Streams found lately, by film or episode.
     pub found: HashMap<String, Found>,
-    /// Being searched for, and what waits for it.
     pub addons: Vec<Addon>,
     pub email: Option<String>,
     /// From the installed AIOStreams addon.
@@ -188,7 +187,7 @@ impl Root {
         this.read_profile();
         this.go_on_caching(window, cx);
         this.rate_posters(cx);
-        this.read_board(cx);
+        this.read_board();
         this.bridge.sync();
         this.watch_for_updates(window, cx);
         this.refresh_trakt(Duration::ZERO, cx);
@@ -249,7 +248,7 @@ impl Root {
             self.read_profile();
         }
         if fields.contains(&Field::Board) || fields.contains(&Field::ContinueWatching) {
-            self.read_board(cx);
+            self.read_board();
         }
         if fields.contains(&Field::Ctx) {
             match self.page {
@@ -375,7 +374,7 @@ impl Root {
         cx.notify();
     }
 
-    /// These two are read only while they're looked at.
+    /// What's read only while it's looked at.
     fn read_page(&mut self) {
         match self.page {
             Page::Discover => self.read_discover(),
@@ -383,6 +382,7 @@ impl Root {
             Page::Calendar => self.open_calendar(),
             Page::Settings => self.read_settings(),
             Page::Addons => self.read_addons(),
+            Page::Updates => self.updates.find_source(),
             _ => {}
         }
     }
@@ -496,7 +496,7 @@ impl Root {
                         this.focus.focus(window, cx);
                         // With how far it is by now.
                         this.refresh_trakt(SETTLES, cx);
-                        this.read_board(cx);
+                        this.read_board();
                         this.read_title(window, cx);
                     }
                     Happened::Grown => {}

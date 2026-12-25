@@ -123,12 +123,36 @@ impl Bridge {
         if !answer.status().is_success() {
             return Err(format!("Its server said no ({})", answer.status().as_u16()));
         }
-        let body = answer.bytes().await.map_err(|_| "The connection broke")?;
-        if body.len() > LARGEST {
-            return Err("It's too large to be subtitles".into());
-        }
-        Ok(body.to_vec())
+        body_within(answer, LARGEST)
+            .await
+            .map_err(|short| match short {
+                Short::TooLarge => "It's too large to be subtitles".into(),
+                Short::Broke => "The connection broke".into(),
+            })
     }
+}
+
+/// Why there's less than all of an answer.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Short {
+    TooLarge,
+    Broke,
+}
+
+/// All of an answer, which is given up as soon as it's known to be larger than `most`.
+pub async fn body_within(mut answer: reqwest::Response, most: usize) -> Result<Vec<u8>, Short> {
+    let said = answer.content_length().unwrap_or(0);
+    if said > most as u64 {
+        return Err(Short::TooLarge);
+    }
+    let mut body = Vec::with_capacity(said as usize);
+    while let Some(part) = answer.chunk().await.map_err(|_| Short::Broke)? {
+        if body.len() + part.len() > most {
+            return Err(Short::TooLarge);
+        }
+        body.extend_from_slice(&part);
+    }
+    Ok(body)
 }
 
 /// The hash of the file `what` links to, from its two ends.
@@ -161,4 +185,37 @@ async fn part(what: &ToWatch, bytes: std::ops::Range<u64>) -> Option<(Vec<u8>, u
     }
     let body = answer.bytes().await.ok()?;
     Some((body.to_vec(), size))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::{Read, Write};
+
+    use super::*;
+
+    /// What a server says that answers with `head` and then `body`.
+    async fn answered(head: &str, body: &[u8], most: usize) -> Result<Vec<u8>, Short> {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let link = format!("http://{}/", listener.local_addr().unwrap());
+        let (head, body) = (format!("HTTP/1.1 200 OK\r\n{head}\r\n\r\n"), body.to_vec());
+        std::thread::spawn(move || {
+            let (mut socket, _) = listener.accept().unwrap();
+            let _ = socket.read(&mut [0; 4096]);
+            let _ = socket.write_all(&[head.as_bytes(), &body].concat());
+        });
+        let http = reqwest::Client::builder().no_proxy().build().unwrap();
+        body_within(http.get(link).send().await.unwrap(), most).await
+    }
+
+    #[tokio::test]
+    async fn an_answer_is_read_up_to_its_limit() {
+        let known = "content-length: 5";
+        assert_eq!(answered(known, b"lines", 5).await.unwrap(), b"lines");
+        assert_eq!(answered(known, b"lines", 4).await, Err(Short::TooLarge));
+        // One that doesn't say how much is to come.
+        let open = "connection: close";
+        assert_eq!(answered(open, b"lines", 5).await.unwrap(), b"lines");
+        assert_eq!(answered(open, b"lines", 4).await, Err(Short::TooLarge));
+        assert_eq!(answered(known, b"lin", 5).await, Err(Short::Broke));
+    }
 }

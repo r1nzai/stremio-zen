@@ -5,17 +5,17 @@ use gpui::{
     AnyElement, AnyWindowHandle, App, Bounds, ClickEvent, Context, CursorStyle, DispatchPhase,
     DisplayId, FontWeight, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent,
     Pixels, Point, ResizeEdge, Role, Size, TitlebarOptions, Window, WindowBackgroundAppearance,
-    WindowBounds, WindowKind, WindowOptions, black, bounds, canvas, div, linear_color_stop,
-    linear_gradient, point, prelude::*, px, size, white,
+    WindowBounds, WindowKind, WindowOptions, black, bounds, canvas, div, point, prelude::*, px,
+    size, white,
 };
 use player::Phase;
 use serde::{Deserialize, Serialize};
-use zen::{
-    ActiveTheme, Button, ButtonSize, ButtonVariant, Icon, IconName, Spinner, TextSize, Toast, Tone,
-    ZenTextExt,
-};
+use zen::{Button, ButtonSize, ButtonVariant, Icon, IconName, TextSize, Toast, Tone, ZenTextExt};
 
-use super::{FADE, Happened, PATIENCE, Watch};
+use super::{
+    FADE, Happened, PATIENCE, Watch,
+    small::{shade, waiting},
+};
 use crate::{
     look::{round, words},
     remembered::change,
@@ -89,6 +89,8 @@ pub(super) struct Outside {
     /// Pressed here, and neither moved nor let go since.
     pressed: Option<Point<Pixels>>,
     aspect: f32,
+    /// Where it was moved to. It's written down once it's over: it moves in many steps.
+    pub place: Option<Place>,
 }
 
 impl Watch {
@@ -142,6 +144,7 @@ impl Watch {
             }
         }
         self.keep();
+        self.let_go(cx);
         self.close_side(cx);
         self.lifted = 0.0;
         self.look();
@@ -155,6 +158,7 @@ impl Watch {
             pointed_at: false,
             pressed: None,
             aspect,
+            place: None,
         });
         window.on_window_should_close(cx, {
             let this = cx.weak_entity();
@@ -165,16 +169,16 @@ impl Watch {
         });
         self.outside_focus.focus(window, cx);
         cx.observe_window_bounds(window, |this, window, _| {
-            if this.outside.is_none() || !this.is_out_in(window) {
-                return;
-            }
             let at = window.bounds();
-            let place = Place {
-                x: at.origin.x.into(),
-                y: at.origin.y.into(),
-                width: at.size.width.into(),
-            };
-            change(&this.bridge, |looks| looks.outside = Some(place));
+            if this.is_out_in(window)
+                && let Some(outside) = &mut this.outside
+            {
+                outside.place = Some(Place {
+                    x: at.origin.x.into(),
+                    y: at.origin.y.into(),
+                    width: at.size.width.into(),
+                });
+            }
         })
         .detach();
         cx.emit(Happened::Shrunk);
@@ -198,6 +202,9 @@ impl Watch {
                     }
                     window.set_background_appearance(WindowBackgroundAppearance::Transparent);
                     window.activate_window();
+                    if let Some(place) = outside.place {
+                        change(&this.bridge, |looks| looks.outside = Some(place));
+                    }
                     shut(outside.window, cx);
                     this.fill(window, cx);
                 });
@@ -270,7 +277,6 @@ impl Watch {
         let Some(outside) = &self.outside else {
             return div().into_any_element();
         };
-        let t = cx.theme().tokens;
         let state = &self.state;
         let playing = state.phase == Phase::Showing && !state.paused;
         let waits = state.phase == Phase::Loading
@@ -291,10 +297,6 @@ impl Watch {
         };
         // Its buttons are pressed without taking hold of the window.
         let apart = || div().on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation());
-        let done = state
-            .duration
-            .filter(|whole| *whole > 0.0)
-            .map_or(0.0, |whole| (state.time / whole) as f32);
         let step = f64::from(self.playback.step);
         let title = if failed {
             "This one stopped".to_owned()
@@ -413,43 +415,14 @@ impl Watch {
                     .id("outside-controls")
                     .absolute()
                     .inset_0()
-                    .bg(linear_gradient(
-                        180.0,
-                        linear_color_stop(black().opacity(0.72), 0.0),
-                        linear_color_stop(black().opacity(0.2), 0.6),
-                    ))
+                    .bg(shade())
                     .transition(FADE, zen::ease::out())
                     .opacity(seen)
                     .child(above)
                     .when(!failed && !waits, |over| over.child(middle)),
             )
-            .children((waits && !failed).then(|| {
-                div()
-                    .absolute()
-                    .inset_0()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .child(Spinner::new().size(px(28.0)).color(white()))
-            }))
-            .child(
-                div()
-                    .absolute()
-                    .left(px(12.0))
-                    .right(px(12.0))
-                    .bottom(px(8.0))
-                    .h(px(3.0))
-                    .rounded_full()
-                    .bg(white().opacity(0.3))
-                    .opacity(seen)
-                    .child(
-                        div()
-                            .h_full()
-                            .w(gpui::relative(done.clamp(0.0, 1.0)))
-                            .rounded_full()
-                            .bg(t.primary.color(1.0)),
-                    ),
-            )
+            .children((waits && !failed).then(waiting))
+            .child(self.how_far(cx).opacity(seen))
             .children(self.small_skip(seen > 0.0, cx).map(|skip| {
                 apart()
                     .absolute()

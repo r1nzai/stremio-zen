@@ -30,13 +30,13 @@ pub use calendar::{Calendar, Coming};
 pub use choices::{ForRelease, ForTitle, Ours, Picked, Subtitles, Timing};
 pub use env::{DesktopEnv, Sending};
 pub use explore::{Choice, Explore, Filling, Filter, Place, Spot};
-pub use kept::{Kept, Order, plain_name};
+pub use kept::{Kept, Order};
 pub use library::Standing;
 pub use marking::{Scope, Show};
 pub use marks::{Marks, Seen};
-pub use merge::{Merged, merge};
+pub use merge::{Merged, merge, plain as plain_name};
 pub use model::{AppModel, AppModelField as Field};
-pub use offered::{Offered, StremioSays};
+pub use offered::{Offered, Short, StremioSays, body_within};
 pub use plain::{Leads, PlainStream};
 pub use runtime::{Bridge, Change, StartError, error_text};
 pub use settings::{Autoplay, Playback, Tastes};
@@ -46,5 +46,6 @@ pub use timing::HostTiming;
 pub use trakt_link::TraktLink;
 pub use views::{
     Addon, Details, Episode, Resume, Row, RowState, Shape, Title, keep_ready, kind_name,
+    kind_of_one,
 };
 pub use watching::{Left, Moment, ToWatch, Watching};

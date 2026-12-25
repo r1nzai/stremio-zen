@@ -4,7 +4,10 @@
 
 use std::{
     collections::VecDeque,
-    sync::Mutex,
+    sync::{
+        Mutex,
+        atomic::{AtomicU64, Ordering},
+    },
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
@@ -51,7 +54,7 @@ pub(crate) struct Teller {
     /// Whose Stremio account is told; None while nobody's is.
     to: Mutex<Option<AuthKey>>,
     waiting: Mutex<VecDeque<Told>>,
-    number: Mutex<u64>,
+    number: AtomicU64,
     news: tokio::sync::Notify,
 }
 
@@ -106,11 +109,7 @@ impl Teller {
         let Some(to) = self.to.lock().expect("told").clone() else {
             return;
         };
-        let number = {
-            let mut number = self.number.lock().expect("number");
-            *number += 1;
-            *number
-        };
+        let number = self.number.fetch_add(1, Ordering::Relaxed) + 1;
         let when = SystemTime::now().duration_since(UNIX_EPOCH);
         told["eventName"] = name.into();
         told["eventTime"] = json!(when.unwrap_or_default().as_millis() as u64);

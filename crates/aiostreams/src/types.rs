@@ -1,5 +1,6 @@
-//! What a search returns. Written to survive other versions of AIOStreams: anything may be null,
-//! missing or new.
+//! What a search returns, as far as it's used: a field that isn't read here can't stop an answer
+//! from being read. Written to survive other versions of AIOStreams: anything may be null, missing
+//! or new.
 
 use std::collections::HashMap;
 
@@ -22,8 +23,6 @@ pub struct SearchData {
     /// What went wrong at its sources.
     #[serde(deserialize_with = "null_default")]
     pub errors: Vec<Note>,
-    #[serde(deserialize_with = "null_default")]
-    pub statistics: Vec<Note>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Deserialize)]
@@ -56,25 +55,17 @@ pub struct Stream {
     pub folder_name: Option<String>,
     /// Bytes.
     pub size: Option<f64>,
-    pub duration: Option<f64>,
-    pub bitrate: Option<f64>,
 
     pub addon: Option<String>,
     pub indexer: Option<String>,
     pub service: Option<String>,
     pub cached: Option<bool>,
+    /// The service has it in the account's own list, there or on its way. Only some say so.
     #[serde(deserialize_with = "null_default")]
     pub library: bool,
-    #[serde(deserialize_with = "null_default")]
-    pub proxied: bool,
-    pub seeders: Option<f64>,
-    pub age: Option<f64>,
-    pub message: Option<String>,
 
     /// The same for episodes of one release.
     pub binge_group: Option<String>,
-    pub seadex: Option<bool>,
-    pub seadex_best: Option<bool>,
 
     #[serde(deserialize_with = "null_default")]
     pub request_headers: HashMap<String, String>,
@@ -110,31 +101,6 @@ pub struct ParsedFile {
     pub audio_channels: Vec<String>,
     #[serde(deserialize_with = "null_default")]
     pub languages: Vec<String>,
-    /// Only there when AIOStreams has looked inside the file.
-    #[serde(deserialize_with = "null_default")]
-    pub audio_tracks: Vec<MediaTrack>,
-    #[serde(deserialize_with = "null_default")]
-    pub subtitle_tracks: Vec<MediaTrack>,
-}
-
-#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
-#[serde(default, rename_all = "camelCase")]
-pub struct MediaTrack {
-    pub index: Option<u32>,
-    pub lang: Option<String>,
-    pub codec: Option<String>,
-    pub title: Option<String>,
-    pub channels: Option<String>,
-    #[serde(deserialize_with = "null_default")]
-    pub default: bool,
-    #[serde(deserialize_with = "null_default")]
-    pub forced: bool,
-    #[serde(deserialize_with = "null_default")]
-    pub commentary: bool,
-    #[serde(deserialize_with = "null_default")]
-    pub original: bool,
-    #[serde(deserialize_with = "null_default")]
-    pub hearing_impaired: bool,
 }
 
 /// Why a result can't be played here.

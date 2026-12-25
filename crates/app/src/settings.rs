@@ -158,7 +158,7 @@ impl Root {
         let now = self.settings.section;
         let sheet = match now {
             Section::Playback => Sheet::new(columns(self.playback_settings(cx), window)),
-            Section::Subtitles => Sheet::new(columns(self.subtitle_settings(window, cx), window)),
+            Section::Subtitles => Sheet::new(columns(self.subtitle_settings(cx), window)),
             Section::Look => Sheet::new(columns(self.look_settings(window, cx), window)),
             Section::Sources => {
                 let body = columns(self.source_settings(cx), window);
@@ -289,14 +289,13 @@ impl Root {
         ]
     }
 
-    fn subtitle_settings(&self, window: &Window, cx: &mut Context<Self>) -> Vec<Block> {
+    fn subtitle_settings(&self, cx: &mut Context<Self>) -> Vec<Block> {
         let languages = tastes::languages(self, true, cx);
         let look = tastes::look(self, cx);
         // As wide as the column, in a picture's shape.
         let sample = titled("Preview").child(self.sample(cx));
         let look = part("Style", look, cx);
         let languages = part("Language", languages, cx);
-        let _ = window;
         vec![Block::new(380.0, sample), look, languages]
     }
 

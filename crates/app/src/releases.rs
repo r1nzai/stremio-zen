@@ -12,6 +12,7 @@ use zen::{
 
 use crate::{
     caching::State,
+    grid::rows_below,
     look::round,
     menus::{release_menu, with_menu},
     remembered::change,
@@ -208,9 +209,9 @@ impl Root {
                 .child(draw(rows).pb(foot))
                 .into_any_element()
         } else {
-            // The list starts some way down its page, so a little more is drawn than shows.
-            let rows = virtual_rows(&page.scroll, kept.len(), px(RELEASE), window).range;
-            draw(rows.start.saturating_sub(24)..rows.end).into_any_element()
+            let above = window.viewport_size().height + px(400.0);
+            let rows = rows_below(above, &page.scroll, kept.len(), px(RELEASE), window);
+            draw(rows.range).into_any_element()
         };
         div()
             .when(alone, |pane| pane.flex_1().min_h_0())

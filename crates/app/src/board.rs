@@ -2,20 +2,19 @@
 
 use std::{collections::HashMap, ops::Range};
 
-use bridge::{Field, Resume, Row, RowState, Title, keep_ready};
+use bridge::{Field, Resume, Row, RowState, Shape, Title, keep_ready};
 use gpui::{
     AnyElement, Context, FontWeight, IntoElement, ScrollHandle, SharedString, Window, div,
     prelude::*, px,
 };
-use url::Url;
 use zen::{
     ActiveTheme, Button, ButtonSize, ButtonVariant, EmptyState, Icon, ScrollArea, Skeleton,
     TextSize, ZenTextExt, virtual_rows,
 };
 
 use crate::{
-    card::{self, Card},
-    frame::{MARGIN, TOP},
+    card::{self, Card, episode, still},
+    frame::{MARGIN, TOP, alone},
     look::round,
     menus::{What, title_menu, with_menu},
     root::{Page, Root},
@@ -23,6 +22,7 @@ use crate::{
 };
 
 const HEAD: f32 = 44.0;
+
 fn row_height() -> f32 {
     HEAD + card::height() + 32.0
 }
@@ -69,16 +69,8 @@ impl Board {
     }
 }
 
-/// A wide picture of a title. Cinemeta serves one for every IMDb id, and it's Stremio's own.
-pub fn still(title: &Title) -> Option<Url> {
-    let id = title.imdb.as_ref()?;
-    format!("https://images.metahub.space/background/small/{id}/img")
-        .parse()
-        .ok()
-}
-
 impl Root {
-    pub fn read_board(&mut self, cx: &mut Context<Self>) {
+    pub fn read_board(&mut self) {
         self.marks.borrow_mut().clear();
         let (rows, resumes) = self
             .bridge
@@ -103,11 +95,11 @@ impl Root {
                 .count(),
             self.board.rows.len(),
         );
-        self.fill_board(cx);
+        self.fill_board();
     }
 
     /// Asks for the rows that are wanted and that nobody has asked for.
-    fn fill_board(&mut self, _: &mut Context<Self>) {
+    fn fill_board(&mut self) {
         let wanted = self.board.wanted();
         let waiting = |row: &Row| matches!(row.state, RowState::Waiting);
         if self
@@ -131,20 +123,15 @@ impl Root {
             .chain(self.board.shown().into_iter().map(Which::Addon))
             .collect();
         if shown.is_empty() && self.board.resumes.is_empty() {
-            return div()
-                .size_full()
-                .flex()
-                .items_center()
-                .justify_center()
-                .child(
-                    EmptyState::new("Nothing on Board yet")
-                        .icon(Icon::path("home.svg"))
-                        .description("Sign in to bring your addons and library here.")
-                        .child(Button::new("sign-in").child("Sign in").on_click(
-                            cx.listener(|this, _, window, cx| this.go(Page::Account, window, cx)),
-                        )),
-                )
-                .into_any_element();
+            let sign_in = Button::new("sign-in")
+                .child("Sign in")
+                .on_click(cx.listener(|this, _, window, cx| this.go(Page::Account, window, cx)));
+            return alone(
+                EmptyState::new("Nothing on Board yet")
+                    .icon(Icon::path("home.svg"))
+                    .description("Sign in to bring your addons and library here.")
+                    .child(sign_in),
+            );
         }
         let resumes = self.resume_row(window, cx);
         let rows = virtual_rows(&self.board.scroll, shown.len(), px(row_height()), window);
@@ -153,7 +140,7 @@ impl Root {
         {
             // `virtual_rows` goes some rows past those in view already.
             self.board.seen_to = last.saturating_sub(AHEAD);
-            self.fill_board(cx);
+            self.fill_board();
         }
         let drawn: Vec<_> = rows
             .range
@@ -339,7 +326,7 @@ pub fn waiting(id: &str, cx: &gpui::App) -> AnyElement {
         .children((0..12).map(|n| {
             Skeleton::new(SharedString::from(format!("{id}-{n}")))
                 .flex_none()
-                .w(px(168.0))
+                .w(px(card::width(Shape::Poster)))
                 .h(px(card::height()))
                 .rounded(round(cx))
         }))
@@ -372,13 +359,6 @@ pub fn head(
         )
 }
 
-/// The season and number in an episode's IMDb id: `tt0903747:2:5`. Others count in ways of their
-/// own.
-pub fn episode(id: &str) -> Option<(u32, u32)> {
-    let mut parts = id.strip_prefix("tt")?.split(':').skip(1);
-    Some((parts.next()?.parse().ok()?, parts.next()?.parse().ok()?))
-}
-
 #[cfg(test)]
 mod tests {
     use bridge::Resume;
@@ -402,12 +382,5 @@ mod tests {
         // There for a new episode alone.
         assert_eq!(super::left(&resume(0.0, None, 1)), "New episode");
         assert_eq!(super::left(&resume(0.0, None, 0)), "Next: S2 E5");
-    }
-
-    #[test]
-    fn reads_an_episode_out_of_its_id() {
-        assert_eq!(super::episode("tt0903747:2:5"), Some((2, 5)));
-        assert_eq!(super::episode("kitsu:123:5"), None);
-        assert_eq!(super::episode("tt0111161"), None);
     }
 }

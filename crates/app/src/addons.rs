@@ -178,9 +178,8 @@ impl Root {
         let page = &self.addon_page;
         let words = page.looked_for.trim().to_lowercase();
         let matches = |plugin: &&Plugin| {
-            [plugin.name(), plugin.about()]
-                .iter()
-                .any(|text| text.to_lowercase().contains(&words))
+            let has = |text: &str| text.to_lowercase().contains(&words);
+            words.is_empty() || has(plugin.name()) || has(plugin.about())
         };
         let nothing = |title: &'static str, why: String| {
             let icon = Icon::path("addons.svg").size(px(24.0));

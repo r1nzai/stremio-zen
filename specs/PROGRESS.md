@@ -1,6 +1,6 @@
 # Progress
 
-**Phase 1, the spike.** Version 0.17.2. Last updated 2026-12-25.
+**Phase 1, the spike.** Version 0.17.3. Last updated 2026-12-25.
 
 The spike runs on the PC. Seen there in screenshots on 2026-12-24: the window with its own title bar, Board with real addons and posters, Continue Watching, a series with its episodes, and releases from a real AIOStreams. Films have been played there since: the controls, the audio and subtitle menus and the volume work. **Not told yet: how the picture itself behaves**, and everything else in [WINDOWS.md](WINDOWS.md).
 
@@ -93,6 +93,7 @@ Seen working on Linux, with the made-up addons of `tools/demo.py`, unless it say
 | Tooltips that don't flicker from one button to the next: Zen 0.58.0 has one tooltip for a window, which moves from button to button. Every tooltip here is that one now, a release's file name too. *Seen on Linux in the title bar, the releases and the player's bar, and 111 random presses without a crash* | 0.17.1 |
 | A release said that it was being cached when the debrid service had never got it, and forgot it on a restart. Now it's *Asked for* until the service's own list has it, says so when there's no sign of it, can be asked for again, and goes on after a restart ([aiostreams.md](aiostreams.md#what-isnt-cached)). An addon's link that first leads on within its own server is followed: before, nothing had been asked for then | 0.17.2 |
 | Seen in the same list: a release of which only the name is known had an empty line above it | 0.17.2 |
+| A review of all the code, for structure, correctness, cleanliness and speed: every file was read ([review.md](review.md)). What was wrong and is fixed is [below](#what-the-review-found) | 0.17.3 |
 
 ## Next
 
@@ -105,8 +106,50 @@ Seen working on Linux, with the made-up addons of `tools/demo.py`, unless it say
 6. Settings, AIOStreams with the password of a real one, once. Then the same for the made-up AIOStreams.
 7. The video and the rest of the app are to move as one when the window is minimized, maximized or sized. Since 0.16.0 neither animates while something plays. The real answer is one window. The GPUI fork has the line for it since `caabd72`, but Zen 0.58.0 still pins `a5c5dc39` from before it, and the app has to use the GPUI that Zen uses. So it waits for a Zen version that pins the newer one ([player.md](player.md#moving-together-and-one-window)).
 8. Phase 2's leftovers and polish: Windows' media keys and panel, a clock in the player, and whatever still loses to the official app.
+9. Every version's changes are reviewed before they go out ([review.md](review.md)). The whole of the code was, for 0.17.3.
 
-9. **A review of all the code** as the version after 0.17.0, before anything new: structure, correctness, cleanliness and speed, with memory, start and loading measured before and after.
+## What the review found
+
+All of it is in 0.17.3.
+
+**Wrong, and fixed**
+- Holding Space plays at twice the speed. Changing window or going back while it was held left it at that speed for good.
+- A picture that failed to load once, or was cut off while it was written, was missing until the next start or for good. Now it's asked for again after a while, and what isn't a picture isn't kept.
+- After a power cut the account's files could be empty, which signs the app out: they're on the disk now before they take the old ones' place. Trakt's and AIOStreams' keys too.
+- A change that Trakt refused also took back others made since.
+- After leaving Trakt, something still being sent could put the old account's list back on the disk.
+- A field of AIOStreams' answer that the app never used could stop the whole answer from being read. Those aren't read any more.
+- Subtitles were fetched whole before their size was looked at, and pictures had no limit at all.
+- Search called channels and TV "Series". The setup's list of licences had the app's own Trakt part among those of others.
+
+**Slow, and fixed**
+- A long season drew all of its episodes, in view or not, on its page and in the player's list. See [the figures](#measurements).
+- After a fast scroll, pictures that had gone past were fetched before those in view.
+- The Updates page looked through the source folder's files in every frame; moving picture in picture wrote a file at every step; the player's list of tracks was copied with every tick; Search copied every title four times; addons' answers that hadn't changed were written again.
+
+**Tidied**
+- `watch.rs` was 1,600 lines about everything: its keys, its small player, its controls and its view have files of their own.
+- What was written two to five times is there once: whether an episode is out, what kind a title is, an empty page, the small pictures' controls. Unused fields and parameters are gone, and comments that stood in the wrong place are where they belong.
+
+**Left as it is**
+- All of Board is read again when one of its rows changes. It's a few milliseconds, some twenty times at the start.
+- `Backdrop` draws the window six times a second: Zen's to change ([Zen gaps](#zen-gaps)).
+- `watch/tracks.rs` and `title.rs` are about a thousand lines each, of one thing each.
+- What Stremio's account key is kept in is as before: phase 4.
+
+## Measurements
+
+The finished build on the Linux machine, with the made-up addons and no graphics card, on 2026-12-25. Work is what the app's own thread used in 10 s, of 10 s.
+
+| What | 0.17.1 | 0.17.3 |
+| --- | --- | --- |
+| Start to the first frame, Board's rows already in it (the middle of three) | 0.16 s | 0.17 s |
+| Memory, idle on Board | 120 to 133 MB | 133 MB |
+| Memory, playing a 720p file of 450 MB, picture not drawn. Up to 225 MB of it is read ahead | 519 MB | 516 MB |
+| Work, idle on Board | 0.8 s | 0.9 s |
+| A series with 300 episodes a season: memory | 222 MB | 168 MB |
+| Its page: work | 2.0 s | 0.4 s |
+| The player's list of its episodes: work | 2.3 s | 1.0 s |
 
 ## First measurements
 

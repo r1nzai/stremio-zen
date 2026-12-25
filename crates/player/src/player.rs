@@ -470,7 +470,7 @@ impl Player {
             }
         }
         if !tell {
-            self.shared.lock().expect("player").state.details.clear();
+            self.shared.lock().expect("player").state.details = Arc::default();
         }
     }
 }
@@ -829,8 +829,8 @@ impl State {
 
     fn detail(&mut self, name: &str, value: Value) {
         match value {
-            Value::Text(value) => self.details.insert(name.to_owned(), value),
-            _ => self.details.remove(name),
+            Value::Text(value) => Arc::make_mut(&mut self.details).insert(name.to_owned(), value),
+            _ => Arc::make_mut(&mut self.details).remove(name),
         };
     }
 
@@ -864,8 +864,8 @@ impl State {
             "volume" => self.volume = value.double().unwrap_or(self.volume),
             "mute" => self.muted = value.flag(),
             "speed" => self.speed = value.double().unwrap_or(1.0),
-            "track-list" => self.tracks = value.list(),
-            "chapter-list" => self.chapters = value.list(),
+            "track-list" => self.tracks = Arc::new(value.list()),
+            "chapter-list" => self.chapters = Arc::new(value.list()),
             "dwidth" | "dheight" => {
                 let (mut width, mut height) = self.size.unwrap_or_default();
                 let side = if name == "dwidth" {

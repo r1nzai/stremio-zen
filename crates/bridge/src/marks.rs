@@ -9,7 +9,7 @@
 use stremio_core::types::{library::LibraryItem, resource::MetaItem};
 use stremio_watched_bitfield::{BitField8, WatchedBitField, WatchedField};
 
-use crate::{AppModel, Bridge, Title, choices::Finished};
+use crate::{AppModel, Bridge, Title, choices::Finished, views::is_out};
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Marks {
@@ -114,7 +114,7 @@ pub(crate) fn all_seen(meta: &MetaItem, watched: &WatchedBitField) -> Option<boo
             .series_info
             .as_ref()
             .is_none_or(|info| info.season == 0);
-        !special && video.released.is_none_or(|released| released <= now)
+        !special && is_out(video.released, now)
     });
     let first = out.next()?;
     Some(watched.get_video(&first.id) && out.all(|video| watched.get_video(&video.id)))

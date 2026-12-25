@@ -14,7 +14,6 @@ use zen::{ActiveTheme, Badge, Icon, IconName, PressableExt, TextSize, ZenTextExt
 
 use crate::{
     art::{Art, Look},
-    board::episode,
     look::{round, round_inside},
 };
 
@@ -362,4 +361,31 @@ pub fn picture(look: Look, area: Size<gpui::Pixels>, radius: Pixels) -> Option<A
             .opacity(faded)
             .into_any_element(),
     )
+}
+
+/// The season and number in an episode's IMDb id: `tt0903747:2:5`. Others count in ways of their
+/// own.
+pub fn episode(id: &str) -> Option<(u32, u32)> {
+    let mut parts = id.strip_prefix("tt")?.split(':').skip(1);
+    Some((parts.next()?.parse().ok()?, parts.next()?.parse().ok()?))
+}
+
+/// A wide picture of a title. Cinemeta serves one for every IMDb id, and it's Stremio's own.
+pub fn still(title: &Title) -> Option<Url> {
+    let id = title.imdb.as_ref()?;
+    format!("https://images.metahub.space/background/small/{id}/img")
+        .parse()
+        .ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reads_an_episode_out_of_its_id() {
+        assert_eq!(episode("tt0903747:2:5"), Some((2, 5)));
+        assert_eq!(episode("kitsu:123:5"), None);
+        assert_eq!(episode("tt0111161"), None);
+    }
 }

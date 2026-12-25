@@ -17,7 +17,7 @@ use zen::{
 
 use crate::{
     card::{look, picture, tick},
-    frame::{MARGIN, TOP, icon_button},
+    frame::{MARGIN, TOP, alone, icon_button},
     look::{round, round_inside},
     menus::{title_menu, with_menu},
     root::{Page, Root},
@@ -63,10 +63,9 @@ fn last_day(month: Month) -> Date {
 fn batches(coming: &[Coming]) -> Vec<Batch<'_>> {
     let mut all: Vec<Batch> = vec![];
     for one in coming {
-        let same = all.iter_mut().find(|batch| {
-            let first = batch.0[0];
-            first.day == one.day && first.title.id == one.title.id
-        });
+        let today = |batch: &&mut Batch| batch.0[0].day == one.day;
+        let mut today = all.iter_mut().rev().take_while(today);
+        let same = today.find(|batch| batch.0[0].title.id == one.title.id);
         match same {
             Some(batch) => batch.0.push(one),
             None => all.push(Batch(vec![one])),
@@ -168,13 +167,7 @@ impl Root {
 
     pub fn calendar_page(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         if let Some(empty) = self.nothing_comes(cx) {
-            return div()
-                .size_full()
-                .flex()
-                .items_center()
-                .justify_center()
-                .child(empty)
-                .into_any_element();
+            return alone(empty);
         }
         let view = window.viewport_size();
         let beside = view.width >= px(BESIDE);

@@ -95,11 +95,11 @@ fn remove_old(folder: &Path, name: &str) -> bool {
 
 /// Starts the updated app, if it was asked to, once this one has written everything down.
 pub fn start_again() {
-    if AGAIN.load(Ordering::SeqCst)
-        && let Some(exe) = EXE.get()
-        && let () = let_go()
-        && let Err(error) = std::process::Command::new(exe).spawn()
-    {
+    let Some(exe) = EXE.get().filter(|_| AGAIN.load(Ordering::SeqCst)) else {
+        return;
+    };
+    let_go();
+    if let Err(error) = std::process::Command::new(exe).spawn() {
         tracing::error!("the new version didn't start: {error}");
     }
 }
@@ -148,6 +148,8 @@ enum Work {
 pub struct Updates {
     file: PathBuf,
     kept: Kept,
+    /// The checkout it would be built in now, as it was when the page was opened.
+    source: Option<PathBuf>,
     news: News,
     looked: Option<Instant>,
     work: Work,
@@ -176,6 +178,7 @@ impl Updates {
             log: folder.join("update.log"),
             stop: None,
             unsaid: false,
+            source: None,
             kept,
             news: News::NotLooked,
             looked: None,
@@ -194,6 +197,12 @@ impl Updates {
 
     fn runs(&self) -> bool {
         matches!(self.work, Work::Running(_) | Work::Stopping)
+    }
+
+    pub fn find_source(&mut self) {
+        let exe = EXE.get().cloned().unwrap_or_default();
+        let home = dirs::home_dir();
+        self.source = source(self.kept.source.as_deref(), &exe, home.as_deref());
     }
 
     fn keep(&self) {
@@ -382,9 +391,8 @@ impl Root {
             self.updates.work = Work::Failed("Windows didn't say where this app is.".into());
             return cx.notify();
         };
-        let home = dirs::home_dir();
-        let found = source(self.updates.kept.source.as_deref(), &exe, home.as_deref());
-        let Some(folder) = found else {
+        self.updates.find_source();
+        let Some(folder) = self.updates.source.clone() else {
             self.updates.work = Work::Failed(NO_SOURCE.into());
             return cx.notify();
         };
@@ -547,6 +555,7 @@ impl Root {
                     None => {
                         this.updates.kept.source = Some(folder);
                         this.updates.keep();
+                        this.updates.find_source();
                         this.updates.work = Work::None;
                     }
                 }
@@ -680,9 +689,7 @@ impl Root {
             }
             _ => None,
         };
-        let exe = EXE.get().cloned().unwrap_or_default();
-        let home = dirs::home_dir();
-        let folder = source(updates.kept.source.as_deref(), &exe, home.as_deref()).map_or_else(
+        let folder = updates.source.as_ref().map_or_else(
             || "Not found. Choose where it is, to update from it.".into(),
             |folder| folder.display().to_string(),
         );

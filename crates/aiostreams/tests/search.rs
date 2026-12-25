@@ -58,11 +58,6 @@ async fn searches_and_reads_everything_it_parsed() {
     let first = &found.results[0];
     assert_eq!(first.parsed_file.resolution.as_deref(), Some("2160p"));
     assert_eq!(first.parsed_file.visual_tags, ["DV", "HDR10+"]);
-    assert_eq!(
-        first.parsed_file.audio_tracks[1].lang.as_deref(),
-        Some("hin")
-    );
-    assert!(first.parsed_file.audio_tracks[2].commentary);
     assert_eq!(first.request_headers["Referer"], "https://ref.example/");
     assert_eq!(
         first.summary(),

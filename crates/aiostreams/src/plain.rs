@@ -65,7 +65,6 @@ impl Said<'_> {
             audio_tags: words.sound(),
             audio_channels: channels(&whole).into_iter().collect(),
             languages: words.languages(&whole),
-            ..ParsedFile::default()
         };
         let marks = whole.to_lowercase();
         stream.cached = stream

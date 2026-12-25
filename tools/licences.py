@@ -56,7 +56,7 @@ def main():
                  "none", "-f", "{p}")
     used = {tuple(line.split(" ")[:2]) for line in tree.splitlines() if line}
     known = json.loads(cargo("metadata", "--locked", "--format-version", "1"))["packages"]
-    own = {"stremio-zen", "aiostreams", "bridge", "player", "subtitles"}
+    own = {"stremio-zen", "aiostreams", "bridge", "player", "subtitles", "trakt"}
     texts = defaultdict(list)
     bare = []
     for package in sorted(known, key=lambda p: (p["name"], p["version"])):

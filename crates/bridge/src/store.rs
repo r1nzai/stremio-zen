@@ -1,7 +1,8 @@
 //! Core's storage: a JSON file for each key.
 
 use std::{
-    fs, io,
+    fs,
+    io::{self, Write},
     path::{Path, PathBuf},
 };
 
@@ -26,7 +27,7 @@ impl Store {
     pub fn write(&self, key: &str, value: Option<&[u8]>) -> io::Result<()> {
         let path = self.path(key);
         match value {
-            Some(value) => replace(&path, value),
+            Some(value) => replace(&path, value, Care::Lasting),
             None => match fs::remove_file(path) {
                 Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
                 _ => Ok(()),
@@ -52,9 +53,24 @@ impl Store {
     }
 }
 
+/// What a file is worth.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Care {
+    /// It's asked for again if it's lost.
+    Kept,
+    /// On the disk before it takes the old one's place: else a power cut can leave it empty.
+    Lasting,
+}
+
 /// Writes beside the file, then moves over it: a crash leaves the old one or the new one, whole.
-pub fn replace(path: &Path, bytes: &[u8]) -> io::Result<()> {
+pub fn replace(path: &Path, bytes: &[u8], care: Care) -> io::Result<()> {
     let new = path.with_extension("new");
-    fs::write(&new, bytes)?;
+    let mut file = fs::File::create(&new)?;
+    file.write_all(bytes)?;
+    if care == Care::Lasting {
+        file.sync_all()?;
+    }
+    // Windows doesn't move one that's open.
+    drop(file);
     fs::rename(&new, path)
 }
