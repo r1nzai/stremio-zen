@@ -112,6 +112,7 @@ impl Root {
                 }))
         });
         // As many as fit: what comes after is on a line further down, out of sight.
+        let faces = credits.cast.iter().any(|who| who.photo.is_some());
         let line = |high: f32, gap: f32| {
             div()
                 .flex()
@@ -120,12 +121,12 @@ impl Root {
                 .content_start()
                 .line_height(px(MADE))
                 .gap_x(px(gap))
+                .gap_y(px(if high > MADE && faces { 8.0 } else { 0.0 }))
                 // With room for a face's glow.
                 .h(px(high + 2.0))
                 .overflow_hidden()
         };
         let made = (!made.is_empty()).then(|| line(MADE, 8.0).children(made).into_any_element());
-        let faces = credits.cast.iter().any(|who| who.photo.is_some());
         let cast: Vec<_> = if faces {
             let some = credits.cast.iter().take(FACES).enumerate();
             some.map(|(at, who)| {

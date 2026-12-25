@@ -153,15 +153,15 @@ All of it is in 0.17.3.
 
 The finished build on the Linux machine, with the made-up addons and no graphics card, on 2026-12-25. Work is what the app's own thread used in 10 s, of 10 s.
 
-| What | 0.17.1 | 0.17.3 |
-| --- | --- | --- |
-| Start to the first frame, Board's rows already in it (the middle of three) | 0.16 s | 0.17 s |
-| Memory, idle on Board | 120 to 133 MB | 133 MB |
-| Memory, playing a 720p file of 450 MB, picture not drawn. Up to 225 MB of it is read ahead | 519 MB | 516 MB |
-| Work, idle on Board | 0.8 s | 0.9 s |
-| A series with 300 episodes a season: memory | 222 MB | 168 MB |
-| Its page: work | 2.0 s | 0.4 s |
-| The player's list of its episodes: work | 2.3 s | 1.0 s |
+| What | 0.17.1 | 0.17.3 | 0.18.0 |
+| --- | --- | --- | --- |
+| Start to the first frame, Board's rows already in it (the middle of three) | 0.16 s | 0.17 s | 0.16 s |
+| Memory, idle on Board | 120 to 133 MB | 133 MB | 140 MB |
+| Memory, playing a 720p file of 450 MB, picture not drawn. Up to 225 MB of it is read ahead | 519 MB | 516 MB | 490 MB |
+| Work, idle on Board | 0.8 s | 0.9 s | 0.7 s |
+| A series with 300 episodes a season: memory | 222 MB | 168 MB | 142 MB |
+| Its page: work | 2.0 s | 0.4 s | 0.4 s |
+| The player's list of its episodes: work | 2.3 s | 1.0 s | 0.7 s |
 
 ## First measurements
 
