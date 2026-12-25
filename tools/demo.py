@@ -425,6 +425,10 @@ class Stremio(BaseHTTPRequestHandler):
             self.send_header("content-length", str(len(body)))
             self.end_headers()
             return self.wfile.write(body)
+        if self.host == "api.github.com":
+            # Three new versions, for the Updates page.
+            commits = [{"commit": {"message": f"0.99.{n}: something new"}} for n in range(3)]
+            return self.answer(200, {"ahead_by": 3, "commits": commits})
         if self.host == "www.strem.io":
             return self.answer(*stremios_trakt(self.path))
         self.answer(*trakt("GET", self.path, None))
@@ -484,7 +488,7 @@ def stremios_trakt(path):
 
 
 # Whom the app reaches here in place of the real ones. Nobody else is reached at all.
-HOSTS = ["api.strem.io", "www.strem.io", "auth.trakt.tv", "api.trakt.tv", "images.metahub.space"]
+HOSTS = ["api.strem.io", "api.github.com", "www.strem.io", "auth.trakt.tv", "api.trakt.tv", "images.metahub.space"]
 
 
 def now(days=0.0):

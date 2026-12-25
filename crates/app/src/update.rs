@@ -1,14 +1,16 @@
 //! Updating from source: the app looks at whether its repository's main has commits it
-//! wasn't built from, and on a press builds them on this machine (`tools/update-from-source.ps1`).
+//! wasn't built from, and on a press builds them on this machine (`update/build.rs`).
 //!
 //! Nothing is downloaded to run and nothing builds by itself: looking asks GitHub one public
 //! question, and the rest waits for the button.
 
+mod build;
+mod group;
+mod words;
+
 use std::{
-    ffi::OsString,
     fs,
     path::{Path, PathBuf},
-    process::Stdio,
     sync::{
         OnceLock,
         atomic::{AtomicBool, Ordering},
@@ -16,17 +18,23 @@ use std::{
     time::{Duration, Instant},
 };
 
+use futures::{StreamExt, channel::mpsc::unbounded, future::Either};
 use gpui::{
-    AnyElement, Context, PathPromptOptions, ScrollHandle, Task, Window, div, prelude::*, px,
+    AnyElement, Context, IntoElement, PathPromptOptions, ScrollHandle, SharedString, Task, Window,
+    div, prelude::*, px,
 };
 use serde::{Deserialize, Serialize};
 use zen::{
-    ActiveTheme, Alert, Badge, BadgeVariant, Button, ButtonVariant, TextSize, Toast, Toggle, Tone,
-    ZenTextExt,
+    ActiveTheme, Alert, Badge, BadgeVariant, Button, ButtonSize, ButtonVariant, Meter, MeterTone,
+    ProgressRing, Spinner, TextSize, Toast, Toggle, Tone, ZenTextExt,
 };
+
+pub use build::close;
+use build::{Outcome, Plan, Progress, Share, Step, Stop, Told};
 
 use crate::{
     desktop::{installed_version, let_go},
+    frame::hint,
     place::{Block, Sheet, Spot, columns, part, titled},
     root::{Page, Root},
     tastes::Setting,
@@ -35,13 +43,12 @@ use crate::{
 /// The commit this was built from (`build.rs`); empty outside a git checkout.
 pub const COMMIT: &str = env!("STREMIO_ZEN_COMMIT");
 const REPOSITORY: &str = "https://api.github.com/repos/r1nzai/stremio-zen";
-const SCRIPT: &str = "tools/update-from-source.ps1";
 /// An installed copy may be on a PC that never built one.
 const NO_SOURCE: &str = "Updating builds the new version on this PC. That takes Git, Rust and a \
     copy of Stremio Zen's source. If you have the source, choose its folder below. If not, this \
     gets it: git clone https://github.com/r1nzai/stremio-zen \"%USERPROFILE%\\stremio-zen\"";
-/// The script's exit code for "there's something new".
-const NEWS: i32 = 10;
+/// How often the page's clock moves while nothing else does.
+const TICK: Duration = Duration::from_secs(10);
 /// The first look waits until the app has settled, and then there's one an hour.
 const FIRST: Duration = Duration::from_secs(15);
 const EACH: Duration = Duration::from_secs(60 * 60);
@@ -129,10 +136,10 @@ enum News {
 #[derive(Clone, Debug, PartialEq)]
 enum Work {
     None,
-    /// The script looks at the checkout.
-    Checking,
-    /// The build's window is open.
-    Building,
+    /// What it's at.
+    Running(Progress),
+    /// It was cancelled, and is ending.
+    Stopping,
     /// The new version is in place, and starts next.
     Done,
     Failed(String),
@@ -144,6 +151,12 @@ pub struct Updates {
     news: News,
     looked: Option<Instant>,
     work: Work,
+    /// Ends the one that runs.
+    stop: Option<Stop>,
+    /// It ended while something played, which isn't talked over.
+    unsaid: bool,
+    /// Everything git and cargo said in the last one.
+    log: PathBuf,
     /// The commits that were last told of in a toast.
     told: usize,
     look: Option<Task<()>>,
@@ -160,6 +173,9 @@ impl Updates {
             .unwrap_or_default();
         Self {
             file,
+            log: folder.join("update.log"),
+            stop: None,
+            unsaid: false,
             kept,
             news: News::NotLooked,
             looked: None,
@@ -173,7 +189,11 @@ impl Updates {
 
     /// Whether there's something to press.
     pub fn waiting(&self) -> bool {
-        matches!(self.news, News::Some(..)) || self.work == Work::Done
+        matches!(self.news, News::Some(..)) && !self.runs() || self.work == Work::Done
+    }
+
+    fn runs(&self) -> bool {
+        matches!(self.work, Work::Running(_) | Work::Stopping)
     }
 
     fn keep(&self) {
@@ -262,72 +282,37 @@ fn why_not(folder: &Path) -> Option<String> {
         Some(format!(
             "{shown} isn't a git checkout. Clone Stremio Zen with git to update from source."
         ))
-    } else if !folder.join(SCRIPT).is_file() {
-        Some(format!(
-            "{shown} has no {SCRIPT}. Run \"git pull\" in it, then try again."
-        ))
     } else {
         None
     }
 }
 
-fn last_line(bytes: &[u8]) -> Option<String> {
-    String::from_utf8_lossy(bytes)
-        .lines()
-        .map(str::trim)
-        .rfind(|line| !line.is_empty())
-        .map(str::to_owned)
+/// What a step is called while it's at it.
+fn doing(step: Step) -> &'static str {
+    match step {
+        Step::Checking => "Looking at the source folder",
+        Step::Getting => "Getting the new version",
+        Step::Downloading => "Downloading what it's built with",
+        Step::Building => "Building it",
+        Step::Placing => "Putting it in place",
+    }
 }
 
-/// The script in `folder`: hidden to look, in a window of its own to build.
-fn script(folder: &Path, exe: &Path, look: bool) -> tokio::process::Command {
-    let mut run = tokio::process::Command::new(if cfg!(windows) {
-        "powershell.exe"
-    } else {
-        "pwsh"
-    });
-    let mut args: Vec<OsString> = ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File"]
-        .map(Into::into)
-        .into();
-    args.extend([folder.join(SCRIPT).into(), "-Exe".into(), exe.into()]);
-    if !COMMIT.is_empty() {
-        args.extend(["-Built".into(), COMMIT.into()]);
-    }
-    if look {
-        args.push("-Check".into());
-        run.stdin(Stdio::null());
-    }
-    run.args(args).current_dir(folder);
-    #[cfg(windows)]
-    {
-        const NO_WINDOW: u32 = 0x0800_0000;
-        const NEW_CONSOLE: u32 = 0x0000_0010;
-        run.creation_flags(if look { NO_WINDOW } else { NEW_CONSOLE });
-    }
-    run
+/// How far it is, in figures, when that's known.
+fn figures(progress: Progress) -> Option<String> {
+    Some(match (progress.share?, progress.step) {
+        (Share::Percent(number), _) => format!("{number:.0}%"),
+        (Share::Of(done, all), Step::Building) => format!("{done} of {all} parts"),
+        (Share::Of(done, all), _) => format!("{done} of {all}"),
+    })
 }
 
-enum Looked {
-    Nothing,
-    Building(Box<tokio::process::Child>),
-}
-
-/// Has the script look at the checkout, and starts the build when there's something to build.
-async fn begin(folder: PathBuf, exe: PathBuf) -> Result<Looked, String> {
-    let no_shell = |error| format!("PowerShell didn't start: {error}");
-    let out = script(&folder, &exe, true)
-        .output()
-        .await
-        .map_err(no_shell)?;
-    let said = last_line(&out.stdout).or_else(|| last_line(&out.stderr));
-    tracing::info!("the update script looked: {:?}", out.status.code());
-    match out.status.code() {
-        Some(0) => Ok(Looked::Nothing),
-        Some(NEWS) => script(&folder, &exe, false)
-            .spawn()
-            .map(|build| Looked::Building(Box::new(build)))
-            .map_err(no_shell),
-        _ => Err(said.unwrap_or_else(|| "The check stopped without saying why.".into())),
+/// How long a step has taken, once it's long enough to wonder.
+fn so_far(since: Instant) -> Option<String> {
+    match since.elapsed().as_secs() / 60 {
+        0 => None,
+        1 => Some("A minute so far.".into()),
+        minutes => Some(format!("{minutes} minutes so far.")),
     }
 }
 
@@ -340,7 +325,7 @@ impl Root {
                 cx.background_executor().timer(wait).await;
                 wait = EACH;
                 let looked = this.update_in(cx, |this, window, cx| {
-                    if this.updates.kept.look && this.updates.work == Work::None {
+                    if this.updates.kept.look && !this.updates.runs() {
                         this.look_for_updates(window, cx);
                     }
                 });
@@ -390,10 +375,7 @@ impl Root {
     }
 
     fn update_from_source(&mut self, window: &Window, cx: &mut Context<Self>) {
-        if matches!(
-            self.updates.work,
-            Work::Checking | Work::Building | Work::Done
-        ) {
+        if self.updates.runs() || self.updates.work == Work::Done {
             return;
         }
         let Some(exe) = EXE.get().cloned() else {
@@ -406,47 +388,143 @@ impl Root {
             self.updates.work = Work::Failed(NO_SOURCE.into());
             return cx.notify();
         };
-        self.updates.work = Work::Checking;
+        if self.updates.kept.source.as_ref() != Some(&folder) {
+            self.updates.kept.source = Some(folder.clone());
+            self.updates.keep();
+        }
+        self.updates.work = Work::Running(Progress {
+            step: Step::Checking,
+            share: None,
+            since: Instant::now(),
+        });
+        self.updates.unsaid = false;
         cx.notify();
-        let tokio = self.bridge.tokio();
+        let (tell, mut told) = unbounded();
+        let plan = Plan {
+            folder,
+            exe,
+            built: COMMIT.into(),
+            log: self.updates.log.clone(),
+        };
+        self.updates.stop = Some(build::start(plan, tell));
         cx.spawn_in(window, async move |this, cx| {
-            let set = |work: Work, cx: &mut gpui::AsyncWindowContext| {
-                let _ = this.update(cx, |this, cx| {
-                    this.updates.work = work;
-                    cx.notify();
-                });
-            };
-            let _ = this.update(cx, |this, _| {
-                if this.updates.kept.source.as_ref() != Some(&folder) {
-                    this.updates.kept.source = Some(folder.clone());
-                    this.updates.keep();
-                }
-            });
-            let begun = tokio.spawn(begin(folder, exe)).await;
-            let mut build = match begun.unwrap_or_else(|_| Err("The check stopped.".into())) {
-                Ok(Looked::Building(build)) => build,
-                Ok(Looked::Nothing) => {
-                    let _ = this.update(cx, |this, _| this.updates.news = News::None);
-                    return set(Work::None, cx);
-                }
-                Err(why) => return set(Work::Failed(why), cx),
-            };
-            set(Work::Building, cx);
-            let ended = tokio.spawn(async move { build.wait().await }).await;
-            if !matches!(ended, Ok(Ok(status)) if status.success()) {
-                let why = "The build didn't finish, so this version stays. \
-                           target\\update-from-source.log in the source folder says why.";
-                return set(Work::Failed(why.into()), cx);
+            loop {
+                let tick = cx.background_executor().timer(TICK);
+                let next = match futures::future::select(told.next(), tick).await {
+                    Either::Left((next, _)) => next,
+                    // Its clock goes on.
+                    Either::Right(_) => match this.update(cx, |_, cx| cx.notify()) {
+                        Ok(()) => continue,
+                        Err(_) => return,
+                    },
+                };
+                let ended = match next {
+                    Some(Told::Progress(progress)) => {
+                        let _ = this.update(cx, |this, cx| {
+                            if this.updates.work != Work::Stopping {
+                                this.updates.work = Work::Running(progress);
+                                cx.notify();
+                            }
+                        });
+                        continue;
+                    }
+                    Some(Told::End(outcome)) => outcome,
+                    None => Outcome::Failed("The update stopped without saying why.".into()),
+                };
+                let _ = this.update_in(cx, |this, window, cx| this.update_ended(ended, window, cx));
+                return;
             }
-            set(Work::Done, cx);
-            let _ = this.update_in(cx, |this, _, cx| {
-                // Never in the middle of a film: then it's said when the film is left.
-                if this.watch.is_none() {
-                    this.start_new_version(cx);
-                }
-            });
         })
         .detach();
+    }
+
+    fn stop_updating(&mut self, cx: &mut Context<Self>) {
+        if let Some(stop) = &self.updates.stop {
+            stop.stop();
+            self.updates.work = Work::Stopping;
+            cx.notify();
+        }
+    }
+
+    fn update_ended(&mut self, outcome: Outcome, window: &mut Window, cx: &mut Context<Self>) {
+        self.updates.stop = None;
+        self.updates.work = match outcome {
+            Outcome::Updated => Work::Done,
+            Outcome::Stopped => Work::None,
+            Outcome::Nothing => {
+                self.updates.news = News::None;
+                self.updates.looked = Some(Instant::now());
+                Work::None
+            }
+            Outcome::Failed(why) => Work::Failed(why),
+        };
+        cx.notify();
+        if self.page == Page::Updates && self.watch.is_none() {
+            return;
+        }
+        // Never over a film: then it's said when the film is left.
+        self.updates.unsaid = matches!(self.updates.work, Work::Done | Work::Failed(_));
+        if self.watch.is_none() {
+            self.tell_how_it_ended(window, cx);
+        }
+    }
+
+    /// Whether there was an update to tell of.
+    fn tell_how_it_ended(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if !std::mem::take(&mut self.updates.unsaid) {
+            return false;
+        }
+        let root = cx.entity();
+        if self.updates.work == Work::Done {
+            Toast::new("The new version is ready")
+                .description("It's there from the next start.")
+                .action("Restart now", move |_, cx| {
+                    root.update(cx, |this, cx| this.start_new_version(cx));
+                })
+                .show(window, cx);
+        } else {
+            Toast::new("Stremio Zen didn't update")
+                .description("You still have the version you had.")
+                .action("Show why", move |window, cx| {
+                    root.update(cx, |this, cx| this.go(Page::Updates, window, cx));
+                })
+                .show(window, cx);
+        }
+        true
+    }
+
+    /// How far an update is, for the title bar: it goes on whatever page is shown.
+    pub fn updating(&self, cx: &Context<Self>) -> Option<impl IntoElement + use<>> {
+        let says = match self.updates.work {
+            Work::Running(progress) => {
+                let figures = figures(progress).map(|figures| format!(", {figures}"));
+                format!(
+                    "Updating: {}{}",
+                    doing(progress.step).to_lowercase(),
+                    figures.unwrap_or_default()
+                )
+            }
+            Work::Stopping => "Cancelling the update".into(),
+            _ => return None,
+        };
+        let says = SharedString::from(says);
+        let share = match self.updates.work {
+            Work::Running(progress) => progress.share,
+            _ => None,
+        };
+        let button = Button::new("updating")
+            .variant(ButtonVariant::Ghost)
+            .size(ButtonSize::Icon)
+            .label(says.clone())
+            .child(match share {
+                Some(share) => ProgressRing::new("updating-ring", share.done(), says.clone())
+                    .size(20.0)
+                    .stroke(3.0)
+                    .into_any_element(),
+                None => Spinner::new().size(px(20.0)).into_any_element(),
+            })
+            .on_click(cx.listener(|this, _, window, cx| this.go(Page::Updates, window, cx)));
+        Some(hint("updating", says, button))
     }
 
     fn ask_for_source(&self, cx: &Context<Self>) -> impl Future<Output = Option<PathBuf>> + use<> {
@@ -483,18 +561,11 @@ impl Root {
         cx.quit();
     }
 
-    /// The player was left, and a new version may have been built meanwhile.
+    /// The player was left, and an update may have ended meanwhile.
     pub fn updated_while_watching(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.updates.work != Work::Done {
-            return self.tell_of_updates(window, cx);
+        if !self.tell_how_it_ended(window, cx) {
+            self.tell_of_updates(window, cx);
         }
-        let root = cx.entity();
-        Toast::new("Stremio Zen is updated")
-            .description("The new version is there from the next start.")
-            .action("Restart now", move |_, cx| {
-                root.update(cx, |this, cx| this.start_new_version(cx));
-            })
-            .show(window, cx);
     }
 
     pub fn updates_page(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
@@ -503,16 +574,14 @@ impl Root {
         let updates = &self.updates;
         let quiet = |text: String| div().text(TextSize::Sm).text_color(muted).child(text);
         let (says, about) = match (&updates.work, &updates.news) {
-            (Work::Checking, _) => ("Checking the source folder".into(), String::new()),
-            (Work::Building, _) => (
-                "Building the new version".into(),
-                "Its progress shows in a window of its own. Stremio Zen restarts once it has \
-                 built, and not while you're watching something."
-                    .into(),
+            (Work::Running(_), _) => (
+                "Updating Stremio Zen".into(),
+                "You can go on using it, and watch something. Closing it stops the update.".into(),
             ),
+            (Work::Stopping, _) => ("Cancelling the update".into(), String::new()),
             (Work::Done, _) => (
                 "The new version is ready".into(),
-                "It's there from the next start.".into(),
+                "It's there from the next start, or now if you restart.".into(),
             ),
             (_, News::Some(count, _)) => (
                 on_github(*count),
@@ -528,14 +597,21 @@ impl Root {
             ),
             (_, News::NotLooked) => ("Not checked yet".into(), String::new()),
         };
-        let busy = matches!(updates.work, Work::Checking | Work::Building);
-        let button = if updates.work == Work::Done {
+        let button = if updates.runs() {
+            // The swap takes a moment, and is finished once it's begun.
+            let placing = matches!(updates.work, Work::Running(now) if now.step == Step::Placing);
+            Button::new("cancel")
+                .variant(ButtonVariant::Outline)
+                .loading(updates.work == Work::Stopping)
+                .disabled(placing)
+                .child("Cancel")
+                .on_click(cx.listener(|this, _, _, cx| this.stop_updating(cx)))
+        } else if updates.work == Work::Done {
             Button::new("restart")
                 .child("Restart now")
                 .on_click(cx.listener(|this, _, _, cx| this.start_new_version(cx)))
-        } else if busy || matches!(updates.news, News::Some(..)) || COMMIT.is_empty() {
+        } else if matches!(updates.news, News::Some(..)) || COMMIT.is_empty() {
             Button::new("update")
-                .loading(busy)
                 .child("Update from source")
                 .on_click(cx.listener(|this, _, window, cx| this.update_from_source(window, cx)))
         } else {
@@ -545,24 +621,50 @@ impl Root {
                 .child("Check now")
                 .on_click(cx.listener(|this, _, window, cx| this.look_for_updates(window, cx)))
         };
+        let meter = match updates.work {
+            Work::Running(now) => {
+                let last = (now.step == Step::Building).then_some("The last part takes longest.");
+                let notes = so_far(now.since).into_iter().chain(last.map(Into::into));
+                let share = now.share.map_or(0.0, Share::done);
+                let mut meter = Meter::new("update-meter", f64::from(share) * 100.0)
+                    .w_full()
+                    .tone(MeterTone::Default)
+                    .label(doing(now.step))
+                    .hint(notes.collect::<Vec<_>>().join(" "));
+                if let Some(figures) = figures(now) {
+                    meter = meter.value_text(figures.clone()).detail(figures);
+                }
+                Some(meter)
+            }
+            _ => None,
+        };
+        let failed = match &updates.work {
+            Work::Failed(why) => Some(
+                Alert::new()
+                    .w_full()
+                    .tone(Tone::Negative)
+                    .title("That didn't update, so you have the version you had")
+                    .child(why.clone()),
+            ),
+            _ => None,
+        };
+        let open_log = (failed.is_some() && updates.log.is_file()).then(|| {
+            let log = updates.log.clone();
+            Button::new("update-log")
+                .variant(ButtonVariant::Outline)
+                .child("Open the log")
+                .on_click(move |_, _, cx| cx.open_with_system(&log))
+        });
         let state = titled(says).child(
             div()
                 .flex()
                 .flex_col()
                 .items_start()
                 .gap(px(16.0))
+                .children(meter)
                 .children((!about.is_empty()).then(|| quiet(about)))
-                .children(match &updates.work {
-                    Work::Failed(why) => Some(
-                        Alert::new()
-                            .w_full()
-                            .tone(Tone::Negative)
-                            .title("That didn't update")
-                            .child(why.clone()),
-                    ),
-                    _ => None,
-                })
-                .child(button),
+                .children(failed)
+                .child(div().flex().gap(px(8.0)).child(button).children(open_log)),
         );
         let new = match &updates.news {
             News::Some(count, names) if updates.work != Work::Done => {
@@ -646,8 +748,6 @@ mod tests {
     fn checkout(folder: &Path) -> PathBuf {
         fs::create_dir_all(folder.join(".git")).unwrap();
         fs::create_dir_all(folder.join("crates/app")).unwrap();
-        fs::create_dir_all(folder.join("tools")).unwrap();
-        fs::write(folder.join(SCRIPT), "").unwrap();
         let manifest = "[package]\nname = \"stremio-zen\"\n";
         fs::write(folder.join("crates/app/Cargo.toml"), manifest).unwrap();
         folder.to_path_buf()
@@ -677,8 +777,6 @@ mod tests {
         let place = tempfile::tempdir().unwrap();
         let folder = checkout(place.path());
         assert_eq!(why_not(&folder), None);
-        fs::remove_file(folder.join(SCRIPT)).unwrap();
-        assert!(why_not(&folder).unwrap().contains("git pull"));
         fs::remove_dir(folder.join(".git")).unwrap();
         assert!(why_not(&folder).unwrap().contains("git checkout"));
         fs::write(folder.join("crates/app/Cargo.toml"), "name = \"kaze\"").unwrap();

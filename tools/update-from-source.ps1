@@ -1,7 +1,8 @@
 # Updates Stremio Zen from this checkout: fetches main, and when it has
 # commits the running copy wasn't built from, fast-forwards to them, builds with the `update`
-# profile and puts the new exe in the old one's place. "Update from source" in the app runs this;
-# it also works by hand, from anywhere:
+# profile and puts the new exe in the old one's place. Since 0.16.2 the app does the same by
+# itself (crates/app/src/update); this is for doing it by hand, and for the versions before that,
+# which start it. From anywhere:
 #
 #   powershell -ExecutionPolicy Bypass -File tools\update-from-source.ps1 -Exe target\release\stremio-zen.exe
 #

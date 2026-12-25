@@ -283,6 +283,7 @@ impl Root {
                     .justify_end()
                     .gap(px(12.0))
                     .children(self.busy().then(|| Spinner::new().size(px(16.0))))
+                    .children(self.updating(cx))
                     .child(self.account_menu(cx))
                     .child(window_buttons(t.foreground.color(1.0), window, cx)),
             )

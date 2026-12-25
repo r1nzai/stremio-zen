@@ -186,5 +186,6 @@ fn main() {
             .detach();
             cx.activate(true);
         });
+    update::close();
     update::start_again();
 }

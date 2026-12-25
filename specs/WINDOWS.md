@@ -6,7 +6,7 @@ A ticked line was seen on the PC; the rest is for these steps to find out.
 
 The quickest way in, since 0.12.0 ([installer.md](installer.md)). It was made on Linux and tried under Wine, so each line is new.
 
-- [ ] Run `StremioZen-0.16.1-setup.exe`. Windows warns, as it isn't signed: *More info*, *Run anyway*. It asks for no administrator.
+- [ ] Run `StremioZen-0.16.2-setup.exe`. Windows warns, as it isn't signed: *More info*, *Run anyway*. It asks for no administrator.
 - [ ] The app opens, signed in, with your Board as it was.
 - [ ] The icon is sharp in the title of Alt+Tab, on the taskbar, in Start and in Installed apps, where the version is 0.16.1.
 - [ ] Play something: the picture shows with the controls over it.
@@ -112,7 +112,11 @@ Each line is something only the PC can tell. Write what you see beside it, or ju
 - [ ] `git status` in the folder says `main` (0.5.1).
 - [ ] *Updates* shows the version and says it's up to date.
 - [ ] With something new on GitHub: a dot on the account's button at the top right, a toast, and what's new on the page.
-- [ ] *Update from source* opens a build window. The app can be used meanwhile, and restarts itself into the new version. Your account and posters are still there.
+- [ ] From 0.16.1 and before, *Update from source* opens a build window, for the last time: that version starts it.
+- [ ] From 0.16.2 on: no window opens or flashes, the bar moves with the step in words, and a ring in the title bar shows it on other pages.
+- [ ] The PC and the app can be used meanwhile, and a film plays without stutter.
+- [ ] *Cancel* ends it: Task Manager shows no `cargo`, `rustc` or `link` a moment later. So does closing the app during a build.
+- [ ] Once built, it asks to restart and doesn't by itself. After *Restart now* your account and posters are still there.
 - [ ] Press it while something plays: the film goes on, and *Restart now* shows once you leave it.
 - [ ] Beside the exe there's no `stremio-zen.exe.old` a minute later.
 
