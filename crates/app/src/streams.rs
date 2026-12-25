@@ -115,6 +115,9 @@ pub fn named(title: &Title, episode: &Episode) -> String {
         name,
         ..
     } = episode;
+    if *number == 0 {
+        return format!("{} · {name}", title.name);
+    }
     format!("{} · S{season} E{number} · {name}", title.name)
 }
 
@@ -415,6 +418,30 @@ impl Root {
         })
     }
 
+    /// Plays what's behind a link that somebody pasted. It's in no library and has no page.
+    pub fn play_link(&mut self, link: Url, window: &mut Window, cx: &mut Context<Self>) {
+        let title = Title::pasted(&link);
+        let stream = Stream {
+            url: Some(link.into()),
+            ..Stream::default()
+        };
+        let asks = Asks {
+            video: title.id.clone(),
+            name: title.name.clone(),
+            title,
+            backdrop: None,
+        };
+        match self.ask(asks, &stream) {
+            Ok(asked) => self.watch_this(asked, window, cx),
+            Err(why) => {
+                Toast::new("This link can't be played")
+                    .description(why)
+                    .tone(Tone::Negative)
+                    .show(window, cx);
+            }
+        }
+    }
+
     fn told_of(&self, asked: &Asked) -> Option<Following> {
         let (keep, aiostreams) = (&asked.keep, self.aiostreams.as_ref());
         self.trakt.follow(&keep.kind, &keep.video, aiostreams)
@@ -434,7 +461,7 @@ impl Root {
             }
             return;
         }
-        match Watch::start(&asked.media, window) {
+        match Watch::start(&asked.media, self.settings.folder(), window) {
             Ok(playing) => {
                 let art = self.art.clone();
                 let bridge = self.bridge.clone();

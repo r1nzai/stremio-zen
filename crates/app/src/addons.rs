@@ -4,8 +4,8 @@ use std::collections::HashMap;
 
 use bridge::{Plugin, PluginList, addon_link, look_at};
 use gpui::{
-    AnyElement, App, Context, FontWeight, IntoElement, ScrollHandle, SharedString, Window, div,
-    prelude::*, px, size,
+    AnyElement, App, ClipboardItem, Context, FontWeight, IntoElement, ScrollHandle, SharedString,
+    Window, div, prelude::*, px, size,
 };
 use zen::{
     ActiveTheme, Alert, Badge, BadgeVariant, Button, ButtonSize, ButtonTone, ButtonVariant, Card,
@@ -16,9 +16,10 @@ use zen::{
 
 use crate::{
     card::{look, picture},
+    frame::hint,
     look::{round, round_card},
     place::{Sheet, Spot, room},
-    root::Root,
+    root::{Page, Root},
 };
 
 /// An addon's card, and what's between two.
@@ -122,6 +123,14 @@ impl Root {
             });
         })
         .detach();
+    }
+
+    /// Shows what the addon at `link` is, to be added.
+    pub fn look_at_addon(&mut self, link: String, window: &mut Window, cx: &mut Context<Self>) {
+        self.go(Page::Addons, window, cx);
+        self.addon_page.link = link;
+        self.addon_page.adding = true;
+        self.look_at_link(window, cx);
     }
 
     /// Asks the addon at the link typed what it is, and offers it.
@@ -389,6 +398,9 @@ impl Root {
                 .child("Configure")
                 .on_click(move |_, _, cx| cx.open_url(page.as_str()))
         });
+        let link = plugin.link().clone();
+        // Before its manifest there's what was chosen on its page, often with a password.
+        let own = link.path_segments().into_iter().flatten().count() > 1;
         let one = plugin.clone();
         let stays = installed && plugin.stays();
         let there = matches!(
@@ -478,6 +490,26 @@ impl Root {
                             .text_color(muted)
                             .child(format!("{} · {}", plugin.version(), plugin.host())),
                     )
+                    .child(hint(
+                        SharedString::from(format!("share {at}")),
+                        "Copy its link",
+                        act("share", ButtonVariant::Ghost)
+                            .size(ButtonSize::IconSm)
+                            .label(format!("Copy the link of {}", plugin.name()))
+                            .child(Icon::path("link.svg").size(px(16.0)))
+                            .on_click(move |_, window, cx| {
+                                cx.write_to_clipboard(ClipboardItem::new_string(link.to_string()));
+                                let copied = Toast::new("Link copied");
+                                let copied = if own {
+                                    copied.description(
+                                        "Your own setup is in it: keep it to yourself.",
+                                    )
+                                } else {
+                                    copied
+                                };
+                                copied.show(window, cx);
+                            }),
+                    ))
                     .children(does)
                     .children(setup),
             )

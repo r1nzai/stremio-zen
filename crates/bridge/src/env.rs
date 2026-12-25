@@ -24,7 +24,7 @@ use tokio::sync::{mpsc, oneshot};
 use url::Url;
 
 use crate::{
-    cache::AddonCache, runtime::Change, store::Store, timing::Timings, trakt_link,
+    cache::AddonCache, credits::Told, runtime::Change, store::Store, timing::Timings, trakt_link,
     views::is_local_files,
 };
 
@@ -44,6 +44,8 @@ pub(crate) struct Shared {
     changes: UnboundedSender<Change>,
     /// What's being told to a server, rather than asked.
     sending: AtomicUsize,
+    /// Who's in the titles asked about, which core doesn't keep.
+    pub(crate) told: Mutex<Told>,
     /// Addons that aren't told what's watched, by what their links begin with.
     pub(crate) untold: Mutex<Vec<String>>,
     /// What plays, for the Trakt account that's linked to the Stremio account.
@@ -85,6 +87,7 @@ impl DesktopEnv {
             in_order,
             changes,
             sending: AtomicUsize::new(0),
+            told: Mutex::default(),
             untold: Mutex::default(),
             trakt: trakt_link::Teller::default(),
         };
@@ -267,9 +270,14 @@ impl Env for DesktopEnv {
                 return Err(EnvError::Fetch("It isn't on this PC".into()));
             }
             let answer = Self::shared()
-                .get(parts.method, url, parts.headers, body)
+                .get(parts.method, url.clone(), parts.headers, body)
                 .await?;
             drop(sending);
+            Self::shared()
+                .told
+                .lock()
+                .expect("told")
+                .hear(&url, &answer);
             read(&answer)
         }
         .boxed()

@@ -4,8 +4,10 @@ use aiostreams::Health;
 use gpui::{
     AnyElement, Context, FontWeight, ScrollHandle, SharedString, Window, div, prelude::*, px,
 };
+use url::Url;
 use zen::{
-    ActiveTheme, Alert, Avatar, Badge, Button, ButtonVariant, Input, TextSize, Tone, ZenTextExt,
+    ActiveTheme, Alert, Avatar, Badge, Button, ButtonTone, ButtonVariant, Input, TextSize, Tone,
+    ZenTextExt,
 };
 
 use crate::{
@@ -115,9 +117,17 @@ impl Root {
                 this.bridge.sign_out();
                 cx.notify();
             }));
-        let rows = vec![Setting::new("Signed in on this PC", leaves)];
+        let site = Button::new("account-site")
+            .variant(ButtonVariant::Outline)
+            .child("Open")
+            .on_click(|_, _, cx| cx.open_url("https://www.stremio.com/acc-settings"));
+        let rows = vec![
+            Setting::new("Signed in on this PC", leaves),
+            Setting::new("Password and your data", site)
+                .says("Change it, or export or delete the account, on Stremio's site."),
+        ];
         let card = titled("Stremio").child(who).child(lines(rows, cx));
-        Block::new(200.0, card)
+        Block::new(266.0, card)
     }
 
     /// What came with it.
@@ -142,6 +152,12 @@ impl Root {
 
     fn signing_in(&self, cx: &mut Context<Self>) -> Block {
         let muted = cx.theme().tokens.muted_foreground.color(1.0);
+        let away = |id: &'static str, says: &'static str| {
+            Button::new(id)
+                .variant(ButtonVariant::Link)
+                .tone(ButtonTone::Muted)
+                .child(says)
+        };
         let form = div()
             .flex()
             .flex_col()
@@ -182,8 +198,31 @@ impl Root {
                     .loading(self.account.signing_in)
                     .child("Sign in")
                     .on_click(cx.listener(|this, _, _, cx| this.sign_in(cx))),
+            )
+            .child(
+                div()
+                    .flex()
+                    .justify_between()
+                    .text(TextSize::Sm)
+                    .child(
+                        away("forgot", "Forgot your password?").on_click(cx.listener(
+                            |this, _, _, cx| {
+                                // Its page wants to know whose, and takes it from its address.
+                                let page = Url::parse("https://www.strem.io/reset-password/");
+                                let mut page = page.expect("it's an address");
+                                if let Ok(mut path) = page.path_segments_mut() {
+                                    path.pop_if_empty().push(this.account.email.trim());
+                                }
+                                cx.open_url(page.as_str());
+                            },
+                        )),
+                    )
+                    .child(
+                        away("sign-up", "Create an account")
+                            .on_click(|_, _, cx| cx.open_url("https://web.stremio.com/#/intro")),
+                    ),
             );
-        Block::new(280.0, titled("Sign in to Stremio").child(form))
+        Block::new(312.0, titled("Sign in to Stremio").child(form))
     }
 
     /// What else there is, and how it is.

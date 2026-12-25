@@ -3,6 +3,7 @@
 use std::collections::HashMap;
 
 use chrono::{DateTime, Utc};
+use percent_encoding::percent_decode_str;
 use stremio_core::{
     models::{
         catalogs_with_extra::CatalogsWithExtra,
@@ -13,13 +14,15 @@ use stremio_core::{
     types::{
         addon::{Descriptor, ResourceRequest},
         library::LibraryItem,
-        resource::{MetaItem, MetaItemPreview, PosterShape},
+        resource::{MetaItem, MetaItemPreview, PosterShape, Stream, StreamSource},
     },
 };
+use stremio_watched_bitfield::WatchedBitField;
 use url::Url;
 
 use crate::{
-    AppModel,
+    AppModel, Credits, DesktopEnv, Named, Rows,
+    credits::Links,
     watching::{Left, left},
 };
 
@@ -39,11 +42,48 @@ pub struct Title {
     pub about: Option<String>,
 }
 
+/// The kind of what's behind a pasted link. No addon and no library knows it.
+const PASTED: &str = "pasted";
+
 impl Title {
+    /// What's behind a pasted link, of which nobody knows more than its file's name.
+    pub fn pasted(link: &Url) -> Self {
+        let file = link.path_segments().and_then(|mut parts| parts.next_back());
+        let file = file.map(|file| percent_decode_str(file).decode_utf8_lossy().into_owned());
+        let name = file.filter(|file| file.contains('.'));
+        Self {
+            name: name.unwrap_or_else(|| "A pasted link".into()),
+            ..Self::unknown(PASTED.into(), PASTED.into())
+        }
+    }
+
+    pub fn is_pasted(&self) -> bool {
+        self.kind == PASTED
+    }
+
     /// What its page is opened with, and its library record kept under: the id that every stream
     /// addon understands, where there's one.
     pub fn key(&self) -> &str {
         self.imdb.as_deref().unwrap_or(&self.id)
+    }
+
+    /// One of which only the id is known. Its name comes with its details.
+    pub fn unknown(kind: String, id: String) -> Self {
+        let of_imdb = |id: &String| {
+            id.strip_prefix("tt")
+                .is_some_and(|n| n.parse::<u64>().is_ok())
+        };
+        Self {
+            imdb: Some(id.clone()).filter(of_imdb),
+            id,
+            kind,
+            name: String::new(),
+            year: None,
+            poster: None,
+            shape: Shape::default(),
+            about: None,
+            rating: None,
+        }
     }
 }
 
@@ -65,6 +105,8 @@ pub struct Row {
     pub state: RowState,
     /// It was mostly one title over and over, and its addon may have more.
     pub short: bool,
+    /// Its addon has more of it.
+    pub more: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -99,8 +141,20 @@ pub struct Resume {
 pub struct Details {
     pub title: Title,
     pub backdrop: Option<Url>,
+    /// Its name, as a picture.
+    pub logo: Option<Url>,
     pub runtime: Option<String>,
-    pub genres: Vec<String>,
+    pub genres: Vec<Named>,
+    pub credits: Credits,
+    /// Other things its addon says of it, by what they are.
+    pub others: Vec<(String, Vec<Named>)>,
+    /// Its page at IMDb, and the one to send to somebody.
+    pub imdb: Option<Url>,
+    pub share: Option<Url>,
+    /// On YouTube.
+    pub trailer: Option<Url>,
+    /// The video to play when none of the episodes is chosen.
+    pub plays: Option<String>,
     /// In order; the specials last. Empty for a film.
     pub episodes: Vec<Episode>,
 }
@@ -127,6 +181,7 @@ pub struct Episode {
     pub id: String,
     pub name: String,
     pub season: u32,
+    /// 0 if they aren't counted.
     pub number: u32,
     pub about: Option<String>,
     pub still: Option<Url>,
@@ -165,11 +220,11 @@ impl From<&Descriptor> for Addon {
 
 impl AppModel {
     pub fn board_rows(&self) -> Vec<Row> {
-        rows(&self.board, &self.ctx)
+        rows(&self.board, Rows::Board, &self.ctx)
     }
 
     pub fn search_rows(&self) -> Vec<Row> {
-        rows(&self.search, &self.ctx)
+        rows(&self.search, Rows::Search, &self.ctx)
     }
 
     pub fn resumes(&self) -> Vec<Resume> {
@@ -183,17 +238,12 @@ impl AppModel {
     /// What the title opened last is, from the first addon that knew. None while they're asked.
     pub fn details(&self) -> Option<Result<Details, String>> {
         let answers = &self.meta_details.meta_items;
-        let ready = |answer: &'_ _| match answer {
-            Some(Loadable::Ready(item)) => {
-                let watched = self.meta_details.watched.as_ref();
-                Some(details(item, |id| {
-                    watched.is_some_and(|watched| watched.get_video(id))
-                }))
-            }
-            _ => None,
-        };
-        if let Some(found) = answers.iter().find_map(|answer| ready(&answer.content)) {
-            return Some(Ok(found));
+        let found = answers
+            .iter()
+            .find_map(|answer| Some((&answer.request, answer.content.as_ref()?.ready()?)));
+        if let Some((request, item)) = found {
+            let watched = self.meta_details.watched.as_ref();
+            return Some(Ok(self.told(request, item, watched)));
         }
         let waiting = |content: &Option<Loadable<_, ResourceError>>| {
             matches!(content, None | Some(Loadable::Loading))
@@ -212,11 +262,24 @@ impl AppModel {
 
     /// What the title that's playing is, once core has it.
     pub fn playing(&self) -> Option<Details> {
-        let item = self.player.meta_item.as_ref()?.content.as_ref()?.ready()?;
-        let watched = self.player.watched.as_ref();
-        Some(details(item, |id| {
+        let answer = self.player.meta_item.as_ref()?;
+        let item = answer.content.as_ref()?.ready()?;
+        Some(self.told(&answer.request, item, self.player.watched.as_ref()))
+    }
+
+    fn told(
+        &self,
+        request: &ResourceRequest,
+        item: &MetaItem,
+        watched: Option<&WatchedBitField>,
+    ) -> Details {
+        let links = Links::read(&item.preview.links, &self.ctx.profile.addons);
+        let mut details = details(item, links, |id| {
             watched.is_some_and(|watched| watched.get_video(id))
-        }))
+        });
+        let told = DesktopEnv::shared().told.lock().expect("told");
+        details.credits = told.with(request, std::mem::take(&mut details.credits));
+        details
     }
 
     /// Those that can answer here. Whoever picks an addon to ask, or to show, picks among these.
@@ -243,20 +306,30 @@ pub(crate) fn is_local_files(link: &Url) -> bool {
         && link.path().starts_with("/local-addon/")
 }
 
-/// `new`, with what `old` had where a row is only being read again: a refresh mustn't blink.
+/// `new`, with what `old` had where a row is only being read again: a refresh mustn't blink, nor
+/// take back what had come further along.
 pub fn keep_ready(old: &[Row], mut new: Vec<Row>) -> Vec<Row> {
     for row in &mut new {
-        if matches!(row.state, RowState::Waiting | RowState::Loading)
-            && let Some(before) = old.iter().find(|before| before.key == row.key)
-            && matches!(before.state, RowState::Ready(_))
-        {
+        let Some(before) = old.iter().find(|before| before.key == row.key) else {
+            continue;
+        };
+        let RowState::Ready(had) = &before.state else {
+            continue;
+        };
+        let again = match &row.state {
+            RowState::Waiting | RowState::Loading => true,
+            RowState::Ready(has) => has.len() < had.len() && had.starts_with(has),
+            RowState::Failed(_) => false,
+        };
+        if again {
             row.state = before.state.clone();
         }
     }
     new
 }
 
-fn rows(catalogs: &CatalogsWithExtra, ctx: &Ctx) -> Vec<Row> {
+fn rows(catalogs: &CatalogsWithExtra, which: Rows, ctx: &Ctx) -> Vec<Row> {
+    let group = which.into();
     catalogs
         .catalogs
         .iter()
@@ -276,9 +349,13 @@ fn rows(catalogs: &CatalogsWithExtra, ctx: &Ctx) -> Vec<Row> {
                         .iter()
                         .find(|catalog| catalog.id == path.id && catalog.r#type == path.r#type)
                 })
-                .and_then(|catalog| catalog.name.clone())
+                .and_then(|catalog| {
+                    // As the account calls it, if it was given another name there.
+                    let theirs = ctx.content_settings.catalog_title(&group, addon?, catalog);
+                    theirs.or_else(|| catalog.name.clone())
+                })
                 .unwrap_or_else(|| path.id.clone());
-            let mut short = false;
+            let (mut short, mut more) = (false, false);
             Some(Row {
                 key: row_key(&first.request),
                 name: format!("{name} · {}", kind_name(&path.r#type)),
@@ -289,23 +366,28 @@ fn rows(catalogs: &CatalogsWithExtra, ctx: &Ctx) -> Vec<Row> {
                     Some(Loadable::Err(ResourceError::EmptyContent)) => RowState::Ready(vec![]),
                     Some(Loadable::Err(error)) => RowState::Failed(wrong(error)),
                     Some(Loadable::Ready(_)) => {
-                        let all: Vec<_> = pages
-                            .iter()
-                            .filter_map(|page| page.content.as_ref()?.ready())
-                            .flatten()
-                            .map(title)
-                            .collect();
-                        let given = all.len();
-                        let titles = once(all);
+                        let mut titles = Once::default();
+                        let mut given = 0;
+                        for page in pages {
+                            // The last one may still be on its way.
+                            let page = page.content.as_ref().and_then(Loadable::ready);
+                            let before = titles.kept.len();
+                            titles.extend(page.into_iter().flatten().map(title));
+                            given += page.map_or(0, Vec::len);
+                            // Some give the first again and again.
+                            more = titles.kept.len() > before;
+                        }
+                        let count = titles.kept.len();
                         let last = pages.last().and_then(|page| page.content.as_ref()?.ready());
-                        short = titles.len() < ENOUGH
-                            && titles.len() < given
+                        short = count < ENOUGH
+                            && count < given
                             && pages.len() < PAGES
                             && last.is_some_and(|last| !last.is_empty());
-                        RowState::Ready(titles)
+                        RowState::Ready(titles.kept)
                     }
                 },
                 short,
+                more,
             })
         })
         .collect()
@@ -340,12 +422,6 @@ impl Extend<Title> for Once {
             self.kept.push(title);
         }
     }
-}
-
-fn once(titles: Vec<Title>) -> Vec<Title> {
-    let mut once = Once::default();
-    once.extend(titles);
-    once.kept
 }
 
 /// What went wrong with an addon's answer, in words.
@@ -434,18 +510,19 @@ pub(crate) fn title(item: &MetaItemPreview) -> Title {
     }
 }
 
-fn details(item: &MetaItem, watched: impl Fn(&str) -> bool) -> Details {
+fn details(item: &MetaItem, links: Links, watched: impl Fn(&str) -> bool) -> Details {
     let about = &item.preview;
     let mut episodes: Vec<_> = item
         .videos
         .iter()
-        .filter_map(|video| {
-            let info = video.series_info.as_ref()?;
-            Some(Episode {
+        .map(|video| {
+            // A channel's aren't counted.
+            let info = video.series_info.as_ref();
+            Episode {
                 id: video.id.clone(),
                 name: video.title.clone(),
-                season: info.season,
-                number: info.episode,
+                season: info.map_or(0, |info| info.season),
+                number: info.map_or(0, |info| info.episode),
                 about: video.overview.clone().filter(|text| !text.is_empty()),
                 still: video
                     .thumbnail
@@ -453,7 +530,7 @@ fn details(item: &MetaItem, watched: impl Fn(&str) -> bool) -> Details {
                     .and_then(|link| link.parse().ok()),
                 released: video.released,
                 watched: watched(&video.id),
-            })
+            }
         })
         .collect();
     episodes.sort_by_key(|episode| (episode.season == 0, episode.season, episode.number));
@@ -461,14 +538,37 @@ fn details(item: &MetaItem, watched: impl Fn(&str) -> bool) -> Details {
         title: title(about),
         backdrop: about.background.clone(),
         runtime: about.runtime.clone().filter(|text| !text.is_empty()),
-        genres: about
-            .links
-            .iter()
-            .filter(|link| link.category.eq_ignore_ascii_case("genres"))
-            .map(|link| link.name.clone())
-            .collect(),
+        logo: about.logo.clone(),
+        genres: links.genres,
+        credits: links.credits,
+        others: links.others,
+        imdb: links.imdb,
+        share: links.share,
+        trailer: about.trailer_streams.iter().find_map(trailer),
+        plays: plays(item),
         episodes,
     }
+}
+
+/// What there is to play of something that isn't chosen from its episodes: a channel that's on
+/// now, and what its addon says plays first.
+fn plays(item: &MetaItem) -> Option<String> {
+    let own = || {
+        let whole = item.videos.is_empty() && item.preview.r#type != "series";
+        (whole || item.is_live()).then(|| item.preview.id.clone())
+    };
+    let first = item.preview.behavior_hints.default_video_id.clone();
+    first.or_else(own)
+}
+
+/// YouTube's page of a trailer that is there.
+fn trailer(stream: &Stream) -> Option<Url> {
+    let StreamSource::YouTube { yt_id } = &stream.source else {
+        return None;
+    };
+    let mut page = Url::parse("https://www.youtube.com/watch").ok()?;
+    page.query_pairs_mut().append_pair("v", yt_id);
+    (!yt_id.is_empty()).then_some(page)
 }
 
 fn resume(item: &LibraryItem, new_episodes: usize) -> Resume {
@@ -555,7 +655,8 @@ mod tests {
             ..Title::default()
         };
         let poster = "https://a.example/1.jpg";
-        let titles = once(vec![
+        let mut once = Once::default();
+        once.extend(vec![
             entry("tt0000001", Some("tt0000001"), "One", None, ""),
             entry("tt0000001", Some("tt0000001"), "One", None, ""),
             // An id for each episode, and nothing else to tell by but what's shown.
@@ -568,7 +669,7 @@ mod tests {
             entry("trakt:5:1", None, "Two", Some(1999), ""),
             entry("tt0000002", Some("tt0000002"), "One", None, ""),
         ]);
-        let ids: Vec<_> = titles.iter().map(|title| &*title.id).collect();
+        let ids: Vec<_> = once.kept.iter().map(|title| &*title.id).collect();
         assert_eq!(
             ids,
             [
@@ -589,6 +690,7 @@ mod tests {
             addon: String::new(),
             state,
             short: false,
+            more: false,
         };
         let ready = RowState::Ready(vec![Title::default()]);
         let old = [row("a", ready.clone()), row("b", RowState::Loading)];
@@ -601,6 +703,21 @@ mod tests {
         assert_eq!(kept[0].state, ready);
         assert_eq!(kept[1].state, RowState::Waiting);
         assert_eq!(kept[2].state, RowState::Loading);
+        // Read as far as its first page again, with more of it shown already.
+        let titled = |ids: &[&str]| {
+            let titles = ids.iter().map(|id| Title {
+                id: (*id).into(),
+                ..Title::default()
+            });
+            vec![row("a", RowState::Ready(titles.collect()))]
+        };
+        let further = titled(&["1", "2", "3"]);
+        assert_eq!(
+            keep_ready(&further, titled(&["1", "2"]))[0].state,
+            further[0].state
+        );
+        let other = titled(&["4", "2"]);
+        assert_eq!(keep_ready(&further, other.clone())[0].state, other[0].state);
         // A failure is news, not a blink.
         let failed = vec![row("a", RowState::Failed("x".into()))];
         assert!(matches!(
@@ -622,10 +739,6 @@ mod tests {
             watched: false,
         };
         let details = Details {
-            title: Title::default(),
-            backdrop: None,
-            runtime: None,
-            genres: vec![],
             episodes: vec![
                 episode(1, 1, None),
                 episode(1, 2, Some("2020-01-01")),
@@ -633,6 +746,7 @@ mod tests {
                 episode(2, 2, Some("2030-01-01")),
                 episode(0, 1, None),
             ],
+            ..Details::default()
         };
         let around = |video| {
             let (before, after) = details.around(video, "2026-01-01T00:00:00Z".parse().unwrap());

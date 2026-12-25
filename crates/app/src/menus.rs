@@ -125,6 +125,7 @@ impl Later {
             in_library: stands.in_library && !left,
             watched: self.marked(title).unwrap_or(stands.watched),
             resuming: stands.resuming && !self.hides(title),
+            ..stands
         }
     }
 
@@ -276,6 +277,25 @@ pub fn title_menu(
             );
         }
         items.extend(marks_of(&this, &title, from.as_deref(), cx));
+        if stands.in_library && has_episodes(&title) {
+            let (this, title) = (this.clone(), title.clone());
+            let silent = !stands.silent;
+            let says = if silent {
+                "Say nothing of new episodes"
+            } else {
+                "Say when there's a new episode"
+            };
+            let item = MenuItem::new(says).icon(ours("bell.svg"));
+            items.push(
+                item.on_select(move |_, cx| {
+                    let _ = this.update(cx, |this, cx| {
+                        this.bridge.set_silent(&title, silent);
+                        cx.notify();
+                    });
+                })
+                .into(),
+            );
+        }
         if stands.resuming || from.is_some() {
             items.push(MenuEntry::separator());
             items.push(
@@ -783,6 +803,7 @@ mod tests {
             in_library: true,
             watched: false,
             resuming: true,
+            silent: false,
         };
         let id = later.put(What::StopResuming, one.clone(), None);
         assert!(later.hides(&one) && later.over(&one, stands).in_library);

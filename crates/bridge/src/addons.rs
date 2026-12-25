@@ -49,6 +49,11 @@ impl Plugin {
         self.0.manifest.description.as_deref().unwrap_or_default()
     }
 
+    /// Where it is. It may have a password in it.
+    pub fn link(&self) -> &Url {
+        &self.0.transport_url
+    }
+
     pub fn logo(&self) -> Option<&Url> {
         self.0.manifest.logo.as_ref()
     }

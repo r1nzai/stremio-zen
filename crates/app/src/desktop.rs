@@ -4,7 +4,7 @@
 use std::{
     fs::{File, TryLockError},
     path::Path,
-    sync::Mutex,
+    sync::{LazyLock, Mutex},
     time::Duration,
 };
 
@@ -52,6 +52,13 @@ pub fn tell(why: &str) {
 
 pub use window::{installed_version, wear_icon};
 
+/// A time of day as the system's own clock has it: `21:05`, or `9:05 PM`.
+pub fn time_of_day(time: chrono::NaiveTime) -> String {
+    static WHOLE_DAY: LazyLock<bool> = LazyLock::new(window::counts_the_whole_day);
+    let format = if *WHOLE_DAY { "%H:%M" } else { "%-I:%M %p" };
+    time.format(format).to_string()
+}
+
 #[cfg(not(windows))]
 mod window {
     pub fn show_other() -> bool {
@@ -60,6 +67,9 @@ mod window {
     pub fn tell(_: &str) {}
     pub fn wear_icon(_: &gpui::Window) {}
     pub fn installed_version(_: &std::path::Path) {}
+    pub fn counts_the_whole_day() -> bool {
+        false
+    }
 }
 
 #[cfg(windows)]
@@ -142,26 +152,37 @@ mod window {
         }
     }
 
-    /// Has Windows' Installed apps say this version, if `exe` is the installed copy: updating from
-    /// source puts a new one in its place without the setup.
-    pub fn installed_version(exe: &Path) {
-        let Some(folder) = exe.parent() else { return };
+    /// A text in the user's own part of the registry.
+    fn read(key: PCWSTR, name: PCWSTR) -> Option<String> {
         let mut text = [0u16; 512];
         let mut size = size_of_val(&text) as u32;
         // SAFETY: `size` is what `text` has room for; both live through the call.
         let read = unsafe {
             RegGetValueW(
                 HKEY_CURRENT_USER,
-                LISTED,
-                w!("InstallLocation"),
+                key,
+                name,
                 RRF_RT_REG_SZ,
                 None,
                 Some(text.as_mut_ptr().cast()),
                 Some(&raw mut size),
             )
         };
-        let end = text.iter().position(|c| *c == 0).unwrap_or(0);
-        if read.is_err() || Path::new(&String::from_utf16_lossy(&text[..end])) != folder {
+        let end = text.iter().position(|c| *c == 0)?;
+        read.is_ok().then(|| String::from_utf16_lossy(&text[..end]))
+    }
+
+    /// Whether the clock goes to 24, and not to 12 twice.
+    pub fn counts_the_whole_day() -> bool {
+        read(w!(r"Control Panel\International"), w!("iTime")).as_deref() == Some("1")
+    }
+
+    /// Has Windows' Installed apps say this version, if `exe` is the installed copy: updating from
+    /// source puts a new one in its place without the setup.
+    pub fn installed_version(exe: &Path) {
+        let Some(folder) = exe.parent() else { return };
+        let installed = read(LISTED, w!("InstallLocation"));
+        if installed.is_none_or(|installed| Path::new(&installed) != folder) {
             return;
         }
         let version: Vec<u16> = concat!(env!("CARGO_PKG_VERSION"), "\0")

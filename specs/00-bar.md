@@ -157,8 +157,117 @@ Measure both apps on the same PC, same network, signed in, warm disk cache unles
 - **Now.** A server failure stops the app (above). A failed stream shows an error over the player.
 - **Ours must.** Never block the app for one service. Say which part is down (AIOStreams, TorBox, Stremio, Trakt) and what still works.
 
-### What we don't try to match
-Casting, downloads, live TV guide, user profiles, gamepad, external players, raw torrents. The official app has them; they aren't needed for this install (see [decisions.md](decisions.md)). If one is missed, it goes into a phase.
+## Side by side
+
+Every screen of the official app against ours, read in the source of both on 2026-12-25: stremio-web 6396c4ca9 and stremio-shell-ng. All of it is *confirmed* there, unless it says otherwise; what either is like on the PC is for the table of targets above. The specs weren't used for it: they had missed the cast.
+
+Ours is **more** than theirs, the **same**, or **less**. Where a version stands, it was less or missing until then. Their files are under stremio-web's `src/`, ours under `crates/app/src/`.
+
+### Board
+
+| Theirs | Where | Ours | Where |
+| --- | --- | --- | --- |
+| Continue watching | `routes/Board/useContinueWatchingPreview.js` | More: with Trakt's next episodes, time left, a cross with Undo | `board.rs`, `menus.rs` |
+| A row for each catalog, rows loaded as they come near | `routes/Board/Board.js`, `common/useVisibleCatalogs.ts` | More: at once from disk, asked for while scrolling | `board.rs`, `shelf.rs` |
+| A row goes on past its first page | `components/MetaRow/useHorizontalRow.ts` | Same, 0.18.0 | `shelf.rs` |
+| Order and hide rows, with premium | `routes/Settings/Content/Content.tsx` | Same condition, 0.18.0: dragged on one page, with what's searched | `arrange.rs` |
+| New episodes marked, their notices turned off for a series | `common/useNotifications.js`, `routes/Details/Actions` | Same, 0.18.0 for turning them off | `card.rs`, `menus.rs` |
+| Marks for watched | `components/WatchedBadge` | More: a series' episode, how far, in the library | `card.rs` |
+| Spotlight: large pictures that change by themselves | `routes/Board/Spotlight` | **None.** [Left out](#left-out) | |
+| Stremio's own announcements and event windows | `components/RemoteNotification`, `components/EventModal` | **None.** [Left out](#left-out) | |
+
+### Discover, Search, Library, Calendar
+
+| Theirs | Where | Ours | Where |
+| --- | --- | --- | --- |
+| Discover: kind, catalog, genre, more pages | `routes/Discover/Discover.js` | Same, and remembered | `discover.rs` |
+| Discover: a preview beside the grid | `components/MetaPreview` | The title's page, a press away and back in the same place | `title.rs` |
+| Discover: a guide for live channels | `routes/Discover/Guide` | **None.** [Left out](#left-out) | |
+| Search: a row for each catalog | `routes/Search/Search.js` | More: each title once, best matches first | `search.rs` |
+| Search: titles offered while typing | `common/useNavbarSearch.ts` | More: the results themselves, while typing | `search.rs` |
+| Search: what was searched before | `common/useNavbarSearch.ts` | Same, 0.18.0 | `search.rs` |
+| Search: a pasted link to a video plays | `common/usePlayUrl.ts` | More, 0.18.0: the link or id of a title at IMDb or Stremio, and of an addon, open too | `search.rs`, `bridge/src/searches.rs` |
+| Search: a pasted magnet link | the same | None: there are no torrents | |
+| Library: kind, order | `routes/Library/Library.js` | More: how far it's watched, by name | `library.rs` |
+| Calendar: a month and a day's list | `routes/Calendar` | More: what comes next beside it, a season at once as one line | `calendar.rs` |
+| Calendar in another calendar | `routes/Settings/Integrations/Integrations.tsx` | Same, 0.18.0: its link is copied | `calendar.rs` |
+| Pages from the menu of a poster | `common/useRowMenu.ts` | More: watched by season and series, Undo | `menus.rs` |
+
+### A title's page
+
+| Theirs | Where | Ours | Where |
+| --- | --- | --- | --- |
+| Cast, directors, writers, genres; a name searches | `components/MetaPreview/Links.tsx`, `common/useMetaLinks.ts` | More, 0.18.0: photos and roles too, where the addon sends them | `title/about.rs`, `people.rs` |
+| The title's own lettering | `routes/Details/Hero` | Same, 0.18.0 | `title/hero.rs` |
+| Year, length, IMDb rating with its link | `components/MetaPreview/Facts.tsx` | Same, the link since 0.18.0 | `title/hero.rs` |
+| What it's about, all of it | `routes/Details/Hero/Description.tsx` | Same, 0.18.0: it was cut before | `title/hero.rs`, `title/about.rs` |
+| Trailer | `routes/Details/Actions` | Opens at YouTube since 0.18.0. Theirs plays it in the app through its server | `title/hero.rs` |
+| Like and love | `common/useRating.ts` | Same, 0.18.0 | `title/hero.rs`, `bridge/src/opinion.rs` |
+| Share | `components/SharePrompt` | Copies the title's link, 0.18.0 | `title/about.rs`, `menus.rs` |
+| Library, watched | `routes/Details/Actions/Toolbar.tsx` | More: a season, a series, Undo | `title/hero.rs`, `title/episodes.rs` |
+| One button: Resume, only for what was begun | `routes/Details/usePrimaryAction.ts` | More: always one that plays, and it says what | `title/hero.rs` |
+| Episodes by season, with a search | `routes/Details/Videos` | More, the search since 0.18.0: by name, number, "s2e30" or day, over all seasons | `title/episodes.rs` |
+| Hide pictures of what isn't watched yet | `routes/Settings/Interface/Interface.tsx` | Same, 0.18.0 | `card.rs` |
+| Season and episode by number, where an addon tells of none | `routes/Details/EpisodePicker` | Same, 0.18.0 | `title/episodes.rs` |
+| Streams, one addon's or all | `routes/Details/Streams` | More: a table, cached first said, 4K; one addon's since 0.18.0 | `releases.rs` |
+| Presets that filter streams, with premium | `routes/Settings/Content` | **None.** [Left out](#left-out) | |
+| Channels with streams of their own | `routes/Details/Live` | Same, 0.18.0, without the guide | `title.rs` |
+| Download | `routes/Details/Streams/DownloadStream.tsx` | **None.** [Left out](#left-out) | |
+
+### Player
+
+The table in [player.md](player.md#what-the-official-player-has) has every control. What was less or missing until 0.18.0: Windows' media panel and media keys, the clock, holding the mouse for twice the speed, the loading speed, listing only the languages wanted, the outline's colour, saving subtitles as a file, one's own `mpv.conf`, what the film is about, and NVIDIA's upscaling. Left out: another player, downloads, casting, Discord.
+
+### Addons, account and settings
+
+| Theirs | Where | Ours | Where |
+| --- | --- | --- | --- |
+| Installed, official and community addons, by kind, with a search | `routes/Addons/Addons.js` | More: how fast each answers | `addons.rs` |
+| Install by link, configure, remove, share | `components/AddonDetailsModal` | Same, sharing since 0.18.0, with a warning when the link has one's own setup in it | `addons.rs` |
+| Sign in by e-mail | `routes/Intro/Intro.js` | Same | `account.rs` |
+| Sign up, a new password, take one's data out, delete the account, the plan | `routes/Intro`, `routes/Settings/Account/Account.tsx` | Their own pages for it, opened from here since 0.18.0 | `account.rs` |
+| Sign in with Facebook or Apple | `routes/Intro/useFacebookLogin.ts`, `useAppleLogin.ts` | **Less.** A password can be set at Stremio's page for it | |
+| Trakt | `routes/Settings/useTraktAuth.ts` | More: its lists on Board, episodes seen elsewhere | `trakt.rs` |
+| A search for a setting | `routes/Settings/useSettingsSearch.ts` | Same, 0.18.0 | `place/finding.rs` |
+| Size of everything | `App/useInterfaceScale.ts` | Same, 0.18.0: 75 to 175% | `zoom.rs` |
+| Theme | `routes/Settings/Appearance/Appearance.tsx`, with premium | Zen's colours, for everybody | `settings.rs` |
+| Shortcuts, also as a window | `App/ShortcutsModal` | Same. Its 0 to 6, F and Backspace since 0.18.0 | `keys.rs`, `root.rs` |
+| Languages of the interface | `common/interfaceLanguages.json` | **Less.** English only. [Left out](#left-out) | |
+| Profiles with a PIN | `routes/UserProfiles`, `App/ProfilePinGate.tsx` | **None.** [Left out](#left-out) | |
+| The streaming server's settings | `routes/Settings/Streaming/Streaming.tsx` | None: there's no server | |
+
+### The window and what's around it
+
+| Theirs | Where | Ours | Where |
+| --- | --- | --- | --- |
+| Start: a Node server, then a page from the web | shell `app.rs` | More: one program that needs neither | `main.rs` |
+| Without a connection | `components/OfflineIndicator` | More: Board, Library and pages seen before open from disk | `bridge/src/env.rs` |
+| Windows' title bar over the page's own bar | shell `window_helper.rs` | More: one bar | `frame.rs` |
+| Updates by themselves | shell `updater.rs` | Same, from source, when it's pressed | `update.rs` |
+| Picture in picture | `routes/Player/usePictureInPicture.ts` | More: a small player in the window too | `watch/outside.rs`, `mini.rs` |
+| An icon by the clock, running on when closed, always on top | shell `systray.rs` | **None.** [Left out](#left-out) | |
+| Opens `stremio:` links, magnet links and torrent files | shell `open_media.rs` | **Less.** Pasted ones work, but for torrents. [Left out](#left-out) | |
+| Gamepad | `services/GamepadContext` | **None.** [Left out](#left-out) | |
+| Discord shows what plays | shell `discord.rs` | **None.** [Left out](#left-out) | |
+
+### Left out
+
+By word of whoever the app is for: **torrents** and **casting**. Skipping intros without premium, too.
+
+By our own decision so far, so each is a question that's asked with 0.18.0. A yes moves it into a phase:
+
+1. A spotlight on Board, large pictures that change.
+2. An icon by the clock, with the app running on when it's closed, and notices of new episodes then.
+3. Taking over `stremio:` links from the official app.
+4. Another player, such as VLC.
+5. Downloads, to watch without a connection.
+6. A guide for live channels.
+7. A gamepad.
+8. What plays, shown in Discord. It needs an app of one's own registered there.
+9. Profiles.
+10. Other languages for the interface.
+11. Presets that filter streams. AIOStreams has filters of its own.
+12. Stremio's own announcements.
 
 ## Looks
 

@@ -135,7 +135,7 @@ dependencies = [
 
 [[package]]
 name = "aiostreams"
-version = "0.17.3"
+version = "0.18.0"
 dependencies = [
  "reqwest",
  "serde",
@@ -631,11 +631,12 @@ dependencies = [
 
 [[package]]
 name = "bridge"
-version = "0.17.3"
+version = "0.18.0"
 dependencies = [
  "chrono",
  "futures",
  "http",
+ "percent-encoding",
  "reqwest",
  "serde",
  "serde_json",
@@ -4256,7 +4257,7 @@ checksum = "f6b464fbc74e149a392436b17d523f769e057cb6877f6a5c4618bc6f11800548"
 
 [[package]]
 name = "player"
-version = "0.17.3"
+version = "0.18.0"
 dependencies = [
  "libloading",
  "serde",
@@ -5388,7 +5389,7 @@ dependencies = [
 
 [[package]]
 name = "stremio-zen"
-version = "0.17.3"
+version = "0.18.0"
 dependencies = [
  "aiostreams",
  "anyhow",
@@ -5455,7 +5456,7 @@ dependencies = [
 
 [[package]]
 name = "subtitles"
-version = "0.17.3"
+version = "0.18.0"
 
 [[package]]
 name = "subtle"
@@ -6002,7 +6003,7 @@ dependencies = [
 
 [[package]]
 name = "trakt"
-version = "0.17.3"
+version = "0.18.0"
 dependencies = [
  "base64 0.23.1",
  "chrono",

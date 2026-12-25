@@ -2,14 +2,18 @@
 
 use std::time::Duration;
 
-use bridge::{Field, Merged, Row, RowState, Title, kind_of_one, merge};
+use bridge::{Field, Merged, Pasted, Row, RowState, Title, kind_of_one, merge};
 use gpui::{AnyElement, Context, FocusHandle, IntoElement, Task, Window, div, prelude::*, px};
-use zen::{ActiveTheme, EmptyState, Icon, IconName, TextSize, ZenTextExt};
+use zen::{
+    ActiveTheme, Button, ButtonSize, ButtonVariant, EmptyState, Icon, IconName, ScrollArea,
+    TextSize, ZenTextExt,
+};
 
 use crate::{
     board::waiting,
-    frame::{TOP, alone},
+    frame::{MARGIN, TOP, alone},
     grid::Grid,
+    people::Follows,
     root::{Page, Root},
 };
 
@@ -21,6 +25,8 @@ const ALL: usize = 500;
 pub struct Search {
     pub focus: FocusHandle,
     typed: String,
+    /// Goes up as something else than the keyboard fills its box.
+    pub filled: usize,
     /// What the results are for.
     asked: String,
     /// And whose results are on screen: the search before this one's, until this one has some.
@@ -36,6 +42,7 @@ impl Search {
         Self {
             focus: cx.focus_handle(),
             typed: String::new(),
+            filled: 0,
             asked: String::new(),
             shown_for: String::new(),
             rows: vec![],
@@ -43,6 +50,10 @@ impl Search {
             grid: Grid::default(),
             typing: None,
         }
+    }
+
+    pub fn typed(&self) -> &str {
+        &self.typed
     }
 
     /// How many addons haven't answered.
@@ -68,7 +79,28 @@ fn in_place(shown: &[Merged], mut found: Vec<Merged>) -> Vec<Merged> {
 }
 
 impl Root {
+    /// Goes where a pasted link leads.
+    fn go_to_pasted(&mut self, link: Pasted, window: &mut Window, cx: &mut Context<Self>) {
+        self.search.typing = None;
+        self.fill_search("", cx);
+        match link {
+            Pasted::Imdb(id) => {
+                self.open(Title::unknown("movie".into(), id), None, window, cx);
+                self.may_be_a_series();
+            }
+            Pasted::Lead(lead) => self.follow(&lead, window, cx),
+            Pasted::Addon(link) => self.look_at_addon(link.to_string(), window, cx),
+            Pasted::Video(link) => self.play_link(link, window, cx),
+        }
+    }
+
     pub fn typed(&mut self, text: String, window: &mut Window, cx: &mut Context<Self>) {
+        let pasted = self.bridge.read(|model| model.pasted(&text));
+        // What's typed isn't the whole link yet, and goes nowhere so far.
+        let grows = text.starts_with(&self.search.typed) && !self.search.typed.is_empty();
+        if let Some(link) = pasted.filter(|to| !(grows && matches!(to, Pasted::Video(_)))) {
+            return self.go_to_pasted(link, window, cx);
+        }
         self.search.typed = text.trim().to_owned();
         if self.page != Page::Search {
             self.go(Page::Search, window, cx);
@@ -78,6 +110,14 @@ impl Root {
             let _ = this.update(cx, |this, cx| this.search_now(cx));
         }));
         cx.notify();
+    }
+
+    /// Puts `text` into the box, as if it had been typed, and searches for it.
+    pub fn fill_search(&mut self, text: &str, cx: &mut Context<Self>) {
+        self.search.filled += 1;
+        self.search.typed = text.trim().to_owned();
+        self.search.typing = None;
+        self.search_now(cx);
     }
 
     fn search_now(&mut self, cx: &mut Context<Self>) {
@@ -125,6 +165,61 @@ impl Root {
         }
     }
 
+    /// What was searched for before, to search for again.
+    fn searched(
+        &self,
+        all: Vec<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let again = all.into_iter().enumerate().map(|(at, text)| {
+            Button::new(("again", at))
+                .variant(ButtonVariant::Outline)
+                .max_w_full()
+                .child(div().truncate().child(text.clone()))
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.focus.focus(window, cx);
+                    this.fill_search(&text, cx);
+                }))
+        });
+        let again: Vec<_> = again.collect();
+        ScrollArea::new("searched")
+            .size_full()
+            .child(
+                div()
+                    .pt(px(TOP + 24.0))
+                    .px(px(MARGIN))
+                    .pb(self.foot(window, cx))
+                    .flex()
+                    .flex_col()
+                    .gap(px(12.0))
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(12.0))
+                            .child(
+                                div()
+                                    .text(TextSize::Lg)
+                                    .font_weight(gpui::FontWeight::SEMIBOLD)
+                                    .child("Searched before"),
+                            )
+                            .child(
+                                Button::new("forget-searches")
+                                    .variant(ButtonVariant::Ghost)
+                                    .size(ButtonSize::Sm)
+                                    .child("Clear")
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.bridge.forget_searches();
+                                        cx.notify();
+                                    })),
+                            ),
+                    )
+                    .child(div().flex().flex_wrap().gap(px(8.0)).children(again)),
+            )
+            .into_any_element()
+    }
+
     pub fn search_page(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let search = &self.search;
         let empty = |title: String, about: &'static str| {
@@ -135,10 +230,15 @@ impl Root {
             )
         };
         if search.typed.is_empty() {
-            return empty(
-                "Search every addon at once".into(),
-                "Each film and series shows once, however many addons have it.",
-            );
+            let before = self.bridge.read(|model| model.searched());
+            if before.is_empty() {
+                return empty(
+                    "Search every addon at once".into(),
+                    "By name or by who's in it. Each film and series shows once, however many \
+                     addons have it.",
+                );
+            }
+            return self.searched(before, window, cx);
         }
         if search.results.is_empty() {
             let answered = search.typed == search.asked && search.waiting() == 0;

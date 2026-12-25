@@ -407,6 +407,17 @@ impl Player {
         self.mpv.set("audio-delay", &format!("{seconds:.3}"));
     }
 
+    /// Has the graphics card make the picture so much larger and sharper, by what its maker put in
+    /// it for that. Its own size is `None`. A card without it, or a picture that isn't decoded by
+    /// it, stays as it is.
+    pub fn set_upscaling(&self, times: Option<f64>) {
+        self.mpv.command(&["vf", "remove", "@larger"]);
+        if let Some(times) = times {
+            let filter = format!("@larger:d3d11vpp=scaling-mode=nvidia:scale={times:.2}");
+            self.mpv.command(&["vf", "add", &filter]);
+        }
+    }
+
     /// Whether the graphics card decodes, where it can, and whether the sound goes to the receiver
     /// as it's in the file.
     pub fn set_decoding(&self, hardware: bool, passthrough: bool) {

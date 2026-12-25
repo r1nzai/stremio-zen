@@ -2,13 +2,15 @@
 //! place, laid out in one way: where to go at the left, and beside it a heading, one line on what
 //! the page is for, and cards in as many columns as there's room for. See `specs/design.md`.
 
+mod finding;
+
 use gpui::{
     AnyElement, App, Context, FontWeight, IntoElement, ScrollHandle, SharedString, Window, div,
     prelude::*, px,
 };
 use zen::{
-    ActiveTheme, Card, CardHeader, CardTitle, Icon, IconName, PageHeader, PageTransition, Pill,
-    Pills, ScrollArea, SideNav, SideNavGroup, SideNavLink, TextSize, ZenTextExt,
+    ActiveTheme, Card, CardHeader, CardTitle, Icon, IconName, Input, PageHeader, PageTransition,
+    Pill, Pills, ScrollArea, SideNav, SideNavGroup, SideNavLink, TextSize, ZenTextExt,
 };
 
 use crate::{
@@ -57,6 +59,7 @@ const SPOTS: [(&str, &[Spot]); 3] = [
             Spot::Settings(Section::Playback),
             Spot::Settings(Section::Subtitles),
             Spot::Settings(Section::Look),
+            Spot::Settings(Section::Rows),
             Spot::Settings(Section::Keys),
         ],
     ),
@@ -76,6 +79,7 @@ impl Spot {
             Self::Settings(Section::Playback) => "Playback",
             Self::Settings(Section::Subtitles) => "Subtitles",
             Self::Settings(Section::Look) => "Appearance",
+            Self::Settings(Section::Rows) => "Rows",
             Self::Settings(Section::Keys) => "Shortcuts",
             Self::Settings(Section::About) => "About",
             Self::Updates => "Updates",
@@ -95,6 +99,9 @@ impl Spot {
             Self::Settings(Section::Playback) => "How films and episodes play and sound.",
             Self::Settings(Section::Subtitles) => "Your languages, and how subtitles look.",
             Self::Settings(Section::Look) => "The colour, and how large posters are.",
+            Self::Settings(Section::Rows) => {
+                "What's on Board and in which order, and what's searched."
+            }
             Self::Settings(Section::Keys) => "What the keyboard does, here and in the player.",
             Self::Settings(Section::About) => "The version you have, and its files on this PC.",
             Self::Updates => "New versions, built on this PC from the source.",
@@ -111,11 +118,32 @@ impl Spot {
             Self::Settings(Section::Playback) => Icon::new(IconName::Play),
             Self::Settings(Section::Subtitles) => Icon::path("subtitles.svg"),
             Self::Settings(Section::Look) => Icon::new(IconName::Squares),
+            Self::Settings(Section::Rows) => Icon::path("list.svg"),
             Self::Settings(Section::Keys) => Icon::path("keyboard.svg"),
             Self::Settings(Section::About) => Icon::path("info.svg"),
             Self::Updates => Icon::new(IconName::ArrowPath),
             Self::Speed => Icon::path("gauge.svg"),
         }
+    }
+}
+
+/// What's looked for among the settings.
+#[derive(Default)]
+pub struct Looking {
+    text: String,
+    /// Goes up as something else than the keyboard empties its box.
+    emptied: usize,
+}
+
+impl Looking {
+    /// Whether there was something to forget.
+    pub fn forget(&mut self) -> bool {
+        let had = !self.text.is_empty();
+        if had {
+            self.text.clear();
+            self.emptied += 1;
+        }
+        had
     }
 }
 
@@ -313,6 +341,60 @@ impl Root {
         SideNav::new("ways").aria_label("Settings").children(groups)
     }
 
+    /// The same in a narrow window, over the page.
+    fn pills(&self, here: Spot, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let groups = SPOTS.map(|(name, spots)| {
+            let pills = spots.iter().map(|&spot| {
+                Pill::new(spot.name())
+                    .active(spot == here)
+                    .child(spot.name())
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.go_to(spot, window, cx);
+                    }))
+            });
+            let pills: Vec<_> = pills.collect();
+            div().flex_none().child(Pills::new(name, pills))
+        });
+        div().flex().flex_wrap().gap(px(8.0)).children(groups)
+    }
+
+    fn look_for(&self, cx: &mut Context<Self>) -> Input {
+        Input::new(("find-setting", self.looking.emptied))
+            .placeholder("Find a setting")
+            .aria_label("Find a setting")
+            .on_change(cx.listener(|this, text: &SharedString, _, cx| {
+                this.looking.text = text.to_string();
+                cx.notify();
+            }))
+    }
+
+    /// The settings that are looked for, in the place of the ways.
+    fn found(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let found = finding::find(&self.looking.text)?;
+        let t = cx.theme().tokens;
+        if found.is_empty() {
+            let says = "Nothing here is called that.";
+            let says = div().px(px(12.0)).text(TextSize::Sm).child(says);
+            return Some(
+                says.text_color(t.muted_foreground.color(1.0))
+                    .into_any_element(),
+            );
+        }
+        let links = found.into_iter().enumerate().map(|(at, found)| {
+            SideNavLink::new(("found", at))
+                .flex()
+                .flex_col()
+                .child(div().text_color(t.foreground.color(1.0)).child(found.name))
+                .child(div().text(TextSize::Xs).child(found.spot.name()))
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.go_to(found.spot, window, cx);
+                }))
+        });
+        let group = SideNavGroup::new().title("Found").children(links);
+        let found = SideNav::new("found").aria_label("Settings that were found");
+        Some(found.child(group).into_any_element())
+    }
+
     /// One of its pages. Its scrolling is kept in `scroll`.
     pub fn place(
         &self,
@@ -332,21 +414,26 @@ impl Root {
             .gap(px(GAP))
             .child(PageHeader::new(here.name()).lead(here.says()))
             .children(sheet.actions);
-        let pills = (!beside).then(|| {
-            let groups = SPOTS.map(|(name, spots)| {
-                let pills = spots.iter().map(|&spot| {
-                    Pill::new(spot.name())
-                        .active(spot == here)
-                        .child(spot.name())
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            this.go_to(spot, window, cx);
-                        }))
-                });
-                let pills: Vec<_> = pills.collect();
-                div().flex_none().child(Pills::new(name, pills))
-            });
-            div().flex().flex_wrap().gap(px(8.0)).children(groups)
-        });
+        let ways = match self.found(cx) {
+            Some(found) => found,
+            None if beside => self.ways(here, cx).into_any_element(),
+            None => self.pills(here, cx).into_any_element(),
+        };
+        let look_for = self.look_for(cx);
+        let ways = if beside {
+            div()
+                .child(div().px(px(12.0)).pb(px(20.0)).child(look_for))
+                .child(ways)
+        } else {
+            div()
+                .child(div().pb(px(12.0)).child(look_for.w(px(260.0))))
+                .child(ways)
+        };
+        let (at_the_left, over) = if beside {
+            (Some(ways), None)
+        } else {
+            (None, Some(ways))
+        };
         let foots = sheet.foot.is_some();
         let page = ScrollArea::new("place")
             .track_scroll(scroll)
@@ -360,7 +447,7 @@ impl Root {
                     .flex()
                     .flex_col()
                     .gap(px(28.0))
-                    .children(pills)
+                    .children(over)
                     .child(head)
                     .child(sheet.body),
             );
@@ -381,7 +468,7 @@ impl Root {
         let page = PageTransition::new("spot", SharedString::from(here.name()))
             .size_full()
             .child(page);
-        let ways = beside.then(|| {
+        let at_the_left = at_the_left.map(|ways| {
             div().flex_none().h_full().w(px(MARGIN + WAYS)).child(
                 ScrollArea::new("ways-down").size_full().child(
                     div()
@@ -390,14 +477,14 @@ impl Root {
                         // The links' own words stand on the page's margin.
                         .pl(px(MARGIN - 12.0))
                         .pr(px(12.0))
-                        .child(self.ways(here, cx)),
+                        .child(ways),
                 ),
             )
         });
         div()
             .size_full()
             .flex()
-            .children(ways)
+            .children(at_the_left)
             .child(div().flex_1().min_w_0().h_full().child(page))
             .into_any_element()
     }

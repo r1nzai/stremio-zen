@@ -17,7 +17,8 @@ use zen::{
 
 use crate::{
     card::{look, picture, tick},
-    frame::{MARGIN, TOP, alone, icon_button},
+    desktop::time_of_day,
+    frame::{MARGIN, TOP, alone, copy_link, hint, icon_button},
     look::{round, round_inside},
     menus::{title_menu, with_menu},
     root::{Page, Root},
@@ -264,6 +265,7 @@ impl Root {
                 cx.listener(move |this, _, _, cx| this.show_month(month.add(by), None, cx)),
             )
         };
+        let link = self.bridge.read(|model| model.calendar_link());
         let now = today().month_of();
         let away = month != now || self.calendar.day.is_some();
         div()
@@ -284,6 +286,11 @@ impl Root {
                     .size(ButtonSize::Sm)
                     .child("Today")
                     .on_click(cx.listener(move |this, _, _, cx| this.show_month(now, None, cx)))
+            }))
+            .children(link.map(|link| {
+                let button = icon_button("calendar-link", "Copy its link", Icon::path("link.svg"))
+                    .on_click(move |_, window, cx| copy_link(&link, window, cx));
+                hint("calendar-link", "Copy its link, for a calendar app", button)
             }))
             .child(to(
                 "month-before",
@@ -562,7 +569,7 @@ impl Root {
                         div()
                             .text(TextSize::Xs)
                             .text_color(muted)
-                            .child(time.format("%-I:%M %p").to_string())
+                            .child(time_of_day(time))
                     })),
             )
             .on_click(cx.listener(move |this, _, window, cx| {

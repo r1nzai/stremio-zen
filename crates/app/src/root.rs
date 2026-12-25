@@ -29,6 +29,8 @@ use crate::{
     look::words,
     menus::Later,
     mini::with_hole,
+    people::Follows,
+    place::Looking,
     remembered::looks,
     search::Search,
     settings::{Section, Settings},
@@ -39,6 +41,7 @@ use crate::{
     trakt::{SETTLES, Trakt},
     update::Updates,
     watch::{Asked, Happened, Watch},
+    zoom::{self, zoomed},
 };
 
 /// How long core's news is gathered before the pages read it: less than two frames, and a burst
@@ -82,13 +85,25 @@ impl Page {
     }
 }
 
+/// Somewhere to go back to.
+enum Step {
+    Page(Page),
+    /// What was searched for.
+    Search(String),
+    /// A title's page that another took the place of, as it was left.
+    Title(Box<TitlePage>),
+}
+
+/// From one title to who's in it and on to another: further back than this nobody goes.
+const STEPS: usize = 20;
+
 pub struct Root {
     /// For what's made while it's being drawn.
     pub itself: WeakEntity<Self>,
     pub bridge: Bridge,
     pub art: Entity<Art>,
     pub page: Page,
-    before: Vec<Page>,
+    before: Vec<Step>,
     pub focus: FocusHandle,
     pub board: Board,
     pub search: Search,
@@ -106,7 +121,10 @@ pub struct Root {
     pub aiostreams: Option<aiostreams::Client>,
     pub account: AccountForm,
     pub speed: Speed,
+    /// So many times as large as the system has it.
+    pub zoom: f32,
     pub settings: Settings,
+    pub looking: Looking,
     pub addon_page: Addons,
     pub updates: Updates,
     pub sources: Sources,
@@ -166,7 +184,9 @@ impl Root {
             aiostreams: None,
             account: AccountForm::default(),
             speed: Speed::new(started),
+            zoom: zoom::of(&bridge),
             settings: Settings::new(&bridge, &folder),
+            looking: Looking::default(),
             addon_page: Addons::default(),
             updates: Updates::new(&folder),
             sources: Sources::new(&folder),
@@ -358,7 +378,15 @@ impl Root {
         if !page.has_a_way_back() {
             self.before.clear();
         } else if self.page != page && !(self.page.is_in_the_menu() && page.is_in_the_menu()) {
-            self.before.push(self.page);
+            self.before.push(match self.page {
+                Page::Search => Step::Search(self.search.typed().to_owned()),
+                page => Step::Page(page),
+            });
+            let far = self.before.len().saturating_sub(STEPS);
+            self.before.drain(..far);
+        }
+        if !page.is_in_the_menu() {
+            self.looking.forget();
         }
         if page == Page::Search {
             self.search.focus.focus(window, cx);
@@ -388,13 +416,29 @@ impl Root {
     }
 
     pub fn back(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.page.has_a_way_back() || self.page == Page::Title && self.back_to_episodes(cx) {
+        if !self.has_a_way_back() || self.page == Page::Title && self.back_to_episodes(cx) {
             return;
         }
-        let page = self.before.pop().unwrap_or(Page::Board);
+        if self.page.is_in_the_menu() && self.looking.forget() {
+            cx.notify();
+            return;
+        }
         if self.page == Page::Title {
             self.title = None;
         }
+        let page = match self.before.pop().unwrap_or(Step::Page(Page::Board)) {
+            Step::Page(page) => page,
+            Step::Search(text) => {
+                if text != self.search.typed() {
+                    self.fill_search(&text, cx);
+                }
+                Page::Search
+            }
+            Step::Title(title) => {
+                self.open_again(*title, window, cx);
+                Page::Title
+            }
+        };
         self.page = page;
         self.read_page();
         self.focus.focus(window, cx);
@@ -428,12 +472,47 @@ impl Root {
             .then_some(id)
             .or(from)
             .or_else(|| halfway.map(|left| left.video.clone()));
-        self.title = Some(TitlePage::new(title, video.clone(), left, played, showing));
+        let page = TitlePage::new(title, video.clone(), left, played, showing);
+        if let Some(last) = self.title.replace(page)
+            && self.page == Page::Title
+        {
+            self.before.push(Step::Title(Box::new(last)));
+        }
         self.go(Page::Title, window, cx);
         if let Some(video) = video {
             self.find_streams(video, window, cx);
         }
         self.read_title(window, cx);
+    }
+
+    /// A title's page as it was left.
+    fn open_again(&mut self, page: TitlePage, window: &mut Window, cx: &mut Context<Self>) {
+        self.bridge.open_title(&page.title.kind, page.title.key());
+        let video = page.video().cloned();
+        self.title = Some(page);
+        if let Some(video) = video {
+            self.find_streams(video, window, cx);
+        }
+        self.read_title(window, cx);
+    }
+
+    /// Search and Discover have one only if a title's page led there.
+    pub fn has_a_way_back(&self) -> bool {
+        self.page.has_a_way_back()
+            || matches!(self.page, Page::Search | Page::Discover) && !self.before.is_empty()
+    }
+
+    /// Goes to a place that something on a title's page leads to, with a way back to it.
+    pub fn set_out(&mut self, to: Page, window: &mut Window, cx: &mut Context<Self>) {
+        let mut before = std::mem::take(&mut self.before);
+        before.push(match (self.page, self.title.take()) {
+            (Page::Title, Some(title)) => Step::Title(Box::new(title)),
+            (page, _) => Step::Page(page),
+        });
+        self.go(to, window, cx);
+        // The keys are for the titles found, not for more typing.
+        self.focus.focus(window, cx);
+        self.before = before;
     }
 
     /// The room below what a page has, so that its end can be scrolled clear of the small player.
@@ -500,6 +579,7 @@ impl Root {
                         this.read_title(window, cx);
                     }
                     Happened::Grown => {}
+                    Happened::Leads(lead) => this.follow(lead, window, cx),
                     Happened::Episode(video) => this.change_episode(video.clone(), window, cx),
                     Happened::Again => {
                         let asked = watch.read(cx).once_more();
@@ -511,6 +591,7 @@ impl Root {
                         this.may_rate(watch, window, cx);
                         let watch = watch.read(cx);
                         let shows = watch.shows().filter(|_| !watch.is_small());
+                        let shows = shows.filter(|_| !watch.title().is_pasted());
                         let shows = shows.map(|video| (watch.title().clone(), video.to_owned()));
                         this.speed.played(watch.started_in());
                         // Closed from its corner, it leaves whoever is typing alone.
@@ -565,10 +646,31 @@ impl Root {
         }
     }
 
+    /// The search box, over what was searched for before.
+    fn start_searching(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.page != Page::Search {
+            self.go(Page::Search, window, cx);
+        }
+        self.search.focus.focus(window, cx);
+    }
+
+    /// To the first of the posters, if the page has them.
+    fn enter_grid(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let grid = match self.page {
+            Page::Discover => &self.discover.grid,
+            Page::Library => &self.library.grid,
+            Page::Search => &self.search.grid,
+            _ => return,
+        };
+        if grid.enter(window, cx) {
+            cx.stop_propagation();
+        }
+    }
+
     fn key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let key = &event.keystroke;
         match key.key.as_str() {
-            "escape" if self.page.has_a_way_back() => {
+            "escape" if self.has_a_way_back() => {
                 if self.passes_escape {
                     return;
                 }
@@ -576,7 +678,10 @@ impl Root {
                 window.defer(cx, move |window, cx| Self::escape(&this, key, window, cx));
             }
             "left" if key.modifiers.alt => self.back(window, cx),
-            "f" | "k" | "l" if key.modifiers.control => self.search.focus.focus(window, cx),
+            "f" | "k" | "l" if key.modifiers.control => self.start_searching(window, cx),
+            "=" | "+" if key.modifiers.control => self.zoom_by(1, cx),
+            "-" if key.modifiers.control => self.zoom_by(-1, cx),
+            "0" if key.modifiers.control => self.set_zoom(100, cx),
             "space" | "enter" if key.modifiers.control => {
                 let Some(watch) = self.watch.clone() else {
                     return;
@@ -595,17 +700,22 @@ impl Root {
                 self.open_settings(Some(Section::Keys), window, cx);
             }
             "f11" => window.toggle_fullscreen(),
-            "down" if !key.modifiers.modified() => {
-                let grid = match self.page {
-                    Page::Discover => &self.discover.grid,
-                    Page::Library => &self.library.grid,
-                    Page::Search => &self.search.grid,
-                    _ => return,
-                };
-                if !grid.enter(window, cx) {
-                    return;
+            // Without Ctrl too, as in the official app, unless it's typed into something.
+            key if !event.keystroke.modifiers.modified() && self.focus.is_focused(window) => {
+                match key {
+                    "0" => self.start_searching(window, cx),
+                    "5" => self.go(Page::Addons, window, cx),
+                    "6" => self.open_settings(None, window, cx),
+                    "f" => window.toggle_fullscreen(),
+                    "backspace" => self.back(window, cx),
+                    "down" => return self.enter_grid(window, cx),
+                    digit => match place(digit) {
+                        Some(page) => self.go(page, window, cx),
+                        None => return,
+                    },
                 }
             }
+            "down" if !key.modifiers.modified() => return self.enter_grid(window, cx),
             _ => return,
         }
         cx.stop_propagation();
@@ -620,7 +730,16 @@ fn from_environment() -> Option<aiostreams::Account> {
 }
 
 impl Render for Root {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let this = cx.entity();
+        zoomed(self.zoom, move |window, cx| {
+            this.update(cx, |this, cx| this.whole(window, cx).into_any_element())
+        })
+    }
+}
+
+impl Root {
+    fn whole(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         self.speed.drawn(&self.board);
         tracing::trace!("drawing {:?}", self.page);
         // What had it may have gone, and the keys would go nowhere.
@@ -677,6 +796,7 @@ impl Render for Root {
                     .child(self.top_bar(window, cx)),
             )
             .child(self.rating_dialog(window, cx))
+            .child(self.about_dialog(window, cx))
             .into_any_element();
         let whole = whole
             .track_focus(&self.focus)

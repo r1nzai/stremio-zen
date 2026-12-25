@@ -1,0 +1,378 @@
+//! The top of a title's page: its name, the button that plays, and what's known of it.
+
+use bridge::{Lead, Named, Opinion};
+
+use crate::{art::Look, people::named};
+
+use super::*;
+
+/// No wider than this is a title's logo.
+const LOGO: f32 = 420.0;
+
+impl Root {
+    /// The name, the facts, the button and what it's about.
+    pub(super) fn hero(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
+        let t = cx.theme().tokens;
+        let Some(page) = &self.title else {
+            return div().into_any_element();
+        };
+        let about = page
+            .details()
+            .and_then(|details| details.title.about.clone())
+            .or_else(|| page.title.about.clone());
+        div()
+            .max_w(px(760.0))
+            .flex()
+            .flex_col()
+            .gap(px(12.0))
+            .child(self.name_or_logo(page, window, cx))
+            .child(self.facts(page, cx))
+            .child(self.play_row(cx))
+            .child(
+                div()
+                    .min_h(px(72.0))
+                    .text(TextSize::Base)
+                    .line_height(px(24.0))
+                    .text_color(t.foreground.color(0.82))
+                    .line_clamp(3)
+                    .children(about),
+            )
+            .children(self.credits(window, cx))
+            .into_any_element()
+    }
+
+    /// At the foot of its box, so that what's under it stays where it is whichever it is.
+    fn name_or_logo(
+        &self,
+        page: &TitlePage,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let area = size(px(LOGO), px(NAME));
+        let link = page.details().and_then(|details| details.logo.clone());
+        let logo = link.map(|link| {
+            self.art
+                .update(cx, |art, cx| art.get_whole(&link, area, window, cx))
+        });
+        let name = match logo {
+            Some(Look::Ready(image, faded)) => {
+                let (wide, high) = {
+                    let size = image.size(0);
+                    (size.width.0 as f32, size.height.0 as f32)
+                };
+                let fit = (LOGO / wide).min(NAME / high).min(1.0);
+                gpui::img(image)
+                    .w(px(wide * fit))
+                    .h(px(high * fit))
+                    .opacity(faded)
+                    .into_any_element()
+            }
+            // Not the name for a moment and then the logo.
+            Some(Look::Loading) => div().into_any_element(),
+            _ if page.title.name.is_empty() => Skeleton::new("name-waits")
+                .w(px(280.0))
+                .h(px(40.0))
+                .into_any_element(),
+            _ => div()
+                .text(TextSize::Xl4)
+                .font_weight(FontWeight::BOLD)
+                .tracking_tight()
+                .line_clamp(2)
+                .child(page.title.name.clone())
+                .into_any_element(),
+        };
+        div()
+            .h(px(NAME))
+            .flex()
+            .flex_col()
+            .justify_end()
+            .items_start()
+            .child(name)
+    }
+
+    /// Year, length, rating and genres in a line, the last two leading somewhere.
+    fn facts(&self, page: &TitlePage, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let muted = cx.theme().tokens.muted_foreground.color(1.0);
+        let mut facts: Vec<AnyElement> = page
+            .measures()
+            .map(|fact| div().child(fact).into_any_element())
+            .collect();
+        let details = page.details();
+        facts.extend(page.rating().map(|rating| {
+            let link = details.and_then(|details| details.imdb.clone());
+            let rating = Named {
+                name: rating,
+                to: link.map(Lead::Web),
+            };
+            named("rating".into(), &rating, cx)
+        }));
+        let genres = details.iter().flat_map(|details| &details.genres).take(3);
+        facts.extend(
+            genres
+                .enumerate()
+                .map(|(at, genre)| named(format!("genre {at}"), genre, cx)),
+        );
+        let dot = || div().child("·").into_any_element();
+        let facts = facts
+            .into_iter()
+            .enumerate()
+            .flat_map(|(at, fact)| (at > 0).then(dot).into_iter().chain([fact]));
+        div()
+            .h(px(20.0))
+            .flex()
+            .flex_wrap()
+            .overflow_hidden()
+            .gap_x(px(8.0))
+            .text(TextSize::Sm)
+            .text_color(muted)
+            .children(facts)
+    }
+
+    /// The one bright button, and what it will play.
+    pub(super) fn play_row(&self, cx: &mut Context<Self>) -> AnyElement {
+        let Some(page) = &self.title else {
+            return div().into_any_element();
+        };
+        let muted = cx.theme().tokens.muted_foreground.color(1.0);
+        let does = if self.watching(cx).is_some() {
+            "Back to"
+        } else if page.start() > 0.0 {
+            "Resume"
+        } else {
+            "Play"
+        };
+        let label = match page.video.as_deref().and_then(episode) {
+            Some((season, number)) => format!("{does} S{season} E{number}"),
+            None if does == "Back to" => "Back to it".into(),
+            None => does.into(),
+        };
+        let (what, able) = match &page.streams {
+            Streams::None => (String::new(), false),
+            Streams::Waiting if page.play_soon => {
+                ("Starts as soon as a release is found".into(), false)
+            }
+            Streams::Waiting => ("Finding releases".into(), true),
+            Streams::Failed(why) => (why.clone(), false),
+            Streams::Ready(data) => match page.takes(data) {
+                Some((at, takes)) => {
+                    let what = data.results[at].summary();
+                    let what = match takes {
+                        Takes::Best => what,
+                        Takes::Again => format!("Last used: {what}"),
+                        Takes::Nearest => format!("Nearest to your last choice: {what}"),
+                        Takes::BestInstead => format!("Your last choice is gone. The best: {what}"),
+                    };
+                    (what, true)
+                }
+                None if page.video.as_ref().is_some_and(|v| self.caching.has(v)) => {
+                    let coming = page
+                        .video
+                        .as_ref()
+                        .is_some_and(|v| self.caching.is_coming(v));
+                    let what = if coming {
+                        "Being cached. It can be played once that's done."
+                    } else {
+                        "Asked for. It can be played once it's cached."
+                    };
+                    (what.into(), false)
+                }
+                None if data.results.iter().any(Stream::is_to_be_cached) => (
+                    "No release of it is cached yet. Start caching one of them.".into(),
+                    false,
+                ),
+                None => ("No release that plays was found".into(), false),
+            },
+        };
+        let buttons = div()
+            .flex()
+            .items_center()
+            .gap(px(12.0))
+            .child(
+                Button::new("play")
+                    .size(ButtonSize::Lg)
+                    .disabled(!able && !page.play_soon)
+                    .loading(page.play_soon)
+                    .child(Icon::new(IconName::Play).size(px(20.0)))
+                    .child(label)
+                    .on_click(cx.listener(|this, _, window, cx| this.play(None, window, cx))),
+            )
+            .child(self.keeps(page, cx))
+            .children(page.one_pane.then(|| {
+                Button::new("releases")
+                    .variant(ButtonVariant::Outline)
+                    .child("Releases")
+                    .on_click(cx.listener(|this, _, window, cx| this.show_releases(window, cx)))
+            }));
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(8.0))
+            .child(buttons)
+            .child(
+                div()
+                    .h(px(20.0))
+                    .truncate()
+                    .text(TextSize::Sm)
+                    .text_color(muted)
+                    .child(what),
+            )
+            .into_any_element()
+    }
+
+    /// Its trailer, whether it's in the library, what's thought of it, and with Trakt whether
+    /// it's in the watchlist and rated.
+    fn keeps(&self, page: &TitlePage, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let title = &page.title;
+        let tone = cx.theme().tokens.primary.color(1.0);
+        let button = |id: &'static str, says: String, icon: Icon, on: bool| {
+            let icon = icon.size(px(20.0)).when(on, |icon| icon.color(tone));
+            let button = Button::new(id)
+                .variant(ButtonVariant::Ghost)
+                .size(ButtonSize::Icon)
+                .label(says.clone())
+                .child(icon);
+            (id, says, button)
+        };
+        let shown = |(id, says, button): (&'static str, String, Button),
+                     does: fn(&mut Root, Title, &mut Window, &mut Context<Root>),
+                     cx: &mut Context<Self>| {
+            let title = title.clone();
+            let button = button.on_click(
+                cx.listener(move |this, _, window, cx| does(this, title.clone(), window, cx)),
+            );
+            hint(id, says, button)
+        };
+        let library = if self.standing(title).in_library {
+            shown(
+                button(
+                    "keep",
+                    "Remove from library".into(),
+                    Icon::path("bookmark.svg"),
+                    true,
+                ),
+                |this, title, window, cx| this.change_later(What::LeaveLibrary, title, window, cx),
+                cx,
+            )
+        } else {
+            let add = button(
+                "keep",
+                "Add to library".into(),
+                Icon::path("bookmark-empty.svg"),
+                false,
+            );
+            shown(add, Root::add_to_library, cx)
+        };
+        let trakts = self.trakt.is_on() && title.key().starts_with("tt");
+        let watchlist = trakts.then(|| {
+            let says = if self.trakt.in_watchlist(title) {
+                "Remove from Trakt watchlist"
+            } else {
+                "Add to Trakt watchlist"
+            };
+            shown(
+                button(
+                    "list",
+                    says.into(),
+                    Icon::path("list.svg"),
+                    self.trakt.in_watchlist(title),
+                ),
+                |this, title, window, cx| {
+                    let there = this.trakt.in_watchlist(&title);
+                    this.set_in_watchlist(title, !there, window, cx);
+                },
+                cx,
+            )
+        });
+        let rating = trakts.then(|| {
+            let (says, icon) = match self.trakt.rating(title) {
+                Some(rating) => (format!("You gave it {rating} of 10"), "star-full.svg"),
+                None => ("Rate on Trakt".into(), "star.svg"),
+            };
+            let rated = self.trakt.rating(title).is_some();
+            shown(
+                button("rate-it", says, Icon::path(icon), rated),
+                |this, title, _, cx| this.ask_for_rating(title, cx),
+                cx,
+            )
+        });
+        // None where there's nothing to mark.
+        let watched = if title.kind == "movie" {
+            Some(self.standing(title).watched)
+        } else {
+            self.all_seen(None).filter(|_| has_episodes(title))
+        };
+        let seen = watched.map(|watched| {
+            shown(
+                button(
+                    "seen",
+                    mark_words(!watched).into(),
+                    Icon::path("watched.svg"),
+                    watched,
+                ),
+                |this, title, window, cx| {
+                    if title.kind == "movie" {
+                        let watched = this.standing(&title).watched;
+                        return this.mark_film(title, !watched, window, cx);
+                    }
+                    let watched = this.all_seen(None) == Some(true);
+                    this.mark_series(title, None, !watched, window, cx);
+                },
+                cx,
+            )
+        });
+        let trailer = page.details().and_then(|details| details.trailer.clone());
+        let trailer = trailer.map(|link| {
+            let (id, says, button) = button(
+                "trailer",
+                "Trailer".into(),
+                Icon::path("trailer.svg"),
+                false,
+            );
+            let button = button.on_click(move |_, _, cx| cx.open_url(link.as_str()));
+            hint(id, says, button)
+        });
+        // None while Stremio hasn't said what it is.
+        let opinion = self.bridge.read(|model| model.opinion());
+        let thinks = opinion.map(|now| {
+            [
+                (
+                    Opinion::Liked,
+                    "like",
+                    "Like",
+                    ["thumb.svg", "thumb-full.svg"].map(Icon::path),
+                ),
+                (
+                    Opinion::Loved,
+                    "love",
+                    "Love",
+                    [IconName::Heart, IconName::HeartSolid].map(Icon::new),
+                ),
+            ]
+            .map(|(this, id, says, icons)| {
+                let on = now == this;
+                let [off, lit] = icons;
+                let icon = if on { lit } else { off };
+                let (id, says, button) = button(id, says.into(), icon, on);
+                let next = if on { Opinion::None } else { this };
+                let button = button
+                    .pressed(on)
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.bridge.set_opinion(next);
+                        cx.notify();
+                    }));
+                hint(id, says, button)
+            })
+        });
+        div()
+            .flex_none()
+            .flex()
+            .items_center()
+            .gap(px(4.0))
+            .children(trailer)
+            .child(library)
+            .children(seen)
+            .children(thinks.into_iter().flatten())
+            .children(watchlist)
+            .children(rating)
+    }
+}

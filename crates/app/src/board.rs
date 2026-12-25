@@ -231,6 +231,13 @@ impl Root {
         let key = row.key.clone();
         let body = match &row.state {
             RowState::Ready(titles) => {
+                // The next page comes before the end of this one is in view.
+                if let Which::Addon(at) = which
+                    && row.more
+                    && shelf.is_near_the_end()
+                {
+                    self.bridge.load_more(at);
+                }
                 let shape = titles.first().map(|title| title.shape).unwrap_or_default();
                 let (this, art) = (cx.weak_entity(), self.art.clone());
                 shelf

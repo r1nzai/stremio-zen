@@ -62,3 +62,7 @@ Newest last. Change one by adding a new entry that names the old.
 | 56 | 2026-12-25 | Marking as unwatched takes it out of Trakt's history, with an own Trakt app | Changes 42: a mark that Trakt puts back isn't one. A season or a series can be undone before it's sent |
 | 57 | 2026-12-25 | The player closes at the end when nothing comes next, films too | So that it's seen to be marked as watched. See [player.md](player.md#episodes-and-up-next) |
 | 58 | 2026-12-25 | A release is said to be cached or on its way only when the debrid service's own list has it | What addons answer proved nothing: one said it was on its way, and the service never had it. See [aiostreams.md](aiostreams.md#what-isnt-cached) |
+| 59 | 2026-12-25 | Cast and crew come from what the title's addon already sends | Asked for. Another service would need a key and would learn what's looked at. See [design.md](design.md#cast-and-crew) |
+| 60 | 2026-12-25 | What the official app has and ours hasn't is decided by whoever the app is for, from the list in [00-bar.md](00-bar.md#left-out) | The bar is to be better in everything. Several were left out here before without asking: 38, 45, and what 00-bar.md said wouldn't be matched |
+| 61 | 2026-12-25 | The app tells Windows itself what plays | mpv's own way would show mpv's name and know nothing of episodes. See [player.md](player.md#windows-media-panel) |
+| 62 | 2026-12-25 | Accounts are made, changed and deleted on Stremio's own pages | They take a password and terms, which belong to Stremio's pages and not to ours |

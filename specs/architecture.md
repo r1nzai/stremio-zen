@@ -70,6 +70,7 @@ GPUI has its own executor. Work from tokio reaches it through a channel that a G
 | `core\stremio_zen_trakt.json` | What Trakt last said, for Board's first frame |
 | `trakt.key` | Trakt's tokens, encrypted |
 | `aiostreams.key` | AIOStreams' password, encrypted, once it was given |
+| `mpv.conf` | One's own options for mpv, once it was opened from Settings |
 | `updates.json` | Whether to look for updates, and the source folder ([updates.md](updates.md)) |
 | `update.log` | What git and cargo said in the last update |
 | `log.txt`, `log-before.txt` | This run's log and the last one's, with no addresses in them |

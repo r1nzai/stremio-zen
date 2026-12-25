@@ -1,5 +1,11 @@
 //! One film or series: its picture, one button that plays, and the releases to choose from.
 
+mod about;
+mod episodes;
+mod hero;
+
+use std::{cell::Cell, rc::Rc};
+
 use aiostreams::{Again, Known, SearchData, Stream, play_best};
 use serde::{Deserialize, Serialize};
 
@@ -13,8 +19,10 @@ use zen::{
     ScrollArea, Select, SelectItem, Skeleton, TextSize, Toast, Tone, ZenTextExt,
 };
 
+use episodes::Finding;
+
 use crate::{
-    card::{episode, look, picture, progress, still, tick},
+    card::{episode, look, picture, progress, still, still_of, tick},
     frame::{MARGIN, TOP, hint},
     grid::rows_below,
     look::{round, round_card, round_inside},
@@ -28,6 +36,8 @@ use crate::{
 const BESIDE: f32 = 1000.0;
 /// So wide at most is what's read on the left.
 const READ: f32 = 1120.0;
+/// How high the box is that the name stands at the foot of, or its logo.
+const NAME: f32 = 88.0;
 /// How far the name in the title bar takes to come in.
 const COMES_IN: f32 = 24.0;
 
@@ -45,11 +55,22 @@ pub struct TitlePage {
     /// Play was pressed before there was anything to play.
     pub play_soon: bool,
     pub showing: Showing,
+    /// Only this addon's releases show.
+    pub from: Option<String>,
     pub scroll: ScrollHandle,
     pub releases_scroll: ScrollHandle,
     /// One pane fits, and it's a series: its releases show in place of its episodes.
     one_pane: bool,
     on_releases: bool,
+    /// Only its id was given, and it may be a series.
+    guessed: bool,
+    /// Everything that's known of it shows over the page.
+    tells_all: bool,
+    finding: Finding,
+    /// Where the episodes begin, down the window, as they were drawn last.
+    list_top: Rc<Cell<Pixels>>,
+    /// The season and the episode asked for, where no list of them is known.
+    by_number: (u32, u32),
 }
 
 /// The release of a film or a series that was played last.
@@ -106,11 +127,9 @@ impl TitlePage {
         played: Option<Played>,
         showing: Showing,
     ) -> Self {
+        let (season, number) = video.as_deref().and_then(episode).unwrap_or((1, 1));
         Self {
-            season: video
-                .as_deref()
-                .and_then(episode)
-                .map_or(1, |(season, _)| season),
+            season,
             title,
             details: None,
             video,
@@ -119,10 +138,16 @@ impl TitlePage {
             streams: Streams::None,
             play_soon: false,
             showing,
+            from: None,
             scroll: ScrollHandle::new(),
             releases_scroll: ScrollHandle::new(),
             one_pane: false,
             on_releases: false,
+            guessed: false,
+            tells_all: false,
+            finding: Finding::default(),
+            list_top: Rc::default(),
+            by_number: (season, number),
         }
     }
 
@@ -153,7 +178,7 @@ impl TitlePage {
         if self.only_releases() {
             return 1.0;
         }
-        let gone = self.lead(view) + 40.0 - TOP;
+        let gone = self.lead(view) + NAME - TOP;
         ((-self.scroll.offset().y.as_f32() - gone) / COMES_IN).clamp(0.0, 1.0)
     }
 
@@ -171,21 +196,23 @@ impl TitlePage {
         self.details.as_ref()?.as_ref().ok()
     }
 
-    /// Year, length and rating, as far as they're known.
-    pub fn facts(&self) -> Vec<String> {
+    /// Year and length, as far as they're known.
+    fn measures(&self) -> impl Iterator<Item = String> {
         let details = self.details();
         let year = details.and_then(|d| d.title.year).or(self.title.year);
-        let rating = details
-            .and_then(|d| d.title.rating.clone())
-            .or_else(|| self.title.rating.clone());
-        [
-            year.map(|year| year.to_string()),
-            details.and_then(|d| d.runtime.clone()),
-            rating.map(|rating| format!("IMDb {rating}")),
-        ]
-        .into_iter()
-        .flatten()
-        .collect()
+        let runtime = details.and_then(|d| d.runtime.clone());
+        year.map(|year| year.to_string()).into_iter().chain(runtime)
+    }
+
+    fn rating(&self) -> Option<String> {
+        let details = self.details().and_then(|d| d.title.rating.as_ref());
+        let rating = details.or(self.title.rating.as_ref())?;
+        Some(format!("IMDb {rating}"))
+    }
+
+    /// Year, length and rating, as far as they're known.
+    pub fn facts(&self) -> Vec<String> {
+        self.measures().chain(self.rating()).collect()
     }
 
     fn episodes(&self) -> &[Episode] {
@@ -263,12 +290,39 @@ impl Root {
         };
         let was = page.details.is_some();
         page.details = self.bridge.read(|model| model.details());
+        let is_no_film = match &page.details {
+            Some(Ok(details)) => details.title.kind != page.title.kind,
+            Some(Err(_)) => true,
+            None => false,
+        };
+        if page.guessed && is_no_film {
+            let id = page.title.key().to_owned();
+            self.title = None;
+            return self.open(Title::unknown("series".into(), id), None, window, cx);
+        }
+        // It was opened by its id alone.
+        if page.title.name.is_empty()
+            && let Some(Ok(details)) = &page.details
+        {
+            page.title = Title {
+                kind: page.title.kind.clone(),
+                ..details.title.clone()
+            };
+        }
         let ours = self.bridge.read(|model| model.left(&page.title));
         page.left = self.trakt.left(&page.title, ours);
         if !was && let Some(season) = page.chosen().map(|episode| episode.season) {
             page.season = season;
         }
         let (nowhere, play_soon) = (page.video.is_none(), page.play_soon);
+        let plays = self.title.as_ref().filter(|_| nowhere);
+        if let Some(video) = plays.and_then(|page| page.details()?.plays.clone()) {
+            self.choose(video, window, cx);
+            if play_soon {
+                self.play(None, window, cx);
+            }
+            return;
+        }
         let next = self.title.as_ref().filter(|_| nowhere).and_then(|page| {
             let next = page.next_up(|episode| self.has_seen(&page.title, episode))?;
             Some((next.id.clone(), next.season))
@@ -281,6 +335,13 @@ impl Root {
             if play_soon {
                 self.play(None, window, cx);
             }
+        }
+    }
+
+    /// The title that was just opened as a film was only given by its id.
+    pub fn may_be_a_series(&mut self) {
+        if let Some(page) = &mut self.title {
+            page.guessed = true;
         }
     }
 
@@ -519,7 +580,7 @@ impl Root {
                     .px(px(MARGIN))
                     .pt(px(page.lead(view) - TOP))
                     .pb(self.foot(window, cx))
-                    .child(self.hero(cx))
+                    .child(self.hero(window, cx))
                     .children(self.episode_list(read, window, cx))
                     .children((!beside && page.is_film()).then(|| {
                         div().pt(px(28.0)).child(self.releases(
@@ -566,493 +627,6 @@ impl Root {
             )
             .into_any_element()
     }
-
-    /// The name, the facts, the button and what it's about.
-    fn hero(&self, cx: &mut Context<Self>) -> AnyElement {
-        let t = cx.theme().tokens;
-        let Some(page) = &self.title else {
-            return div().into_any_element();
-        };
-        let details = page.details();
-        let about = details
-            .and_then(|details| details.title.about.clone())
-            .or_else(|| page.title.about.clone());
-        let mut facts = page.facts();
-        facts.extend(details.filter(|d| !d.genres.is_empty()).map(|d| {
-            let some: Vec<_> = d.genres.iter().take(3).cloned().collect();
-            some.join(", ")
-        }));
-        div()
-            .max_w(px(760.0))
-            .flex()
-            .flex_col()
-            .gap(px(12.0))
-            .child(
-                div()
-                    .text(TextSize::Xl4)
-                    .font_weight(FontWeight::BOLD)
-                    .tracking_tight()
-                    .line_clamp(2)
-                    .child(page.title.name.clone()),
-            )
-            .child(
-                div()
-                    .h(px(20.0))
-                    .text(TextSize::Sm)
-                    .text_color(t.muted_foreground.color(1.0))
-                    .child(facts.join("  ·  ")),
-            )
-            .child(self.play_row(cx))
-            .child(
-                div()
-                    .min_h(px(72.0))
-                    .text(TextSize::Base)
-                    .line_height(px(24.0))
-                    .text_color(t.foreground.color(0.82))
-                    .line_clamp(3)
-                    .children(about),
-            )
-            .into_any_element()
-    }
-
-    /// The one bright button, and what it will play.
-    fn play_row(&self, cx: &mut Context<Self>) -> AnyElement {
-        let Some(page) = &self.title else {
-            return div().into_any_element();
-        };
-        let muted = cx.theme().tokens.muted_foreground.color(1.0);
-        let does = if self.watching(cx).is_some() {
-            "Back to"
-        } else if page.start() > 0.0 {
-            "Resume"
-        } else {
-            "Play"
-        };
-        let label = match page.video.as_deref().and_then(episode) {
-            Some((season, number)) => format!("{does} S{season} E{number}"),
-            None if does == "Back to" => "Back to it".into(),
-            None => does.into(),
-        };
-        let (what, able) = match &page.streams {
-            Streams::None => (String::new(), false),
-            Streams::Waiting if page.play_soon => {
-                ("Starts as soon as a release is found".into(), false)
-            }
-            Streams::Waiting => ("Finding releases".into(), true),
-            Streams::Failed(why) => (why.clone(), false),
-            Streams::Ready(data) => match page.takes(data) {
-                Some((at, takes)) => {
-                    let what = data.results[at].summary();
-                    let what = match takes {
-                        Takes::Best => what,
-                        Takes::Again => format!("Last used: {what}"),
-                        Takes::Nearest => format!("Nearest to your last choice: {what}"),
-                        Takes::BestInstead => format!("Your last choice is gone. The best: {what}"),
-                    };
-                    (what, true)
-                }
-                None if page.video.as_ref().is_some_and(|v| self.caching.has(v)) => {
-                    let coming = page
-                        .video
-                        .as_ref()
-                        .is_some_and(|v| self.caching.is_coming(v));
-                    let what = if coming {
-                        "Being cached. It can be played once that's done."
-                    } else {
-                        "Asked for. It can be played once it's cached."
-                    };
-                    (what.into(), false)
-                }
-                None if data.results.iter().any(Stream::is_to_be_cached) => (
-                    "No release of it is cached yet. Start caching one of them.".into(),
-                    false,
-                ),
-                None => ("No release that plays was found".into(), false),
-            },
-        };
-        div()
-            .flex()
-            .items_center()
-            .gap(px(16.0))
-            .child(
-                Button::new("play")
-                    .size(ButtonSize::Lg)
-                    .disabled(!able && !page.play_soon)
-                    .loading(page.play_soon)
-                    .child(Icon::new(IconName::Play).size(px(20.0)))
-                    .child(label)
-                    .on_click(cx.listener(|this, _, window, cx| this.play(None, window, cx))),
-            )
-            .child(self.keeps(&page.title, cx))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .text(TextSize::Sm)
-                    .text_color(muted)
-                    .line_clamp(2)
-                    .child(what),
-            )
-            .children(page.one_pane.then(|| {
-                Button::new("releases")
-                    .variant(ButtonVariant::Outline)
-                    .child("Releases")
-                    .on_click(cx.listener(|this, _, window, cx| this.show_releases(window, cx)))
-            }))
-            .into_any_element()
-    }
-
-    /// Whether it's in the library, and with Trakt in its watchlist and rated.
-    fn keeps(&self, title: &Title, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let tone = cx.theme().tokens.primary.color(1.0);
-        let button = |id: &'static str, says: String, icon: &'static str, on: bool| {
-            let icon = Icon::path(icon)
-                .size(px(20.0))
-                .when(on, |icon| icon.color(tone));
-            let button = Button::new(id)
-                .variant(ButtonVariant::Ghost)
-                .size(ButtonSize::Icon)
-                .label(says.clone())
-                .child(icon);
-            (id, says, button)
-        };
-        let shown = |(id, says, button): (&'static str, String, Button),
-                     does: fn(&mut Root, Title, &mut Window, &mut Context<Root>),
-                     cx: &mut Context<Self>| {
-            let title = title.clone();
-            let button = button.on_click(
-                cx.listener(move |this, _, window, cx| does(this, title.clone(), window, cx)),
-            );
-            hint(id, says, button)
-        };
-        let library = if self.standing(title).in_library {
-            shown(
-                button("keep", "Remove from library".into(), "bookmark.svg", true),
-                |this, title, window, cx| this.change_later(What::LeaveLibrary, title, window, cx),
-                cx,
-            )
-        } else {
-            let add = button("keep", "Add to library".into(), "bookmark-empty.svg", false);
-            shown(add, Root::add_to_library, cx)
-        };
-        let trakts = self.trakt.is_on() && title.key().starts_with("tt");
-        let watchlist = trakts.then(|| {
-            let says = if self.trakt.in_watchlist(title) {
-                "Remove from Trakt watchlist"
-            } else {
-                "Add to Trakt watchlist"
-            };
-            shown(
-                button(
-                    "list",
-                    says.into(),
-                    "list.svg",
-                    self.trakt.in_watchlist(title),
-                ),
-                |this, title, window, cx| {
-                    let there = this.trakt.in_watchlist(&title);
-                    this.set_in_watchlist(title, !there, window, cx);
-                },
-                cx,
-            )
-        });
-        let rating = trakts.then(|| {
-            let (says, icon) = match self.trakt.rating(title) {
-                Some(rating) => (format!("You gave it {rating} of 10"), "star-full.svg"),
-                None => ("Rate on Trakt".into(), "star.svg"),
-            };
-            let rated = self.trakt.rating(title).is_some();
-            shown(
-                button("rate-it", says, icon, rated),
-                |this, title, _, cx| this.ask_for_rating(title, cx),
-                cx,
-            )
-        });
-        // None where there's nothing to mark.
-        let watched = if title.kind == "movie" {
-            Some(self.standing(title).watched)
-        } else {
-            self.all_seen(None).filter(|_| has_episodes(title))
-        };
-        let seen = watched.map(|watched| {
-            shown(
-                button("seen", mark_words(!watched).into(), "watched.svg", watched),
-                |this, title, window, cx| {
-                    if title.kind == "movie" {
-                        let watched = this.standing(&title).watched;
-                        return this.mark_film(title, !watched, window, cx);
-                    }
-                    let watched = this.all_seen(None) == Some(true);
-                    this.mark_series(title, None, !watched, window, cx);
-                },
-                cx,
-            )
-        });
-        div()
-            .flex_none()
-            .flex()
-            .items_center()
-            .gap(px(4.0))
-            .child(library)
-            .children(seen)
-            .children(watchlist)
-            .children(rating)
-    }
-
-    /// Whether an episode of the page's series is watched, whoever says so.
-    fn has_seen(&self, title: &Title, episode: &Episode) -> bool {
-        let trakt = || self.trakt.has_seen(title, episode.season, episode.number);
-        let was = episode.watched || trakt();
-        self.later.is_watched(title, episode, was)
-    }
-
-    /// Whether everything that's out of the page's series, or of one season, is watched. None if
-    /// nothing is out.
-    fn all_seen(&self, season: Option<u32>) -> Option<bool> {
-        let page = self.title.as_ref()?;
-        let now = chrono::Utc::now();
-        let mut out = page
-            .episodes()
-            .iter()
-            .filter(|at| season.map_or(at.season != 0, |season| at.season == season))
-            .filter(|at| at.is_out(now))
-            .map(|at| self.has_seen(&page.title, at));
-        let first = out.next()?;
-        Some(first && out.all(|seen| seen))
-    }
-
-    /// The episodes, in `room` across.
-    fn episode_list(
-        &self,
-        room: Pixels,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Option<AnyElement> {
-        let page = self.title.as_ref()?;
-        if page.is_film() {
-            return None;
-        }
-        let markable = has_episodes(&page.title);
-        let t = cx.theme().tokens;
-        let muted = t.muted_foreground.color(1.0);
-        let inset = |child: AnyElement| {
-            div()
-                .relative()
-                .pt(px(24.0))
-                .child(child)
-                .into_any_element()
-        };
-        let still_size = if room > px(900.0) {
-            size(px(176.0), px(99.0))
-        } else {
-            size(px(128.0), px(72.0))
-        };
-        let height = still_size.height + px(16.0);
-        match &page.details {
-            None => {
-                return Some(inset(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .gap(px(8.0))
-                        .children((0..5).map(|n| {
-                            Skeleton::new(("episode-wait", n as usize))
-                                .w_full()
-                                .h(height - px(8.0))
-                                .rounded(round(cx))
-                        }))
-                        .into_any_element(),
-                ));
-            }
-            Some(Err(why)) => {
-                return Some(inset(
-                    Alert::new()
-                        .title("The episodes didn't load")
-                        .child(why.clone())
-                        .into_any_element(),
-                ));
-            }
-            Some(Ok(_)) => {}
-        }
-        let mut seasons: Vec<u32> = page.episodes().iter().map(|e| e.season).collect();
-        seasons.dedup();
-        let choose = Select::new("season")
-            .value(Some(page.season.to_string()))
-            .items(
-                seasons
-                    .iter()
-                    .map(|season| SelectItem::new(season.to_string(), season_name(*season))),
-            )
-            .on_change(cx.listener(|this, season: &SharedString, _, cx| {
-                if let (Some(page), Ok(season)) = (&mut this.title, season.parse()) {
-                    page.season = season;
-                    cx.notify();
-                }
-            }))
-            .w(px(180.0));
-        let season_seen = self.all_seen(Some(page.season));
-        let mark_season = season_seen.map(|seen| {
-            let (title, season) = (page.title.clone(), page.season);
-            let name = season_name(season).to_lowercase();
-            let says = if seen { "unwatched" } else { "watched" };
-            Button::new("mark-season")
-                .variant(ButtonVariant::Ghost)
-                .child(Icon::path(if seen { "undone.svg" } else { "watched.svg" }).size(px(18.0)))
-                .child(format!("Mark {name} as {says}"))
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    this.mark_series(title.clone(), Some(season), !seen, window, cx);
-                }))
-        });
-        let now = chrono::Utc::now();
-        let this = cx.weak_entity();
-        let season: Vec<&Episode> = page
-            .episodes()
-            .iter()
-            .filter(|episode| episode.season == page.season)
-            .collect();
-        // Some have hundreds, each with a still to be had.
-        let above = window.viewport_size().height + px(400.0);
-        let rows = rows_below(above, &page.scroll, season.len(), height, window);
-        let episodes: Vec<_> = season[rows.range.clone()]
-            .iter()
-            .map(|&at| {
-                let chosen = page.video.as_ref() == Some(&at.id);
-                let out = at.is_out(now);
-                let id = at.id.clone();
-                let watched = self.has_seen(&page.title, at);
-                let still = at
-                    .still
-                    .as_ref()
-                    .map(|link| look(&self.art, link, still_size, window, cx))
-                    .and_then(|look| picture(look, still_size, round_inside(cx)));
-                let when = at
-                    .released
-                    .map(|released| released.format("%b %-d, %Y").to_string());
-                let left = page.left.as_ref();
-                let left = left.filter(|left| left.video == at.id && left.at > 0.0);
-                let row = div()
-                    .id(SharedString::from(format!("episode {}", at.id)))
-                    .pressable(at.name.clone(), cx)
-                    .h(height)
-                    .p(px(8.0))
-                    .flex()
-                    .items_center()
-                    .gap(px(16.0))
-                    .rounded(round(cx))
-                    .when(chosen, |row| row.bg(t.primary.color(0.15)))
-                    .when(!out, |row| row.opacity(0.5))
-                    .hover(|s| s.bg(t.tint.color(0.07)))
-                    .child(
-                        div()
-                            .relative()
-                            .flex_none()
-                            .w(still_size.width)
-                            .h(still_size.height)
-                            .rounded(round_inside(cx))
-                            .bg(t.muted.color(0.5))
-                            .children(still)
-                            .children(left.map(|left| progress(left.progress, 8.0, cx)))
-                            .children(watched.then(|| tick().top(px(4.0)).right(px(4.0)))),
-                    )
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .child(
-                                div()
-                                    .truncate()
-                                    .font_weight(FontWeight::MEDIUM)
-                                    .child(format!("{}. {}", at.number, at.name)),
-                            )
-                            .child(
-                                div()
-                                    .pt(px(2.0))
-                                    .text(TextSize::Sm)
-                                    .text_color(muted)
-                                    .line_clamp(2)
-                                    .children(at.about.clone()),
-                            ),
-                    )
-                    .child(
-                        div()
-                            .flex_none()
-                            .w(px(88.0))
-                            .text_right()
-                            .text(TextSize::Xs)
-                            .text_color(muted)
-                            .children(when),
-                    )
-                    .children(markable.then(|| {
-                        let (title, id) = (page.title.clone(), at.id.clone());
-                        let tone = t.primary.color(1.0);
-                        let icon = Icon::path("watched.svg").size(px(20.0));
-                        let says = mark_words(!watched);
-                        let name = SharedString::from(format!("mark {}", at.id));
-                        let button = Button::new(name.clone())
-                            .variant(ButtonVariant::Ghost)
-                            .size(ButtonSize::Icon)
-                            .label(format!("{says}: {}", at.name))
-                            .child(if watched {
-                                icon.color(tone)
-                            } else {
-                                icon.color(muted)
-                            })
-                            .on_click(cx.listener(move |this, _, window, cx| {
-                                // The row under it isn't pressed with it.
-                                cx.stop_propagation();
-                                let (title, id) = (title.clone(), id.clone());
-                                this.mark_episode(title, id, !watched, window, cx);
-                            }));
-                        hint(name, says, button)
-                    }))
-                    .on_click(
-                        cx.listener(move |this, event: &gpui::ClickEvent, window, cx| {
-                            this.pick(id.clone(), window, cx);
-                            if event.click_count() > 1 {
-                                this.play(None, window, cx);
-                            }
-                        }),
-                    );
-                with_menu(
-                    SharedString::from(format!("episode-menu {}", at.id)),
-                    round(cx),
-                    true,
-                    row.into_any_element(),
-                    episode_menu(
-                        &this,
-                        &page.title,
-                        at,
-                        (watched, season_seen == Some(true)),
-                        left.is_some(),
-                    ),
-                    cx,
-                )
-            })
-            .collect();
-        Some(inset(
-            div()
-                .flex()
-                .flex_col()
-                .gap(px(12.0))
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap(px(8.0))
-                        .child(choose)
-                        .children(mark_season.filter(|_| markable)),
-                )
-                // The stills' edge lines up with the words above them.
-                .child(
-                    div()
-                        .mx(px(-8.0))
-                        .child(div().h(rows.before))
-                        .children(episodes)
-                        .child(div().h(rows.after)),
-                )
-                .into_any_element(),
-        ))
-    }
 }
 
 fn beside(view: Size<Pixels>) -> bool {
@@ -1065,9 +639,10 @@ impl TitlePage {
     fn lead(&self, view: Size<Pixels>) -> f32 {
         let high = view.height.as_f32();
         if self.is_film() && beside(view) {
-            return (high * 0.48).max(TOP + 24.0);
+            // All of it fits, and low enough to leave most of the picture.
+            return (high * 0.48).min(high - 440.0).max(TOP + 24.0);
         }
-        (high * 0.24).clamp(TOP + 24.0, 340.0)
+        (high * 0.24 - 120.0).clamp(TOP + 24.0, 200.0)
     }
 
     fn backdrop(&self) -> Option<url::Url> {

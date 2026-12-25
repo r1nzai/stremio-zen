@@ -143,6 +143,15 @@ fn coming_out(
     })
 }
 
+impl AppModel {
+    /// The same calendar for another app, which Stremio keeps up for the account.
+    pub fn calendar_link(&self) -> Option<Url> {
+        let auth = self.ctx.profile.auth.as_ref()?;
+        let page = format!("https://www.strem.io/calendar/{}.ics", auth.user.id.0);
+        Url::parse(&page).ok()
+    }
+}
+
 impl Bridge {
     /// Asks for the calendar. Core keeps it up with the library from then on.
     pub fn open_calendar(&self) {

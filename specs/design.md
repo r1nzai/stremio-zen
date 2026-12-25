@@ -33,6 +33,8 @@ Built from Zen v0.58.0 for GPUI, in Zen's own look: dark glass, hairline borders
 
 Checked on Linux at 720, 960 and 1320 px, on every page, signed in and out. *PC:* dragging, double click, snap layouts ([WINDOWS.md](WINDOWS.md)).
 
+- **Size of everything** (0.18.0): 75 to 175%, by Ctrl with + and -, or in Settings, on top of what Windows scales. The whole window is laid out in as much less room and drawn larger (`app/src/zoom.rs`), so a large size is a small window's layout, and all of it moves together: menus, tooltips, dialogs and the player's bars.
+- **Keys without Ctrl** as the official app has them, while nothing is typed into: 1 to 4 for the places, 5 for addons, 6 for settings, 0 for the search, F for fullscreen, Backspace for back.
 - `Backdrop` behind everything, without its contour lines unless they're asked for in Settings: they ran behind words. On Details, the title's backdrop replaces it.
 - `Toaster` at the bottom for results of actions, never for errors that need a decision.
 - Spacing in Zen's 4 px steps; 32 px page margin; Geist at 14 px, titles larger.
@@ -61,6 +63,8 @@ Addons and most pages of Settings were found hard to read and badly laid out at 
 - **A card** is one matter, with its name, its state as a `Badge` where it has one, and its controls. What it does is said in one line under it, only where the name doesn't.
 - **One thing stands out** on a page, or none: the button that's most likely wanted, in the accent. What can be undone only with work (*Remove*, *Sign out*) is quiet, and asks.
 - **Words** are those of whoever uses it: *Configure*, *Add by link*, *Through your Stremio account*. No protocol's words and no addresses.
+
+- **Find a setting** (0.18.0), over the list: by its name or by another word for it, as *spoilers* or *captions*. What's found stands in the list's place with the page it's on, shortcuts too. Escape empties it. In code: `place/finding.rs`, and a test keeps its names those of the pages.
 
 Seen on Linux at 2560 x 1440, 1320 x 840, 900 x 700 and 720 x 700.
 
@@ -100,17 +104,19 @@ Checked on Linux: every mark, on dark, coloured and white posters; the menu, Und
 
 1. **Continue Watching**: landscape cards, 16:9, episode still or backdrop, "S2 E5 · 21 min left", progress bar. Without a saved length there's no time and no bar; a title there for a new episode says so. A click plays. This row is why the app is opened, so it's on top and biggest.
 2. **From Trakt**, once it's connected: the watchlist, and recommended films and series. Its next episodes are in Continue watching, as "Next: S2 E6" ([trakt.md](trakt.md)). Each can be turned off.
-3. A row per catalog, each title in it once, where it came first: a history has an entry for every episode watched. Repeats in *different* rows stay. A row that's short for it asks its addon for up to 5 pages: `Carousel` without snapping to one, title on the left, See all on the right. Arrows show on hover.
+3. A row per catalog, each title in it once, where it came first: a history has an entry for every episode watched. Repeats in *different* rows stay. A row that's short for it asks its addon for up to 5 pages: `Carousel` without snapping to one, title on the left, See all on the right. Arrows show on hover. Near its end a row asks for its catalog's next page (0.18.0).
 
 **The arrows** at a row's ends show while the pointer is over it. They take the click for themselves, and one that has come to its end stays, greyed out, until the pointer leaves it, so that a next press doesn't open the poster under it. Until 0.12.1 Next also pressed the card behind it, and crashed the app. What lies over something that can be pressed (arrows, the title bar, the small player, panels, toasts, menus) always keeps the click.
 
-No spotlight that rotates by itself.
+**Order.** The addons' own, or one's own for an account with premium (0.18.0): *Rows* in Settings lists every catalog, to drag into order and to hide, for Board and for the search. It's the account's own setting, so the official apps follow.
+
+No spotlight that rotates by itself: [a question](00-bar.md#left-out).
 
 ## Details
 
 Two panes side by side, each scrolling by itself, in a window from 1000 px wide:
 
-- **Left**, up to 1120 px: the name, one line of facts (year, runtime, IMDb rating, genres), the main button, what it's about, then the seasons and their episodes.
+- **Left**, up to 1120 px: the name, one line of facts (year, runtime, IMDb rating, genres), the main button, what it's about, who made it and who is in it, then the seasons and their episodes.
 - **Right**, 46% of the room, 500 to 1080 px: the releases of the film, or of the episode picked, on glass. It says which episode they're for. Picking another episode changes them in place, from the top.
 
 **Why not one under the other** (as it was until 0.3.0): a whole season stood between picking an episode and seeing its releases, and rows ran the full width of the window with nothing in the middle. The name and the button are in the left pane rather than across the top, so that the releases have the window's full height.
@@ -120,9 +126,27 @@ Two panes side by side, each scrolling by itself, in a window from 1000 px wide:
 - **The title bar** says the name, and under it the episode picked, year, runtime and rating, as soon as the name has scrolled off the page, or when a narrow window shows only releases. The search box stays centred, 220 to 380 px wide, and steps aside in a narrow window ([Frame](#frame)).
 - **A dark fade** behind the title bar while the page is at its top, or its icons couldn't be read on a bright picture.
 - **The backdrop** stays put behind everything, fades into the page below and to the left, and goes dark as the page scrolls over it. Nothing is read off a bright picture.
-- **Main button**: *Play*, *Resume*, or *Play S2 E5*. Beside it, small: what will play.
-- Episodes: still, number and name, two lines of what happens, date. One that isn't out yet is dimmed. Double click plays. Each has a tick to mark it as watched ([browse.md](browse.md#right-click)).
-- Later: title art, the next one to watch brought into view.
+- **The title's own lettering** where the addon sends one (0.18.0), in the room the name has, so nothing moves when it comes. Without it, and until it's there, the name.
+- **Main button**: *Play*, *Resume*, or *Play S2 E5*. Under it, small: what will play. Beside it, as icons with tooltips: the trailer, the library, watched, like, love, and Trakt's.
+- **Who made it and who is in it** ([below](#cast-and-crew)).
+- **Pressing a fact goes there**: the rating to IMDb, a genre to Discover.
+- **What it's about**, two lines; *More* has all of it, with everybody, awards, the country and the links.
+- Episodes: still, number and name, two lines of what happens, date. One that isn't out yet is dimmed. Double click plays. Each has a tick to mark it as watched ([browse.md](browse.md#right-click)). A begun one says how much is left.
+- **Finding an episode** (0.18.0): by name, number, "s2e30" or day, over all seasons. *Go to S2 E30* is there when the one to go on with isn't in view.
+- **What isn't watched yet can be blurred**, its picture alone (Settings, Playback).
+- **A series whose addon tells of no episodes** has two numbers to set, season and episode, and the releases for them.
+
+### Cast and crew
+
+Asked for on 2026-12-25; since 0.18.0. In code: `bridge/src/credits.rs`, `title/about.rs`, `people.rs`.
+
+- **From what the title's addon already sends**, with nothing new asked for and no key. Core keeps an addon's `links` by category, which is where Cinemeta has actors, directors and writers, each with a search as its link (*inferred* from core and the shell; to be seen on the PC). Core drops older fields such as `cast`, `director` and `writer`, so they're read from the answer itself, on disk. AIOMetadata's `app_extras.cast` has photos and roles; how its fields are named is *inferred* from its issues, so they're read tolerantly.
+- *Directed by* and *Written by* are one line. Those who are in it follow under it: faces with their roles where there are photos, or else names. One line in the page; *More* has all of them.
+- **A name opens a search for it**, as in the official app, and Back is the page again, where it was.
+- **Nothing sent, nothing shown**: no heading, and the episodes move up.
+- **Under the button and over the episodes**, a line or two: at 2560 x 1440 the season's first episodes stay in view, and the releases have their own pane.
+
+Seen on Linux at 2560 x 1440, 1100 x 700 and 700 x 640, with made-up answers in each of these shapes.
 
 ## Stream list
 
@@ -139,7 +163,7 @@ Under 700 px the sound and the languages go in the last line, before the source.
 - **The file's name** on every row, since 0.17.0. A torrent that an addon had filed under the wrong series played another one, and the row only said "WEB-DL". Cut at its end when it's long, and whole in a tooltip. When the name doesn't have all the words of the title in it, the torrent's name or folder stands in front of it. Nothing is hidden or moved for it.
 - Not cached: *Start caching* stands where the mark would, and the row doesn't play ([aiostreams.md](aiostreams.md#what-isnt-cached)).
 - Resolution is large and first. HDR tags are `Badge`s. Size lines up on the right. Cached is a filled dot and a word, never colour alone.
-- Above: `Pills` for Cached and 4K, with counts; HDR and language later. They hide rows and never reorder. Which one is on is remembered; where it would leave nothing of a title, all are shown.
+- Above: `Pills` for Cached and 4K, with counts, and a list to see one addon's alone (0.18.0). They hide rows and never reorder. Which one is on is remembered; where it would leave nothing of a title, all are shown.
 - The release Play best would take is marked **Best**. The one that was chosen last, for this film or series, is marked **Last used** and stands first: the one exception to AIOStreams' order ([aiostreams.md](aiostreams.md)).
 - AIOStreams' errors: one `Alert` above the list. Its statistics, later: a `Disclosure` below.
 - Can't be played: greyed, with the reason in words.
@@ -147,7 +171,9 @@ Under 700 px the sound and the languages go in the last line, before the source.
 
 ## Search
 
-`Input` in the header; results fill the page while typing. *Best matches* on top as posters, films and series together, repeats merged by id. Then a row per addon. Recent searches before anything is typed. `CommandPalette` on Ctrl+K for jumping to titles, pages and actions.
+`Input` in the header; results fill the page while typing. *Best matches* on top as posters, films and series together, repeats merged by id. Then a row per addon. What was searched before, while nothing is typed (0.18.0): core's own list, which the official apps have too, with *Clear*.
+
+**A pasted link goes where it leads** (0.18.0): a title's id or its page at IMDb, a title or page of Stremio's, an addon's manifest, which opens what it is with *Install*, and a link to a video, which plays. That one is in no library and no list.
 
 ## Library
 
@@ -184,7 +210,7 @@ The library's tab, and what else was chosen (asked for on 2026-12-24). Since 0.1
 | The window's place, its size, and whether it was maximized | Fullscreen: that was for a film |
 | The small player's corner and size | Discover's genre and other filters |
 | Discover: the kind and the catalog | |
-| The posters' size and the colour, from Settings | The calendar's month: it opens on this one |
+| The posters' size, the size of everything and the colour, from Settings | The calendar's month: it opens on this one |
 | Whether posters have ratings | |
 | Picture in picture: its place and its width | Whether it was out. A film starts in the app |
 

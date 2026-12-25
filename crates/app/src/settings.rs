@@ -9,8 +9,8 @@ use gpui::{
 };
 use zen::{
     ActiveTheme, Button, ButtonVariant, RadioCard, RadioCards, Segmented, SegmentedItem, Select,
-    SelectItem, TextSize, Theme, ThemePreset, ThemeSettings, Toggle, Topography, ZenTextExt,
-    set_theme,
+    SelectItem, TextSize, Theme, ThemePreset, ThemeSettings, Toast, Toggle, Tone, Topography,
+    ZenTextExt, set_theme,
 };
 
 use crate::{
@@ -22,6 +22,8 @@ use crate::{
     root::{Page, Root},
     tastes::{self, HasTastes, Setting},
     update::COMMIT,
+    watch::OWN_OPTIONS,
+    zoom,
 };
 
 const POSTERS: [(u32, &str); 4] = [
@@ -37,6 +39,7 @@ pub enum Section {
     Playback,
     Subtitles,
     Look,
+    Rows,
     Sources,
     Trakt,
     Keys,
@@ -53,9 +56,19 @@ pub struct Settings {
     playback: Playback,
     ours: Ours,
     looks: Looks,
+    hides_unseen: bool,
 }
 
 impl Settings {
+    /// Where everything this app keeps is.
+    pub fn folder(&self) -> &Path {
+        &self.folder
+    }
+
+    pub fn scroll(&self) -> &ScrollHandle {
+        &self.scroll
+    }
+
     pub fn new(bridge: &Bridge, folder: &Path) -> Self {
         Self {
             section: Section::default(),
@@ -66,6 +79,7 @@ impl Settings {
             playback: bridge.read(|model| model.playback()),
             ours: bridge.ours(),
             looks: looks(bridge),
+            hides_unseen: bridge.read(|model| model.hides_unseen()),
         }
     }
 }
@@ -160,6 +174,7 @@ impl Root {
             Section::Playback => Sheet::new(columns(self.playback_settings(cx), window)),
             Section::Subtitles => Sheet::new(columns(self.subtitle_settings(cx), window)),
             Section::Look => Sheet::new(columns(self.look_settings(window, cx), window)),
+            Section::Rows => Sheet::new(columns(self.arrange_settings(window, cx), window)),
             Section::Sources => {
                 let body = columns(self.source_settings(cx), window);
                 Sheet::new(body).foot(self.sources_to_save(cx))
@@ -214,6 +229,21 @@ impl Root {
                 }),
             )
             .says("By itself, without a button to press. Needs Stremio premium."),
+            Setting::new(
+                "Blur what you haven't seen",
+                toggle(
+                    "hide-unseen",
+                    "Blur what you haven't seen",
+                    self.settings.hides_unseen,
+                    cx,
+                    |this, on, cx| {
+                        this.settings.hides_unseen = on;
+                        this.bridge.set_hides_unseen(on);
+                        this.tell_the_player(cx);
+                    },
+                ),
+            )
+            .says("The pictures of episodes, until you've watched them."),
         ];
         let steps = [3, 5, 10, 15, 20, 30, 60];
         let keys = vec![
@@ -266,6 +296,45 @@ impl Root {
                 ),
             )
             .says("Turn it off if the picture has wrong colours or blocks in it."),
+            Setting::new(
+                "Upscale with NVIDIA RTX",
+                toggle(
+                    "upscale",
+                    "Upscale with NVIDIA RTX",
+                    playback.upscales,
+                    cx,
+                    |this, on, cx| this.set_playback(cx, |playback| playback.upscales = on),
+                ),
+            )
+            .says("Makes a small picture sharper on a large screen. Only with such a card."),
+            Setting::new(
+                "mpv's own options",
+                Button::new("mpv-options")
+                    .variant(ButtonVariant::Outline)
+                    .child("Open mpv.conf")
+                    .on_click(cx.listener(|this, _, window, cx| this.open_mpv_options(window, cx))),
+            )
+            .says("For what isn't a setting here. Counts from the next film on."),
+        ];
+        let screen = vec![
+            Setting::new(
+                "Clock",
+                toggle("clock", "Clock", playback.clock, cx, |this, on, cx| {
+                    this.set_playback(cx, |playback| playback.clock = on);
+                }),
+            )
+            .says("The time, and when the film ends, with the controls."),
+            Setting::new(
+                "Loading speed",
+                toggle(
+                    "tells-loading",
+                    "Loading speed",
+                    playback.tells_loading,
+                    cx,
+                    |this, on, cx| this.set_playback(cx, |playback| playback.tells_loading = on),
+                ),
+            )
+            .says("Under the spinner, while you wait."),
         ];
         let mut sound = tastes::languages(self, false, cx);
         sound.push(
@@ -285,8 +354,33 @@ impl Root {
             part("Episodes", next, cx),
             part("Audio language", sound, cx),
             part("Video", video, cx),
+            part("On the screen", screen, cx),
             part("Skip back and forward", keys, cx),
         ]
+    }
+
+    /// The file that mpv reads by itself, made if it isn't there, in an editor.
+    fn open_mpv_options(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let file = self.settings.folder.join(OWN_OPTIONS);
+        let there = file.exists()
+            || std::fs::write(
+                &file,
+                "# One of mpv's options in a line, such as deband=yes\n",
+            )
+            .is_ok();
+        if there {
+            // Windows has nothing by itself for a file called like that.
+            if cfg!(windows) {
+                let _ = std::process::Command::new("notepad").arg(&file).spawn();
+            } else {
+                cx.open_with_system(&file);
+            }
+        } else {
+            Toast::new("The file can't be made")
+                .description(file.display().to_string())
+                .tone(Tone::Negative)
+                .show(window, cx);
+        }
     }
 
     fn subtitle_settings(&self, cx: &mut Context<Self>) -> Vec<Block> {
@@ -414,6 +508,30 @@ impl Root {
                 this.set_looks(cx, |looks| looks.lines = Some(to.clone()))
             });
         });
+        let this = cx.weak_entity();
+        let large = Segmented::new(
+            "zoom",
+            zoom::STEPS.map(|percent| {
+                SegmentedItem::new(percent.to_string()).child(format!("{percent}%"))
+            }),
+        )
+        .aria_label("Size of everything")
+        .fill(true)
+        .value(Some(format!("{:.0}", self.zoom * 100.0)))
+        .on_change(move |to: &SharedString, _, cx| {
+            let Ok(to) = to.parse() else { return };
+            let _ = this.update(cx, |this, cx| this.set_zoom(to, cx));
+        });
+        let muted = cx.theme().tokens.muted_foreground.color(1.0);
+        let large = titled("Size of everything")
+            .child(div().pt(px(8.0)).child(large))
+            .child(
+                div()
+                    .pt(px(12.0))
+                    .text(TextSize::Sm)
+                    .text_color(muted)
+                    .child("Ctrl with + and - does the same, and with 0 it's back at 100%."),
+            );
         let samples = self.some_posters(window, cx);
         let tall = card::height() + 160.0;
         let posters = titled("Posters")
@@ -425,6 +543,7 @@ impl Root {
                 titled("Colour").child(div().pt(px(8.0)).child(colours)),
             ),
             Block::new(tall, posters),
+            Block::new(150.0, large),
             part(
                 "Background",
                 vec![Setting::new("Lines behind the pages", lines).says("Contours, as on a map.")],

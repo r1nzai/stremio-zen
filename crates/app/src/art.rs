@@ -45,6 +45,8 @@ struct Key {
     /// Device pixels.
     width: u32,
     height: u32,
+    /// All of it, and not cut to that shape.
+    whole: bool,
 }
 
 struct Picture {
@@ -140,11 +142,34 @@ impl Art {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> Look {
+        self.get_as(link, size, false, window, cx)
+    }
+
+    /// All of it, as large as fits into `size`.
+    pub fn get_whole(
+        &mut self,
+        link: &Url,
+        size: Size<Pixels>,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Look {
+        self.get_as(link, size, true, window, cx)
+    }
+
+    fn get_as(
+        &mut self,
+        link: &Url,
+        size: Size<Pixels>,
+        whole: bool,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Look {
         let device = |length: Pixels| (f32::from(length) * window.scale_factor()).ceil() as u32;
         let key = Key {
             link: link.clone(),
             width: device(size.width).max(1),
             height: device(size.height).max(1),
+            whole,
         };
         if let Some(picture) = self.pictures.get_mut(&key) {
             picture.used.again();
@@ -309,8 +334,8 @@ impl Loader {
         if passed() {
             return None;
         }
-        let (width, height) = (key.width, key.height);
-        let decoding = move || decode(&bytes, width, height);
+        let (width, height, whole) = (key.width, key.height, key.whole);
+        let decoding = move || decode(&bytes, width, height, whole);
         let frame = self.tokio.spawn_blocking(decoding).await.ok().flatten();
         if frame.is_none() {
             // Not a picture, or not all of one: the next time it comes from its server again.
@@ -326,22 +351,39 @@ impl Loader {
     }
 }
 
-/// Cut to fill `width` by `height`, the middle kept, and no larger than it is.
-fn decode(bytes: &[u8], width: u32, height: u32) -> Option<ImageFrame> {
+/// Cut to fill `width` by `height`, the middle kept, and no larger than it is; or the `whole`
+/// picture, as large as fits.
+fn decode(bytes: &[u8], width: u32, height: u32, whole: bool) -> Option<ImageFrame> {
     let picture = image::load_from_memory(bytes).ok()?;
-    let grow = (width as f32 / picture.width() as f32).max(height as f32 / picture.height() as f32);
-    let shrink = 1.0 / grow.max(1.0);
-    let picture = picture.resize_to_fill(
-        ((width as f32 * shrink) as u32).max(1),
-        ((height as f32 * shrink) as u32).max(1),
-        image::imageops::FilterType::CatmullRom,
-    );
+    let filter = image::imageops::FilterType::CatmullRom;
+    let picture = if !whole {
+        cut(&picture, width, height, filter)
+    } else if picture.width() > width || picture.height() > height {
+        picture.resize(width, height, filter)
+    } else {
+        picture
+    };
     let mut pixels = picture.into_rgba8();
     for pixel in pixels.as_chunks_mut::<4>().0 {
         pixel.swap(0, 2);
     }
     let (width, height) = pixels.dimensions();
     ImageFrame::from_bgra(width, height, pixels.into_raw(), Duration::ZERO).ok()
+}
+
+fn cut(
+    picture: &image::DynamicImage,
+    width: u32,
+    height: u32,
+    filter: image::imageops::FilterType,
+) -> image::DynamicImage {
+    let grow = (width as f32 / picture.width() as f32).max(height as f32 / picture.height() as f32);
+    let shrink = 1.0 / grow.max(1.0);
+    picture.resize_to_fill(
+        ((width as f32 * shrink) as u32).max(1),
+        ((height as f32 * shrink) as u32).max(1),
+        filter,
+    )
 }
 
 /// Deletes the files read longest ago until what's left is within `limit`.
@@ -383,15 +425,18 @@ mod tests {
     #[test]
     fn decodes_to_the_size_shown_and_never_larger() {
         let size = |bytes: &[u8], w, h| {
-            let size = decode(bytes, w, h).unwrap().size();
+            let size = decode(bytes, w, h, false).unwrap().size();
             (size.width.0, size.height.0)
         };
         assert_eq!(size(&png(600, 900), 168, 252), (168, 252));
         assert_eq!(size(&png(900, 900), 168, 252), (168, 252));
         // A small one keeps its pixels, in the shape asked for.
         assert_eq!(size(&png(84, 126), 168, 252), (84, 126));
-        assert!(decode(b"<html>", 10, 10).is_none());
-        let frame = decode(&png(2, 2), 2, 2).unwrap();
+        let whole = |w, h| decode(&png(800, 310), w, h, true).unwrap().size();
+        assert_eq!(whole(400, 100).height.0, 100);
+        assert_eq!(whole(1000, 400).width.0, 800);
+        assert!(decode(b"<html>", 10, 10, false).is_none());
+        let frame = decode(&png(2, 2), 2, 2, false).unwrap();
         assert_eq!(&frame.as_bytes()[..4], [50, 100, 200, 255]);
     }
 
@@ -417,6 +462,7 @@ mod tests {
             link: "http://127.0.0.1:9/poster.png".parse().unwrap(),
             width: 10,
             height: 10,
+            whole: false,
         };
         let mut hasher = DefaultHasher::new();
         key.link.hash(&mut hasher);

@@ -108,6 +108,14 @@ pub(crate) struct OnDisk {
     item: LibraryItem,
 }
 
+impl Left {
+    /// How long there's still to go, if it's known how long it is.
+    pub fn minutes(&self) -> Option<u32> {
+        let left = (self.whole? - self.at) / 60.0;
+        (left > 0.0).then_some(left.ceil() as u32)
+    }
+}
+
 impl Bridge {
     pub fn watching(&self, what: ToWatch) -> Watching {
         Watching {

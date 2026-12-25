@@ -27,7 +27,7 @@ Asked for on 2026-12-24, with a way to take something out of Continue Watching. 
 
 | On | Offers |
 | --- | --- |
-| A poster, on Board or in Search | Play, Open details, Add to or Remove from library, Mark as watched or unwatched, and Remove from Continue watching if it's there |
+| A poster, on Board or in Search | Play, Open details, Add to or Remove from library, Mark as watched or unwatched, and Remove from Continue watching if it's there. For a series in the library, notices of new episodes off and on (0.18.0) |
 | A card in Continue Watching | The same, with Resume for Play, and for a series also its episode, as "Mark S1 E3 as watched" |
 | An episode | Play or Resume, Mark as watched or unwatched. A watched one has a tick on its still |
 | A release | Play, or Start caching if it isn't cached; Copy link |
@@ -74,6 +74,7 @@ Ctrl+4, or the fourth place in the title bar. In code: `app/src/calendar.rs`, `b
 - A series is there once a day: a season that comes at once is "S2 E1 to E8 · 8 episodes". A press opens the title at that episode.
 - An episode that's been watched has a tick. One whose time is given as midnight UTC is on that day without a time: it's how a day alone is written.
 - Weeks start on Sunday.
+- **In another calendar** (0.18.0): *Copy link* gives the account's own calendar feed of Stremio's, as in the official app. Whoever has the link can see it.
 
 **No notifications.** The app doesn't run when it's closed, and a program in the background for this alone would be against what was asked for of its memory. New episodes are in Continue watching, in the marks on posters, and here.
 
@@ -86,19 +87,22 @@ Ctrl+4, or the fourth place in the title bar. In code: `app/src/calendar.rs`, `b
 
 From the menu at the right, or Ctrl+comma. Everything but AIOStreams takes effect at once, also in the small player.
 
+**Finding a setting** by its name or by another word for it: a box over the list, since 0.18.0.
+
 **One place, one layout**, since 0.16.0. Account, Addons, Settings, Updates and Speed were pages of their own, each laid out for itself in a strip down the middle. Now all of them are entries of one list, on one layout ([design.md](design.md#settings-and-the-like)). In code: `app/src/place.rs`.
 
 | Entry | Has |
 | --- | --- |
 | *Your account* | |
-| Account | Who is signed in, what the account has in it, and whether AIOStreams and Trakt work, each with the way to it |
+| Account | Who is signed in, what the account has in it, and whether AIOStreams and Trakt work, each with the way to it. Signing up, a new password, one's data and deleting the account are Stremio's own pages, opened from here (0.18.0) |
 | Addons | [addons.md](addons.md) |
 | AIOStreams | Its sources, debrid services and limits, and posters with ratings ([aiostreams.md](aiostreams.md#settings-and-posters)). The one that changes something elsewhere, so it has a Save |
 | Trakt | Whether it's connected through the Stremio account, and an own Trakt app for more ([trakt.md](trakt.md)) |
 | *Preferences* | |
-| Playback | The next episode by itself, and how long before the end it's announced. Skipping intros without asking. How far the arrows go, also with Shift. Pause when minimized. Decoding on the graphics card. Sound: two languages to choose by themselves; Dolby and DTS as they are, for a receiver |
+| Playback | The next episode by itself, and how long before the end it's announced. Skipping intros without asking. How far the arrows go, also with Shift. Pause when minimized. Decoding on the graphics card, NVIDIA's upscaling, one's own `mpv.conf`. The clock and the loading speed. Blurring what isn't watched yet. Sound: two languages to choose by themselves; Dolby and DTS as they are, for a receiver |
 | Subtitles | On by themselves, two languages, and how they look, with a line to see it on |
-| Appearance | The posters' size (80, 100, 120 or 135%) with a poster at that size, the colour (Zen's presets), and the lines behind the pages: none, faint or clear |
+| Rows | The catalogs' order on Board and which are hidden, for accounts with premium ([design.md](design.md#board)) |
+| Appearance | The size of everything, the posters' size (80, 100, 120 or 135%) with a poster at that size, the colour (Zen's presets), and the lines behind the pages: none, faint or clear |
 | Shortcuts | All the keys, by where they work; Ctrl+/ opens it, and the player's Playback tab has its own |
 | *Stremio Zen* | |
 | Updates | [updates.md](updates.md) |
@@ -107,7 +111,7 @@ From the menu at the right, or Ctrl+comma. Everything but AIOStreams takes effec
 
 What core has a setting for is kept there (`crates/bridge/src/settings.rs`). Those stay on this PC: core doesn't send settings to the account (*confirmed* in its source). The controls for sound and subtitles are the same code as the player's panel (`crates/app/src/tastes.rs`), so the two can't differ.
 
-Settings of the official app that aren't here: the streaming server's and external players (there is no server), the interface language, profiles, Discord and the gamepad. Blurring what isn't watched yet, and a rotating spotlight, which we don't want ([design.md](design.md)).
+Settings of the official app that aren't here: the streaming server's and external players (there is no server), the interface language, profiles, Discord, the gamepad and the spotlight: [questions](00-bar.md#left-out).
 
 **Escape** closes a list or a dialog that's open, and only then leaves the page.
 

@@ -1,6 +1,8 @@
 //! What opens at the right, over the picture: the episodes, the subtitles, the sound and how it
 //! plays. One at a time, and the picture plays on beside it.
 
+use std::path::Path;
+
 use bridge::{Tastes, Timing};
 use gpui::{
     AnyElement, Context, FontWeight, IntoElement, PathPromptOptions, ScrollHandle, SharedString,
@@ -31,6 +33,7 @@ const FIRST: usize = 6;
 const AROUND: f64 = 75.0;
 
 pub enum Side {
+    About,
     Episodes(Panel),
     Subtitles,
     Sound,
@@ -40,6 +43,7 @@ pub enum Side {
 impl Side {
     fn tab(&self) -> &'static str {
         match self {
+            Self::About => "about",
             Self::Episodes(_) => "episodes",
             Self::Subtitles => "subtitles",
             Self::Sound => "sound",
@@ -78,20 +82,27 @@ impl Watch {
             .is_some_and(|open| open.tab() == side.tab());
         self.tracks.by_ear = None;
         self.side = (!same).then_some(side);
-        let details = matches!(self.side, Some(Side::Playback));
-        if let Some(player) = &self.player {
-            player.tell_details(details);
-        }
+        self.ask_for_details();
         self.scroll = ScrollHandle::new();
         self.wake(cx);
+    }
+
+    /// mpv tells of them only while they show.
+    pub(super) fn ask_for_details(&mut self) {
+        let waits = self.playback.tells_loading && self.waiting_since.is_some();
+        let details = waits || matches!(self.side, Some(Side::Playback));
+        if details != self.details
+            && let Some(player) = &self.player
+        {
+            player.tell_details(details);
+            self.details = details;
+        }
     }
 
     pub(super) fn close_side(&mut self, cx: &mut Context<Self>) {
         if self.side.take().is_some() {
             self.tracks.by_ear = None;
-            if let Some(player) = &self.player {
-                player.tell_details(false);
-            }
+            self.ask_for_details();
             self.wake(cx);
         }
     }
@@ -102,6 +113,7 @@ impl Watch {
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let (head, body) = match self.side.as_ref()? {
+            Side::About => self.about_panel(window, cx)?,
             Side::Episodes(panel) => self.episodes_panel(panel, window, cx)?,
             Side::Subtitles => (self.tabs("subtitles", cx), self.subtitles_panel(cx)),
             Side::Sound => (self.tabs("sound", cx), self.sound_panel(cx)),
@@ -205,6 +217,7 @@ impl Watch {
                 .pt(px(6.0))
                 .px(px(8.0))
                 .flex()
+                .gap(px(6.0))
                 .child(
                     Button::new("open-file")
                         .variant(ButtonVariant::Outline)
@@ -212,6 +225,13 @@ impl Watch {
                         .child("Open a file")
                         .on_click(cx.listener(|this, _, window, cx| this.ask_for_file(window, cx))),
                 )
+                .children(self.file_shown().map(|_| {
+                    Button::new("save-file")
+                        .variant(ButtonVariant::Outline)
+                        .size(ButtonSize::Sm)
+                        .child("Save as a file")
+                        .on_click(cx.listener(|this, _, _, cx| this.save_file(cx)))
+                }))
                 .into_any_element(),
         );
         rows.push(self.look_part(cx));
@@ -251,6 +271,12 @@ impl Watch {
             if !langs.contains(&variant.lang) {
                 langs.push(variant.lang.clone());
             }
+        }
+        if self.tracks.tastes.only_wanted && !wanted.is_empty() {
+            // Those of no language may be what's looked for, and what shows is there to be seen.
+            langs.retain(|lang| {
+                lang.is_empty() || wanted.contains(lang) || of_chosen.as_ref() == Some(lang)
+            });
         }
         langs.sort_by_key(|lang| {
             let place = wanted.iter().position(|wanted| wanted == lang);
@@ -685,6 +711,43 @@ impl Watch {
                 over_theirs: tastes.over_theirs,
             });
         }
+    }
+
+    /// Asks where the subtitles that show are to be kept, and puts them there.
+    fn save_file(&mut self, cx: &mut Context<Self>) {
+        let Some(from) = self.file_shown().map(Path::to_path_buf) else {
+            return;
+        };
+        // Beside the film it would be called like that: `Film.2020.eng.srt`.
+        let film = self.asked.keep.filename.as_deref().map(Path::new);
+        let film = film.and_then(Path::file_stem).map_or_else(
+            || self.asked.name.replace(['/', '\\', ':'], " "),
+            |stem| stem.to_string_lossy().into_owned(),
+        );
+        let lang = self.shown().map(|shown| shown.lang).unwrap_or_default();
+        let kind = from.extension().unwrap_or_default().to_string_lossy();
+        let name = [&*film, &*lang, &*kind]
+            .into_iter()
+            .filter(|part| !part.is_empty());
+        let name = name.collect::<Vec<_>>().join(".");
+        let folder = dirs::download_dir()
+            .or_else(dirs::home_dir)
+            .unwrap_or_default();
+        let asked = cx.prompt_for_new_path(&folder, Some(&name));
+        cx.spawn(async move |this, cx| {
+            let Ok(Ok(Some(to))) = asked.await else {
+                return;
+            };
+            let kept = std::fs::copy(&from, &to);
+            let _ = this.update(cx, |this, cx| {
+                let says = match kept {
+                    Ok(_) => "Subtitles saved".to_owned(),
+                    Err(error) => format!("They can't be saved there: {error}"),
+                };
+                this.tell(says, Icon::path("subtitles.svg"), 0.0, cx);
+            });
+        })
+        .detach();
     }
 
     fn ask_for_file(&mut self, window: &mut Window, cx: &mut Context<Self>) {

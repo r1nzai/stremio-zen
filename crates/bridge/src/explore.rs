@@ -19,7 +19,14 @@ use crate::{
 
 /// A catalog, and how it's narrowed. It can hold a password: not for the log.
 #[derive(Clone, PartialEq, Eq)]
-pub struct Place(ResourceRequest);
+pub struct Place(pub(crate) ResourceRequest);
+
+impl std::fmt::Debug for Place {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let path = &self.0.path;
+        write!(f, "Place({}/{})", path.r#type, path.id)
+    }
+}
 
 /// Where a catalog is, fit to be kept: without its addon's address.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

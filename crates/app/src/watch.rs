@@ -6,10 +6,12 @@
 //!
 //! Going back while something plays puts it in a corner of the pages, where it plays on (`mini`).
 
+mod about;
 mod acts;
 mod awake;
 mod bar;
 mod episodes;
+mod media;
 pub mod outside;
 mod playback;
 mod side;
@@ -20,9 +22,12 @@ mod stills;
 mod tracks;
 mod view;
 
-use std::time::{Duration, Instant};
+use std::{
+    path::Path,
+    time::{Duration, Instant},
+};
 
-use bridge::{Autoplay, Bridge, Details, Moment, Ours, Playback, Title, ToWatch, Watching};
+use bridge::{Autoplay, Bridge, Details, Lead, Moment, Ours, Playback, Title, ToWatch, Watching};
 use futures::{StreamExt, channel::mpsc::unbounded};
 use gpui::{
     AnyWindowHandle, Context, Entity, EventEmitter, FocusHandle, Pixels, Point, ScrollHandle, Task,
@@ -64,6 +69,8 @@ pub enum Happened {
     Nearly(String),
     /// The stream broke off, and it's to go on from there.
     Again,
+    /// A name in what's told of it was pressed, and it's small now.
+    Leads(Lead),
     /// Nothing is watched any more, and mpv has let go of its window.
     Closed,
 }
@@ -129,8 +136,10 @@ pub struct Watch {
     kept: Option<Watching>,
     /// Tells Trakt of it, while that's connected.
     told: Option<Following>,
-    /// The series it's of, once core has it.
+    /// The film, or the series it's of, once core has it.
     series: Option<Details>,
+    /// The pictures of episodes that weren't watched are blurred.
+    hides_unseen: bool,
     autoplay: Autoplay,
     playback: Playback,
     /// Paused because the window was minimized.
@@ -179,6 +188,12 @@ pub struct Watch {
     /// A list of choices was opened by a click. The keys are its own until it's closed.
     choosing: bool,
     hide: Option<Task<()>>,
+    /// mpv tells more of what it does.
+    details: bool,
+    /// Windows' own panel and the media keys.
+    panel: Option<media::Panel>,
+    /// So many times larger the graphics card makes the picture.
+    upscaled: Option<f64>,
     waiting_since: Option<Instant>,
     first_picture: Option<u64>,
     /// Where a seek is going. Shown as if it were there, and the next one goes on from it.
@@ -193,7 +208,7 @@ impl EventEmitter<Happened> for Watch {}
 
 impl Watch {
     /// Starts mpv on `media`. Apart from [`Watch::new`], so that what goes wrong can be told.
-    pub fn start(media: &Media, window: &Window) -> Result<Playing, WatchError> {
+    pub fn start(media: &Media, folder: &Path, window: &Window) -> Result<Playing, WatchError> {
         let library = Library::load().map_err(|missing| {
             tracing::warn!("{missing}; looked in {:?}", missing.looked_in);
             WatchError(format!(
@@ -213,7 +228,10 @@ impl Watch {
         let (changed, changes) = unbounded();
         let options = Options {
             window: within,
-            extra: extra_options(),
+            extra: own_options(folder)
+                .into_iter()
+                .chain(extra_options())
+                .collect(),
         };
         let player = Player::new(&library, options, move || {
             let _ = changed.unbounded_send(());
@@ -270,6 +288,10 @@ impl Watch {
                 cx.background_executor().timer(rest).await;
             }
         });
+        #[cfg(windows)]
+        let panel = Self::hear_media_keys(window, cx);
+        #[cfg(not(windows))]
+        let panel = None;
         let looks = looks(&bridge);
         let mut state = player.state();
         if let Some(volume) = looks.volume {
@@ -302,6 +324,7 @@ impl Watch {
             told_old: Instant::now(),
             kept: Some(bridge.watching(asked.keep.clone())),
             told,
+            hides_unseen: bridge.read(|model| model.hides_unseen()),
             autoplay: bridge.read(|model| model.autoplay()),
             playback,
             out_of_sight: false,
@@ -337,6 +360,9 @@ impl Watch {
             tabbed_to: false,
             choosing: false,
             hide: None,
+            details: false,
+            panel,
+            upscaled: None,
             waiting_since: Some(Instant::now()),
             first_picture: None,
             going_to: None,
@@ -346,6 +372,22 @@ impl Watch {
         };
         this.look();
         this
+    }
+
+    #[cfg(windows)]
+    fn hear_media_keys(window: &Window, cx: &mut Context<Self>) -> Option<media::Panel> {
+        let (pressed, mut keys) = unbounded();
+        let panel = media::Panel::of(handle(window).ok()?, pressed)?;
+        cx.spawn(async move |this, cx| {
+            while let Some(what) = keys.next().await {
+                let heard = this.update(cx, |this, cx| this.pressed(what, cx));
+                if heard.is_err() {
+                    return;
+                }
+            }
+        })
+        .detach();
+        Some(panel)
     }
 
     /// From asking for it to its first picture, in milliseconds.
@@ -453,6 +495,7 @@ impl Watch {
         } else if self.waiting_since.is_none() {
             self.waiting_since = Some(Instant::now());
         }
+        self.ask_for_details();
         // A quick one can be showing before the first look at it.
         if state.phase == Phase::Showing && self.first_picture.is_none() {
             self.first_picture = state.first_frame_ms;
@@ -476,6 +519,7 @@ impl Watch {
         }
         self.keep_shape(cx);
         self.keep();
+        self.tell_the_panel();
         cx.notify();
         self.look_ahead(cx);
         self.settle(cx);
@@ -584,6 +628,7 @@ impl Watch {
             return;
         };
         self.show_pointer(true);
+        self.panel = None;
         if !self.is_small() {
             self.leave_fullscreen(window);
         }
@@ -603,13 +648,26 @@ impl Watch {
     }
 }
 
-impl Watch {}
-
 /// Tells one release of one film or episode from all others, the next time too: the link won't.
 fn release_key(asked: &Asked) -> String {
     let keep = &asked.keep;
     let file = keep.filename.as_deref().unwrap_or(&asked.about);
     format!("{} {file}", keep.video)
+}
+
+/// What mpv's own file of options is called, in the app's folder.
+pub const OWN_OPTIONS: &str = "mpv.conf";
+
+/// Has mpv read that file, if there is one.
+fn own_options(folder: &Path) -> Vec<(String, String)> {
+    if !folder.join(OWN_OPTIONS).is_file() {
+        return vec![];
+    }
+    let folder = folder.to_string_lossy().into_owned();
+    vec![
+        ("config-dir".into(), folder),
+        ("config".into(), "yes".into()),
+    ]
 }
 
 /// mpv options to try something out with: `STREMIO_ZEN_MPV_OPTIONS="hwdec=no vo=gpu"`.

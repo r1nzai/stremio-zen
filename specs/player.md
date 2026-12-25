@@ -24,7 +24,12 @@ Options that matter on Windows (our choices; shell-ng uses the same family):
 | `input-default-bindings`, `osc`, `osd-level` | off | GPUI handles input and draws everything |
 | `ytdl` | off | No Python dependency, no surprises |
 | `cache`, `demuxer-max-bytes`, `demuxer-max-back-bytes` | on, 225 MiB, 125 MiB | Smooth 4K over a debrid link. What's been played is kept too: going back within it is at once, and beyond it the server has to be asked again |
+| `media-controls` | off | The app tells Windows itself what plays ([below](#windows-media-panel)) |
 | `volume-max` | 200 | Only for an mpv that can't run the limiter below |
+
+**One's own options.** `mpv.conf` in the data folder, opened from Settings, Playback, is read with the next film (0.18.0, as the official app has it). What the app needs to play and draw at all wins over it: `OWN_OPTIONS` in `player/src/player.rs`.
+
+**NVIDIA's upscaling**, off to begin with (0.18.0): a picture smaller than the display goes through the graphics card's own scaler, `d3d11vpp` with `scaling-mode=nvidia`, as in the shell. Without such a card mpv leaves it out and says so in the log. *PC.*
 
 Request headers go in `http-header-fields`. mpv splits that on commas, so each is appended by itself. Links are taken out of mpv's own messages before they're logged.
 
@@ -199,12 +204,12 @@ Asked for on 2026-12-24: a subtitles menu better than the official app's, with a
 
 *Measured here:* on made-up films, right in 795 of 800 with speech 4 to 9 dB above the rest over 5 minutes, never wrong by more than 0.3 s, and sure of another film's file in 1 of 1600 (`cargo test --release -p subtitles how_often -- --ignored --nocapture`). On a film made of synthetic speech and noise it takes a second, over 2.7 s late, 1.4 s early and the wrong speed. *Not tried on a real film: that's for the PC.*
 
-**How they look**: size, height, colour, what's behind them, bold. The same for every film, in core's settings on this PC. Subtitles with a look of their own (ASS) take the size and the height, and the rest only when told to. While the bar shows they stand above it.
+**How they look**: size, height, colour, outline, what's behind them, bold. The same for every film, in core's settings on this PC. Subtitles with a look of their own (ASS) take the size and the height, and the rest only when told to. While the bar shows they stand above it.
 
 **Sound**: every track with its language, codec, channels and name; with one, it says so. Sooner or later than the picture in steps of 0.05 and 0.25 s.
 
 **What's chosen by itself**
-- Two languages in order for subtitles and two for sound, for every film. In that language: the film's own first, then one that Stremio knows to fit, then the others; one that isn't for the hard of hearing before one that is; never foreign parts only, and never a commentary.
+- Two languages in order for subtitles and two for sound, for every film. *List only these two* leaves the other languages out of the panel; what's on stays in it. In that language: the film's own first, then one that Stremio knows to fit, then the others; one that isn't for the hard of hearing before one that is; never foreign parts only, and never a commentary.
 - An addon gets 10 s to answer before the second language is taken.
 - **What's picked by hand** stays for the rest of the series, by language, source and name, *Off* included, and so does the speed. It's in our own file, `stremio_zen_choices`, on this PC: core has a place for it, but finds it again only for the same link, and a debrid service gives a new one each time (*confirmed in core*).
 
@@ -325,21 +330,37 @@ Read through in stremio-web's player (*confirmed in its source*, 2026-12-24), so
 | Subtitles: language, variant, delay, size, position, toggle | More: [Subtitles and audio](#subtitles-and-audio) | 0.8.0 |
 | Subtitles: auto sync (premium), live sync by a line | More: also by listening, without premium | 0.8.0 |
 | Subtitles: load a file | Same, by dropping it on the picture too | 0.8.0 |
+| Subtitles: download | Same: saved as a file, from the variant that's on | 0.18.0 |
+| Subtitles: only the languages wanted | Same, in Settings and in the panel | 0.18.0 |
+| Subtitles: colour, outline, background, bold | Same, the outline since 0.18.0 | 0.8.0 |
 | Audio track | More: languages, channels and codec named, the choice kept | 0.8.0 |
-| Speed 0.25 to 2, hold Space for 2 times | Same | 0.8.0 |
+| Speed 0.25 to 2, hold Space or the mouse for 2 times | Same, the mouse since 0.18.0 | 0.8.0 |
 | Picture: fit, fill, stretch | Same | 0.8.0 |
 | Copy the stream's link, playback information | Same, with what matters for debrid: codec, HDR, decoder, bitrate, dropped frames | 0.8.0 |
 | Skip intro, recap and credits (premium) | Same condition; chapters as well | 0.9.0 |
-| Media keys and Windows' media panel | To come, with phase 2's leftovers | |
+| Media keys and Windows' media panel | Same: name, episode and picture, play, pause, previous and next ([below](#windows-media-panel)) | 0.18.0 |
 | Picture in picture | Same, with the episodes, the keys and *Skip intro* in it, and it's remembered where | 0.15.0 |
-| Clock in the player | To come, with Polish | |
+| Clock in the player | More: and when the film ends. In Settings | 0.18.0 |
+| Loading speed under the spinner | Same, in Settings | 0.18.0 |
+| What it's about, in the drawer | Same, with who made it and who is in it; a name goes to a search, with the film in its corner. The *i* or the key I | 0.18.0 |
+| One's own `mpv.conf` | Same | 0.18.0 |
+| Upscaling by NVIDIA's card | Same | 0.18.0 |
+| A pasted link plays | Same, from the search box | 0.18.0 |
 | Pause when minimized | In Settings, off by default. It goes on when the window is back | 0.13.0 |
-| Discord activity | No. Nobody asked, and it needs a program of theirs beside it | |
-| Open in another player, download, cast to a device or a TV | No. This is the player; ask for it and it's a row here again | |
+| Discord activity | Not so far: [a question](00-bar.md#left-out) | |
+| Open in another player, download | Not so far: [a question](00-bar.md#left-out) | |
+| Cast to a device or a TV | No, as asked | |
 | Magnet link, torrent statistics | No. Links only, there are no torrents (decision 5) | |
-| Live TV guide | No, until an installed addon has live channels | |
-| Gamepad, landscape lock | No. A PC with a keyboard and a mouse | |
+| Live TV guide | Not so far: [a question](00-bar.md#left-out). Channels play | |
+| Gamepad | Not so far: [a question](00-bar.md#left-out) | |
+| Landscape lock | No, that's for phones | |
 | List of shortcuts, Ctrl+/ | In Settings, and at the end of the Playback tab | 0.13.0 |
+
+## Windows' media panel
+
+Since 0.18.0, `app/src/watch/media.rs`. While something plays, Windows knows what: the panel over the volume, the lock screen and the media keys show the title, the episode and the poster, and have play, pause, stop, previous and next. It's `SystemMediaTransportControls`, got for the app's own window, so it's under the app's name; mpv's `media-controls` would put its own there. Where the film is goes along at each change and every few seconds.
+
+*Not seen yet*: Linux has nothing of it, and Wine doesn't show it. **PC.**
 
 ## Playing something
 
@@ -353,7 +374,7 @@ Read through in stremio-web's player (*confirmed in its source*, 2026-12-24), so
 
 | Key | Does |
 | --- | --- |
-| Space, K | Play or pause. Space held: twice the speed until it's let go |
+| Space, K | Play or pause. Space or the mouse button held: twice the speed until it's let go |
 | Left, Right, J, L | 10 s back or on; with Shift, the arrows go 3 s. Settings has other steps |
 | Up, Down, the wheel | Volume, to 200% |
 | M | Mute |
@@ -365,12 +386,13 @@ Read through in stremio-web's player (*confirmed in its source*, 2026-12-24), so
 | [, ], R | Slower, faster, the usual speed |
 | V | Fit, fill, stretch |
 | N, P | Next episode, the one before |
-| E, I | The list of episodes |
+| E | The list of episodes |
+| I | What it's about, and who is in it |
 | Enter | Take what's offered on the picture: skip the intro or recap, the next episode |
 | F, double click | Fullscreen |
 | Esc | Close what's open at the right, decline the next episode, leave fullscreen, then shrink the player to its corner: the first that applies |
 | W | Picture in picture, and back |
 | Ctrl+Space, Ctrl+Enter | Pause the small player, and go back to it, from any page |
-| Media keys | Through the Windows media session (to come) |
+| Media keys | Play, pause, stop, previous, next, from any program |
 
 **When it won't play.** Say which part failed in plain words (link expired, server refused, format not supported, no network), and offer Try again and the next release by name.

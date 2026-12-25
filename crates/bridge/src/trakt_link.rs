@@ -103,7 +103,9 @@ fn event(event: &Event) -> Option<(&'static str, Value)> {
 impl Teller {
     /// Core has said something.
     pub(crate) fn hear(&self, heard: &Event) {
-        let Some((name, mut told)) = event(heard) else {
+        // What's behind a pasted link has no title that could be told.
+        let has_title = |(_, told): &(_, Value)| !told["player"]["libItemID"].is_null();
+        let Some((name, mut told)) = event(heard).filter(has_title) else {
             return;
         };
         let Some(to) = self.to.lock().expect("told").clone() else {

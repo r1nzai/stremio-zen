@@ -19,6 +19,8 @@ pub struct Standing {
     pub watched: bool,
     /// It's in Continue Watching.
     pub resuming: bool,
+    /// Nothing is said of its new episodes.
+    pub silent: bool,
 }
 
 impl AppModel {
@@ -35,6 +37,7 @@ impl AppModel {
         Standing {
             in_library: !item.removed && !item.temp,
             watched: item.watched(),
+            silent: item.state.no_notif,
             resuming: self
                 .continue_watching
                 .items
@@ -121,6 +124,14 @@ impl Bridge {
             }
         } else if let Some(id) = self.kept_id(title) {
             self.act(ActionCtx::RemoveFromLibrary(id));
+        }
+    }
+
+    /// Whether its new episodes are said to be there, in Continue Watching and on its poster. It
+    /// has to be in the library.
+    pub fn set_silent(&self, title: &Title, silent: bool) {
+        if let Some(id) = self.kept_id(title) {
+            self.act(ActionCtx::ToggleLibraryItemNotifications(id, silent));
         }
     }
 

@@ -17,7 +17,7 @@ use super::{
     side::{PANEL, Side},
 };
 use crate::{
-    card::{look, picture, progress, tick},
+    card::{picture, progress, still_of, tick},
     frame::TOP,
     look::{OnPicture, round, round_card, round_inside},
     streams::{Asks, named},
@@ -83,7 +83,10 @@ impl Watch {
     /// What was changed on the Settings page, while this plays in its corner.
     fn read_settings(&mut self) {
         self.ours = self.bridge.ours();
-        let playback = self.bridge.read(|model| model.playback());
+        let (playback, hides) = self
+            .bridge
+            .read(|model| (model.playback(), model.hides_unseen()));
+        self.hides_unseen = hides;
         if playback != self.playback {
             self.playback = playback;
             if let Some(player) = &self.player {
@@ -97,7 +100,7 @@ impl Watch {
     }
 
     /// The one before and the one after.
-    fn around(&self) -> (Option<&Episode>, Option<&Episode>) {
+    pub(super) fn around(&self) -> (Option<&Episode>, Option<&Episode>) {
         self.series.as_ref().map_or((None, None), |series| {
             series.around(&self.asked.keep.video, chrono::Utc::now())
         })
@@ -388,7 +391,10 @@ impl Watch {
         let still = next
             .still
             .as_ref()
-            .map(|link| look(&self.art, link, shown, window, cx))
+            .map(|link| {
+                let hidden = self.hides_unseen && !next.watched;
+                still_of(&self.art, link, shown, hidden, window, cx)
+            })
             .and_then(|look| picture(look, shown, round_inside(cx)));
         let aside = if self.side.is_some() { PANEL } else { 0.0 };
         Some(
@@ -511,7 +517,10 @@ impl Watch {
                 let still = at
                     .still
                     .as_ref()
-                    .map(|link| look(&self.art, link, STILL, window, cx))
+                    .map(|link| {
+                        let hidden = self.hides_unseen && !at.watched && !playing;
+                        still_of(&self.art, link, STILL, hidden, window, cx)
+                    })
                     .and_then(|look| picture(look, STILL, round_inside(cx)));
                 let done = left
                     .as_ref()

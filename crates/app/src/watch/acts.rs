@@ -2,7 +2,7 @@
 
 use std::time::{Duration, Instant};
 
-use gpui::{Context, KeyDownEvent, KeyUpEvent, Window, div, prelude::*};
+use gpui::{Context, KeyDownEvent, KeyUpEvent, Pixels, Size, Window, div, prelude::*};
 use player::{LOUDEST, Phase, Player, Scale, State};
 use zen::{Icon, IconName, Select};
 
@@ -23,8 +23,9 @@ impl Watch {
         self.wake(cx);
     }
 
-    /// Pauses when it's let go, unless it's held: then it plays at twice the speed until that.
-    pub(super) fn space_down(&mut self, again: bool, cx: &mut Context<Self>) {
+    /// Space, or the mouse on the picture: pauses when it's let go, unless it's held. Then it plays
+    /// at twice the speed until that.
+    pub(super) fn hold(&mut self, again: bool, cx: &mut Context<Self>) {
         if again || self.held.is_some() {
             return;
         }
@@ -35,7 +36,7 @@ impl Watch {
                 if let (Some(held), Some(player), true) = (&mut this.held, &this.player, playing) {
                     held.fast = true;
                     player.set_speed(2.0);
-                    cx.notify();
+                    this.tell("Twice the speed".into(), Icon::path("gauge.svg"), 0.0, cx);
                 }
             });
         });
@@ -55,7 +56,7 @@ impl Watch {
         }
     }
 
-    /// Space isn't held any more: back to the speed from before. Says whether it was only tapped.
+    /// It isn't held any more: back to the speed from before. Says whether it was only tapped.
     pub(super) fn let_go(&mut self, cx: &mut Context<Self>) -> bool {
         match self.held.take() {
             Some(held) if held.fast => {
@@ -100,6 +101,25 @@ impl Watch {
     pub(super) fn set_scale(&mut self, scale: Scale, cx: &mut Context<Self>) {
         self.scale = scale;
         self.with(cx, |player, _| player.set_scale(scale));
+    }
+
+    /// Has the card make the picture as large as it's shown in `view`, if that's wanted.
+    pub(super) fn upscale(&mut self, view: Size<Pixels>, scale: f32) {
+        let size = self.state.size.filter(|_| {
+            self.playback.upscales && self.state.phase == Phase::Showing && !self.is_small()
+        });
+        let times = size.and_then(|(wide, high)| {
+            let fits = |shown: Pixels, own| f64::from(f32::from(shown) * scale) / f64::from(own);
+            let times = fits(view.width, wide).min(fits(view.height, high)).min(4.0);
+            // In quarters: a window that's being resized doesn't ask each time.
+            Some((times * 4.0).floor() / 4.0).filter(|times| *times > 1.0)
+        });
+        if times != self.upscaled {
+            self.upscaled = times;
+            if let Some(player) = &self.player {
+                player.set_upscaling(times);
+            }
+        }
     }
 
     pub(super) fn next_scale(&mut self, cx: &mut Context<Self>) {
@@ -288,7 +308,7 @@ impl Watch {
             return cx.stop_propagation();
         }
         match key {
-            "space" => self.space_down(event.is_held, cx),
+            "space" => self.hold(event.is_held, cx),
             "k" => self.pause(cx),
             "left" | "j" => self.seek(-f64::from(self.playback.step), cx),
             "right" | "l" => self.seek(f64::from(self.playback.step), cx),
@@ -304,7 +324,8 @@ impl Watch {
             "enter" if self.up_next().is_some() => self.go_next(cx),
             "n" => self.go_next(cx),
             "p" => self.go_back_one(cx),
-            "e" | "i" => self.toggle_episodes(cx),
+            "e" => self.toggle_episodes(cx),
+            "i" => self.toggle_about(cx),
             "s" => self.toggle_side(Side::Subtitles, cx),
             "a" => self.toggle_side(Side::Sound, cx),
             "d" => self.toggle_side(Side::Playback, cx),

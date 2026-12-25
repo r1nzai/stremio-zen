@@ -197,6 +197,7 @@ impl Trakt {
                 addon: "Trakt".into(),
                 state: RowState::Ready(titles),
                 short: false,
+                more: false,
             })
         };
         let picked = |picks: &Picks| {

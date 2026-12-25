@@ -3,9 +3,11 @@
 //! ([`Title`], [`Row`]). See `specs/architecture.md`.
 
 mod addons;
+mod arrange;
 mod cache;
 mod calendar;
 mod choices;
+mod credits;
 mod env;
 mod explore;
 mod kept;
@@ -15,8 +17,10 @@ mod marks;
 mod merge;
 mod model;
 mod offered;
+mod opinion;
 mod plain;
 mod runtime;
+mod searches;
 mod settings;
 mod skip;
 mod store;
@@ -26,8 +30,10 @@ mod views;
 mod watching;
 
 pub use addons::{Plugin, PluginList, addon_link, look_at};
+pub use arrange::{Arranged, Rows};
 pub use calendar::{Calendar, Coming};
 pub use choices::{ForRelease, ForTitle, Ours, Picked, Subtitles, Timing};
+pub use credits::{Credits, Lead, Named, Person};
 pub use env::{DesktopEnv, Sending};
 pub use explore::{Choice, Explore, Filling, Filter, Place, Spot};
 pub use kept::{Kept, Order};
@@ -37,8 +43,10 @@ pub use marks::{Marks, Seen};
 pub use merge::{Merged, merge, plain as plain_name};
 pub use model::{AppModel, AppModelField as Field};
 pub use offered::{Offered, Short, StremioSays, body_within};
+pub use opinion::Opinion;
 pub use plain::{Leads, PlainStream};
 pub use runtime::{Bridge, Change, StartError, error_text};
+pub use searches::Pasted;
 pub use settings::{Autoplay, Playback, Tastes};
 pub use skip::SkipTimes;
 pub use stremio_core::runtime::msg::Event;

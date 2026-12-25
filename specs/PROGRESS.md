@@ -1,6 +1,6 @@
 # Progress
 
-**Phase 1, the spike.** Version 0.17.3. Last updated 2026-12-25.
+**Phase 1, the spike.** Version 0.18.0. Last updated 2026-12-25.
 
 The spike runs on the PC. Seen there in screenshots on 2026-12-24: the window with its own title bar, Board with real addons and posters, Continue Watching, a series with its episodes, and releases from a real AIOStreams. Films have been played there since: the controls, the audio and subtitle menus and the volume work. **Not told yet: how the picture itself behaves**, and everything else in [WINDOWS.md](WINDOWS.md).
 
@@ -94,6 +94,18 @@ Seen working on Linux, with the made-up addons of `tools/demo.py`, unless it say
 | A release said that it was being cached when the debrid service had never got it, and forgot it on a restart. Now it's *Asked for* until the service's own list has it, says so when there's no sign of it, can be asked for again, and goes on after a restart ([aiostreams.md](aiostreams.md#what-isnt-cached)). An addon's link that first leads on within its own server is followed: before, nothing had been asked for then | 0.17.2 |
 | Seen in the same list: a release of which only the name is known had an empty line above it | 0.17.2 |
 | A review of all the code, for structure, correctness, cleanliness and speed: every file was read ([review.md](review.md)). What was wrong and is fixed is [below](#what-the-review-found) | 0.17.3 |
+| The cast on a title's page: directors, writers and who is in it, and a name opens a search ([design.md](design.md#cast-and-crew)) | 0.18.0 |
+| Better than the official app in everything: every screen of it was compared with ours in the source of both ([00-bar.md](00-bar.md#side-by-side)), and what was missing or less good is built ([below](#what-the-comparison-found)). What was left out here without asking is [a list of questions](00-bar.md#left-out) | 0.18.0 |
+
+## What the comparison found
+
+Built in 0.18.0. Seen on Linux with the made-up addons and account, unless it says otherwise.
+
+- **A title's page**: cast and crew, its own lettering, all of what it's about, the trailer, like and love, links to IMDb, genres and a link to share. Finding an episode, going to the one to watch next, what's left of a begun one, pictures blurred until they're watched, and a season and episode by number where an addon tells of none. One addon's releases alone. Channels and videos without a number play.
+- **Board**: rows go on past their first page; their order, and which are hidden, for accounts with premium. Notices of a series' new episodes off and on.
+- **Search**: what was searched before; links to a title, an addon or a video.
+- **The player**: Windows' media panel and the media keys (*only built, for the PC to try*), a clock with when it ends, twice the speed while the mouse is held, the loading speed, only the languages wanted, the outline's colour, saving subtitles, one's own `mpv.conf`, what it's about and who is in it, NVIDIA's upscaling (*only built, for the PC to try*).
+- **The app**: everything larger or smaller, the official app's keys without Ctrl, a search for settings, Stremio's pages for the account, an addon's link, the calendar's link.
 
 ## Next
 
@@ -167,7 +179,7 @@ After playing, Linux's allocator keeps what mpv gave back, so the figure stays u
 
 ## Not there yet
 
-- Media keys and Windows' media panel; a clock in the player.
+- What's asked in [00-bar.md](00-bar.md#left-out).
 - AIOStreams' admin parts, on purpose ([aiostreams.md](aiostreams.md#settings-and-posters)).
 
 ## Unverified
@@ -178,6 +190,9 @@ After playing, Linux's allocator keeps what mpv gave back, so the figure stays u
 - Start caching with a real debrid service: through one addon's link the torrent came into the service's list, through another's it didn't, though that addon's answer hadn't been understood as a refusal ([aiostreams.md](aiostreams.md#what-isnt-cached)). What each addon answers, and whether AIOStreams' `library` mark comes in time, is for the PC and its log.
 - Trakt: nothing has been said to the real one yet, nor to Stremio for it.
 - Alt+Tab, the taskbar and docks on Windows: Wine has none of them.
+- What real addons send of cast and crew: made after core's and the shell's source, and after how AIOMetadata's is described ([design.md](design.md#cast-and-crew)).
+- Windows' media panel, the media keys and NVIDIA's upscaling: built for Windows, and nothing here can show them.
+- Like and love, notices of new episodes, the rows' order: only against a made-up Stremio.
 - Changing the settings of a real AIOStreams, and its rating posters.
 - Picture in picture on Windows itself: whether the picture and its controls stay together while it's dragged. Under Wine they do.
 - An update in the app with the real git, Rust and Visual Studio on Windows ([updates.md](updates.md#checked)): under Wine they were stand-ins.
@@ -190,6 +205,7 @@ General parts the app needs that Zen for GPUI v0.58.0 doesn't export. They're ma
 
 - A remote image with a disk cache, a placeholder and a fallback (the Compose library has one). Here: `art.rs`.
 - A row that scrolls sideways with arrows, draws only what's in view and doesn't snap. `Carousel` draws every slide. Here: `shelf.rs`.
+- `Avatar` draws a photo square: its round corners don't cut what's in them (GPUI clips to a rectangle). Here: `people.rs` draws the photo round over it.
 - Window buttons for an app that draws its own title bar. Here: `frame.rs`.
 - Whether Escape closed a popup, for a page that would otherwise go back on it. Only Zen's own handler knows, so the key is sent a second time to ask it. Here: `Root::escape`.
 - Icons: link, a circled minus for *Mark as unwatched*, home, window minimize, maximize and restore, fullscreen, subtitles, person, a filled bookmark, a compass, a puzzle piece.

@@ -1,14 +1,15 @@
 //! What's round every page: the title bar, which is the app's own and holds all the ways round it.
 
 use gpui::{
-    AnyElement, Context, CursorStyle, FontWeight, Hsla, IntoElement, MouseButton, Pixels,
-    SharedString, Window, WindowControlArea, div, linear_color_stop, linear_gradient, prelude::*,
-    px, rgb, white,
+    AnyElement, App, ClipboardItem, Context, CursorStyle, FontWeight, Hsla, IntoElement,
+    MouseButton, Pixels, SharedString, Window, WindowControlArea, div, linear_color_stop,
+    linear_gradient, prelude::*, px, rgb, white,
 };
+use url::Url;
 use zen::{
     ActiveTheme, Avatar, Badge, Button, ButtonSize, ButtonVariant, Icon, IconName, InputGroup,
     InputGroupAddon, InputGroupInput, Kbd, Menu, MenuEntry, MenuItem, PressableExt, Spinner,
-    TextSize, Tooltip, ZenTextExt,
+    TextSize, Toast, Tooltip, ZenTextExt,
 };
 
 use crate::{
@@ -190,14 +191,15 @@ impl Root {
         // Where the name and the search box don't both fit, the box waits behind its icon.
         let room = window.viewport_size().width;
         let small = room < px(TIGHT) && says && !self.search.focus.is_focused(window);
-        let back = self.page.has_a_way_back().then(|| {
+        let back = self.has_a_way_back().then(|| {
             icon_button("back", "Back", Icon::new(IconName::ArrowLeft))
                 .on_click(cx.listener(|this, _, window, cx| this.back(window, cx)))
         });
         let search = InputGroup::new("search-box")
             .child(InputGroupAddon::new().child(Icon::new(IconName::Search).size(px(16.0))))
             .child(
-                InputGroupInput::new("search")
+                InputGroupInput::new(("search", self.search.filled))
+                    .default_value(self.search.typed().to_owned())
                     .placeholder("Search films and series")
                     .aria_label("Search")
                     .track_focus(&self.search.focus)
@@ -299,6 +301,11 @@ pub fn hint(
     Tooltip::new((id.into(), 1usize))
         .trigger(button)
         .child(says.into())
+}
+
+pub fn copy_link(link: &Url, window: &mut Window, cx: &mut App) {
+    cx.write_to_clipboard(ClipboardItem::new_string(link.to_string()));
+    Toast::new("Link copied").show(window, cx);
 }
 
 /// A button with an icon alone, for the bars.

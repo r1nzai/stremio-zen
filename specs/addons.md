@@ -25,6 +25,10 @@ Kinds of stream (core's `StreamSource`):
 
 Checks: the official addon collection loads; the addons in the account all load their manifests; a catalog, a meta, a stream and a subtitle response each come through one third-party addon.
 
+## Sharing one
+
+*Copy link* on an addon gives its link (0.18.0), as *Share* does in the official app. An addon that was set up often has one's own keys and passwords in its link, so one that looks like it says that first (`Plugin::link`, `bridge/src/addons.rs`).
+
 ## Streams beside AIOStreams
 
 Since 0.13.0 every other addon that has streams is asked too, at the same time.

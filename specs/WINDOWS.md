@@ -140,6 +140,15 @@ Each line is something only the PC can tell. Write what you see beside it, or ju
 - [ ] Scroll the left side: the name, episode, year and rating come into the title bar, and the picture goes dark.
 - [ ] Snap the window to a third of the screen: pressing an episode shows its releases, and Esc goes back to the same place in the list.
 
+**Cast, trailers and the rest of a title's page** (0.18.0)
+- [ ] A film from Cinemeta has directors, writers and a cast under the button, and a name opens a search. The same with your own metadata addon: photos and roles too? If a title you know has none, tell me which addon its page comes from.
+- [ ] The title's own lettering stands where the name was.
+- [ ] The trailer opens in the browser. Like and love are the same in the official app.
+
+**Windows' media panel** (0.18.0)
+- [ ] While something plays, the panel over the volume shows the title, the episode and the poster. The keyboard's media keys pause, play and change the episode, also from another program.
+- [ ] With an NVIDIA RTX card: Settings, Playback, *Upscale with NVIDIA RTX*, then a 1080p film. `log.txt` has no complaint about `d3d11vpp`, and the picture is as smooth as before.
+
 **Playing: the riskiest part**
 - [x] Open a title. Its releases show with resolution, audio, size and cached.
 - [ ] Play. The picture shows, with the controls over it.

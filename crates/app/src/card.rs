@@ -344,6 +344,23 @@ pub fn look(
     art.update(cx, |art, cx| art.get(link, area, window, cx))
 }
 
+/// An episode's still, too coarse to give anything away if it's `hidden`.
+pub fn still_of(
+    art: &Entity<Art>,
+    link: &Url,
+    area: Size<gpui::Pixels>,
+    hidden: bool,
+    window: &Window,
+    cx: &mut App,
+) -> Look {
+    let area = if hidden {
+        area.map(|side| side / 16.0)
+    } else {
+        area
+    };
+    look(art, link, area, window, cx)
+}
+
 /// The picture over its whole box, fading in when it has just come.
 pub fn picture(look: Look, area: Size<gpui::Pixels>, radius: Pixels) -> Option<AnyElement> {
     let Look::Ready(image, faded) = look else {

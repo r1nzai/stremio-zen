@@ -23,8 +23,14 @@ pub struct Playback {
     pub pause_minimized: bool,
     /// The graphics card decodes, where it can.
     pub hardware: bool,
+    /// The card's maker has its own way to make a small picture larger: that's used.
+    pub upscales: bool,
     /// Dolby and DTS go to the receiver as they are.
     pub passthrough: bool,
+    /// The time of day stands over the picture with the controls.
+    pub clock: bool,
+    /// How fast it's read shows while it's being waited for.
+    pub tells_loading: bool,
 }
 
 /// Which languages, and how subtitles look: the same for everything that's watched.
@@ -46,6 +52,8 @@ pub struct Tastes {
     pub bold: bool,
     /// Also for subtitles that have a look of their own.
     pub over_theirs: bool,
+    /// Subtitles in other languages than those two aren't listed.
+    pub only_wanted: bool,
 }
 
 impl AppModel {
@@ -65,6 +73,7 @@ impl AppModel {
             behind: settings.subtitles_background_color,
             bold: settings.subtitles_bold,
             over_theirs: settings.ass_subtitles_styling,
+            only_wanted: settings.subtitles_hide_other_langs,
         }
     }
 
@@ -76,8 +85,20 @@ impl AppModel {
             short_step: settings.seek_short_time_duration / 1000,
             pause_minimized: settings.pause_on_minimize,
             hardware: settings.hardware_decoding,
+            upscales: settings.gpu_video_processing,
             passthrough: settings.audio_passthrough,
+            clock: settings.show_clock_in_player,
+            tells_loading: settings.player_loading_statistics,
         }
+    }
+
+    pub fn hides_unseen(&self) -> bool {
+        self.ctx.profile.settings.hide_spoilers
+    }
+
+    /// How large everything is drawn, in percent.
+    pub fn zoom(&self) -> u8 {
+        self.ctx.profile.settings.interface_scale
     }
 
     pub fn autoplay(&self) -> Autoplay {
@@ -101,7 +122,10 @@ impl Bridge {
             settings.seek_short_time_duration = playback.short_step * 1000;
             settings.pause_on_minimize = playback.pause_minimized;
             settings.hardware_decoding = playback.hardware;
+            settings.gpu_video_processing = playback.upscales;
             settings.audio_passthrough = playback.passthrough;
+            settings.show_clock_in_player = playback.clock;
+            settings.player_loading_statistics = playback.tells_loading;
         });
     }
 
@@ -120,7 +144,17 @@ impl Bridge {
             settings.subtitles_background_color = tastes.behind;
             settings.subtitles_bold = tastes.bold;
             settings.ass_subtitles_styling = tastes.over_theirs;
+            settings.subtitles_hide_other_langs = tastes.only_wanted;
         });
+    }
+
+    /// Whether the pictures of episodes that weren't watched are blurred.
+    pub fn set_hides_unseen(&self, hide: bool) {
+        self.change_settings(|settings| settings.hide_spoilers = hide);
+    }
+
+    pub fn set_zoom(&self, percent: u8) {
+        self.change_settings(|settings| settings.interface_scale = percent);
     }
 
     pub(crate) fn change_settings(&self, change: impl FnOnce(&mut Settings)) {

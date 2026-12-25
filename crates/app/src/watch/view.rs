@@ -1,8 +1,9 @@
 //! The player as it has the whole window: the picture, and the controls over it.
 
 use gpui::{
-    Context, ExternalPaths, FontWeight, IntoElement, Render, ScrollDelta, ScrollEvent, Window,
-    WindowControlArea, black, div, linear_color_stop, linear_gradient, prelude::*, px, white,
+    Context, ExternalPaths, FontWeight, IntoElement, MouseButton, Render, ScrollDelta, ScrollEvent,
+    Window, WindowControlArea, black, div, linear_color_stop, linear_gradient, prelude::*, px,
+    white,
 };
 use player::{Failure, Phase};
 use zen::{Button, ButtonVariant, Icon, IconName, Spinner, TextSize, ZenTextExt};
@@ -10,12 +11,55 @@ use zen::{Button, ButtonVariant, Icon, IconName, Spinner, TextSize, ZenTextExt};
 use super::{BAR, FADE, Happened, PATIENCE, Watch};
 use crate::{
     card::{look, picture},
-    frame::{TOP, icon_button, window_buttons},
+    desktop::time_of_day,
+    frame::{TOP, hint, icon_button, window_buttons},
     look::{OnPicture, round},
 };
 
+impl Watch {
+    /// How fast it comes, while it's being waited for.
+    fn loads_at(&self) -> Option<String> {
+        if !self.playback.tells_loading {
+            return None;
+        }
+        let bytes: f64 = self.state.details.get("cache-speed")?.parse().ok()?;
+        (bytes > 0.0).then(|| format!("{:.1} Mb/s", bytes * 8.0 / 1e6))
+    }
+
+    /// The time of day, and when this is over at the speed it plays at.
+    fn clock(&self) -> Option<impl IntoElement + use<>> {
+        if !self.playback.clock {
+            return None;
+        }
+        let now = chrono::Local::now();
+        let left = self.state.duration.map(|whole| whole - self.state.time);
+        let ends = left.filter(|left| *left > 0.0).map(|left| {
+            let left = chrono::Duration::seconds((left / self.state.speed.max(0.1)) as i64);
+            format!("Ends at {}", time_of_day((now + left).time()))
+        });
+        Some(
+            div()
+                .flex_none()
+                .text_right()
+                .tabular_nums()
+                .child(
+                    div()
+                        .font_weight(FontWeight::MEDIUM)
+                        .child(time_of_day(now.time())),
+                )
+                .children(ends.map(|ends| {
+                    div()
+                        .text(TextSize::Xs)
+                        .text_color(white().opacity(0.66))
+                        .child(ends)
+                })),
+        )
+    }
+}
+
 impl Render for Watch {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.upscale(window.viewport_size(), window.scale_factor());
         if self.is_out_in(window) {
             return self.alone(window, cx);
         }
@@ -111,6 +155,13 @@ impl Render for Watch {
                                     .child(self.asked.about.clone()),
                             ),
                     )
+                    .children(self.series.is_some().then(|| {
+                        let button = icon_button("about", "About it", Icon::path("info.svg"))
+                            .focusable(false)
+                            .on_click(cx.listener(|this, _, _, cx| this.toggle_about(cx)));
+                        hint("about", "About it (I)", button)
+                    }))
+                    .children(self.clock())
                     .child(window_buttons(white(), window)),
             );
         div()
@@ -154,14 +205,42 @@ impl Render for Watch {
                             this.volume_by(by, cx);
                         }
                     }))
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|this, _, _, cx| this.hold(false, cx)),
+                    )
+                    // Let go somewhere else, it's no click.
+                    .on_mouse_up_out(
+                        MouseButton::Left,
+                        cx.listener(|this, _, _, cx| {
+                            this.let_go(cx);
+                        }),
+                    )
                     .on_click(cx.listener(|this, event: &gpui::ClickEvent, window, cx| {
+                        if !this.let_go(cx) {
+                            return;
+                        }
                         // The second click of two takes back what the first did.
                         this.pause(cx);
                         if event.click_count() == 2 {
                             window.toggle_fullscreen();
                         }
                     }))
-                    .children(waits.then(|| Spinner::new().size(px(44.0)).color(white())))
+                    .children(waits.then(|| {
+                        div()
+                            .flex()
+                            .flex_col()
+                            .items_center()
+                            .gap(px(14.0))
+                            .child(Spinner::new().size(px(44.0)).color(white()))
+                            .children(self.loads_at().map(|rate| {
+                                div()
+                                    .text(TextSize::Sm)
+                                    .tabular_nums()
+                                    .text_color(white().opacity(0.8))
+                                    .child(rate)
+                            }))
+                    }))
                     .children(failed.map(|why| {
                         div()
                             .flex()

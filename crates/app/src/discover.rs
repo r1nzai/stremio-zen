@@ -84,7 +84,7 @@ impl Root {
         }
     }
 
-    fn look_at(&mut self, place: Place, cx: &mut Context<Self>) {
+    pub fn look_at(&mut self, place: Place, cx: &mut Context<Self>) {
         self.discover.again = false;
         self.discover.grid.begin_again();
         if let Some(spot) = self.bridge.read(|model| model.spot(&place)) {

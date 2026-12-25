@@ -5,6 +5,7 @@
 
 mod account;
 mod addons;
+mod arrange;
 mod art;
 mod board;
 mod caching;
@@ -21,6 +22,7 @@ mod look;
 mod measure;
 mod menus;
 mod mini;
+mod people;
 mod place;
 mod releases;
 mod remembered;
@@ -37,6 +39,7 @@ mod title;
 mod trakt;
 mod update;
 mod watch;
+mod zoom;
 
 use std::{borrow::Cow, fs, path::PathBuf, sync::Mutex, time::Instant};
 
@@ -74,6 +77,7 @@ assets!(
     "maximize.svg",
     "minimize.svg",
     "addons.svg",
+    "bell.svg",
     "bookmark.svg",
     "bookmark-empty.svg",
     "star.svg",
@@ -85,7 +89,10 @@ assets!(
     "outside.svg",
     "previous.svg",
     "subtitles.svg",
+    "thumb.svg",
+    "thumb-full.svg",
     "topo.svg",
+    "trailer.svg",
     "undone.svg",
     "watched.svg",
     "windowed.svg",

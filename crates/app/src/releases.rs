@@ -6,8 +6,8 @@ use gpui::{
 };
 use zen::{
     ActiveTheme, Alert, Align, Badge, BadgeVariant, Button, ButtonSize, ButtonVariant, EmptyState,
-    Pill, Pills, PressableExt, ScrollArea, Skeleton, Spinner, TextSize, Tooltip, ZenTextExt,
-    virtual_rows,
+    Pill, Pills, PressableExt, ScrollArea, Select, SelectItem, Skeleton, Spinner, TextSize,
+    Tooltip, ZenTextExt, virtual_rows,
 };
 
 use crate::{
@@ -127,8 +127,20 @@ impl Root {
         let last = page.takes(data).filter(|(_, takes)| *takes == Takes::Again);
         let last = last.map(|(at, _)| at);
         let forgets = page.has_chosen();
-        let fitting =
-            |showing| (0..data.results.len()).filter(move |&at| fits(&data.results[at], showing));
+        let mut addons: Vec<&String> = vec![];
+        for addon in data.results.iter().filter_map(|one| one.addon.as_ref()) {
+            if !addons.contains(&addon) {
+                addons.push(addon);
+            }
+        }
+        // It may have none of the episode that was chosen since.
+        let from = page.from.as_ref().filter(|from| addons.contains(from));
+        let fitting = |showing| {
+            (0..data.results.len()).filter(move |&at| {
+                let one = &data.results[at];
+                fits(one, showing) && from.is_none_or(|from| one.addon.as_ref() == Some(from))
+            })
+        };
         // Chosen for another title, it may leave nothing of this one.
         let now = match page.showing {
             other if fitting(other).next().is_none() => Showing::All,
@@ -219,7 +231,33 @@ impl Root {
             .flex_col()
             .gap(px(12.0))
             .children(trouble)
-            .child(div().flex_none().child(Pills::new("showing", pills)))
+            .child(
+                div()
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .gap(px(12.0))
+                    .child(Pills::new("showing", pills))
+                    .children((addons.len() > 1).then(|| {
+                        Select::new("from-addon")
+                            .value(Some(from.cloned().unwrap_or_default()))
+                            .item(SelectItem::new("", "Every addon"))
+                            .items(
+                                addons
+                                    .iter()
+                                    .map(|&addon| SelectItem::new(addon.clone(), addon.clone())),
+                            )
+                            .on_change(cx.listener(|this, to: &SharedString, _, cx| {
+                                if let Some(page) = &mut this.title {
+                                    page.from = (!to.is_empty()).then(|| to.to_string());
+                                    page.releases_scroll.set_offset(gpui::Point::default());
+                                    cx.notify();
+                                }
+                            }))
+                            .w(px(if room < px(480.0) { 130.0 } else { 170.0 }))
+                    })),
+            )
             .child(list)
             .into_any_element()
     }

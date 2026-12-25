@@ -12,6 +12,12 @@ pub const TEXTS: [(&str, &str); 4] = [
     ("Yellow", "#FFE066FF"),
     ("Green", "#9BE88FFF"),
 ];
+pub const EDGES: [(&str, &str); 4] = [
+    ("Black", "#000000"),
+    ("Grey", "#595959"),
+    ("White", "#FFFFFF"),
+    ("Blue", "#1B2F8A"),
+];
 pub const BEHIND: [(&str, &str); 3] = [
     ("None", "#00000000"),
     ("Shade", "#00000099"),
@@ -84,6 +90,14 @@ pub fn look<T: HasTastes>(this: &T, cx: &mut Context<T>) -> Vec<Setting> {
             cx,
         ),
         one_of(
+            "outline",
+            "Outline",
+            &EDGES,
+            &tastes.outline,
+            |t, to| t.outline = to,
+            cx,
+        ),
+        one_of(
             "behind",
             "Background",
             &BEHIND,
@@ -117,6 +131,16 @@ pub fn languages<T: HasTastes>(this: &T, subtitles: bool, cx: &mut Context<T>) -
     }
     settings.push(language(this, subtitles, 0, cx));
     settings.push(language(this, subtitles, 1, cx));
+    if subtitles {
+        let tastes = this.tastes();
+        settings.push(switch(
+            "only-wanted",
+            "List only these two",
+            tastes.only_wanted,
+            |t, on| t.only_wanted = on,
+            cx,
+        ));
+    }
     settings
 }
 

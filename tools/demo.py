@@ -95,6 +95,52 @@ def film(n, addon="one"):
     return meta
 
 
+CAST = [f"{a} {b}" for a in "Mira Teo Anouk Ravi Selma Idris Wanda Pavel".split() for b in "Lindqvist Okafor Marchetti".split()]
+ROLES = ["The baker", "Captain Ilse Vandermeer of the northern line", "Tomas", "Her sister", "A stranger"]
+
+
+def credits(n, meta):
+    """Who's in it, as Cinemeta says it: by links and by names. Every third has roles and photos too, as AIOMetadata has
+    them, and every fifth says nothing."""
+    if n % 5 == 4:
+        return {}
+    cast = [CAST[(n * 7 + at * 5) % len(CAST)] for at in range(4 + n * 5 % 19)]
+    cast = list(dict.fromkeys(cast))
+    made = [CAST[(n + 3) % len(CAST)], CAST[(n + 9) % len(CAST)]]
+    search = lambda name: "stremio:///search?search=" + urllib.parse.quote(name)
+    link = lambda name, category, url: {"name": name, "category": category, "url": url}
+    links = meta["links"] + [
+        link(meta["imdbRating"], "imdb", f"https://imdb.com/title/{meta['id']}"),
+        link(meta["name"], "share", f"https://www.strem.io/s/{meta['type']}/made-up-{n}"),
+    ]
+    links += [link(name, "Cast", search(name)) for name in cast[:4]]
+    links += [link(name, "Directors", search(name)) for name in made[:1 + n % 2]] + [link(made[1], "Writers", search(made[1]))]
+    links[:2] = [link(g, "Genres", "stremio:///discover/" + urllib.parse.quote(f"{BASE}/one/manifest.json", "")
+                      + f"/{meta['type']}/top?genre={g}") for g in meta["genres"]]
+    if n % 2:
+        links.append(link(FILMS[n + 4 if n < 116 else 0], "Franchise", f"stremio:///detail/{meta['type']}/tt{9000004 + n}"))
+    said = {"links": links, "cast": cast, "director": made[:1 + n % 2], "writer": made[1:],
+            "trailerStreams": [{"title": meta["name"], "ytId": "aqz-KE-bpKQ"}]}
+    if n % 2 == 0:
+        said["logo"] = f"{BASE}/logo/{n}.png"
+    if n % 3 == 0:
+        said["app_extras"] = {"cast": [
+            {"name": name, "character": ROLES[at % 5] if at % 6 != 5 else None, "photo": f"{BASE}/poster/{at}.png" if at % 4 != 3 else None}
+            for at, name in enumerate(cast)]}
+    return said
+
+
+def lettering(n):
+    """A logo: bars like letters on nothing, wide or nearly square."""
+    width, height = (800, 180) if n % 4 else (500, 310)
+    lit = bytes(b for x in range(width) for b in ((255, 236, 200, 255) if x % 60 < 34 else (0, 0, 0, 0)))
+    dark = bytes(b for x in range(width) for b in ((255, 236, 200, 255) if x % 60 < 14 else (0, 0, 0, 0)))
+    rows = b"".join(b"\0" + (lit if y % 90 < 26 else dark) for y in range(height))
+    chunk = lambda name, data: struct.pack(">I", len(data)) + name + data + struct.pack(">I", zlib.crc32(name + data))
+    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 6, 0, 0, 0)) \
+        + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b"")
+
+
 def picture(n, width, height, rated=False):
     """A soft gradient with a lit circle, as PNG. A rating is a bright bar at its foot."""
     hue = n * 0.137 % 1
@@ -369,6 +415,8 @@ class Server(BaseHTTPRequestHandler):
         if parts[0] == "srt":
             time.sleep(0.3)
             return self.send(captions(self.video)[parts[1]], "application/x-subrip")
+        if parts[0] == "logo":
+            return self.send(lettering(int(parts[1][:-4])), "image/png")
         if parts[0] in ADDONS and parts[1] == "catalog":
             return self.catalog(parts[0], parts[2:])
         if parts[0] in ADDONS and parts[1] == "meta":
@@ -384,7 +432,10 @@ class Server(BaseHTTPRequestHandler):
                     }
                     for s in (1, 2) for e in range(1, EPISODES + 1)
                 ]
-            return self.send({"meta": meta})
+            if n % 20 == 11:
+                # As an addon for something else than episodes would have it.
+                meta["videos"] = []
+            return self.send({"meta": meta | credits(n, meta)})
         if parts[-1] == "manifest.json":
             found = [a["manifest"] for a in ACCOUNT if a["transportUrl"].endswith("/" + "/".join(parts))]
             found += [a["manifest"] for a in others() if a["transportUrl"].endswith("/" + "/".join(parts))]
@@ -423,7 +474,9 @@ class Server(BaseHTTPRequestHandler):
         wanted = [n for n in range(len(FILMS)) if (n % 4 == 3) == (kind == "series")]
         if "search" in extra:
             words = extra["search"].lower().split()
-            wanted = [n for n in wanted if all(w in FILMS[n].lower() for w in words)]
+            # By who's in it too, as Cinemeta does.
+            said = lambda n: " ".join([FILMS[n], *credits(n, film(n)).get("cast", [])]).lower()
+            wanted = [n for n in wanted if all(w in said(n) for w in words)]
         elif "calendarVideosIds" in extra:
             return self.send({"metasDetailed": [coming(int(id[2:]) - 9000000) for id in extra["calendarVideosIds"].split(",")]})
         elif addon == "one":
@@ -487,6 +540,9 @@ class Stremio(BaseHTTPRequestHandler):
             return self.answer(200, {"ahead_by": 3, "commits": commits})
         if self.host == "www.strem.io":
             return self.answer(*stremios_trakt(self.path))
+        if self.host == "likes.stremio.com":
+            asked = dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(self.path).query))
+            return self.answer(200, {"status": LIKES.get(asked["mediaId"])})
         self.answer(*trakt("GET", self.path, None))
 
     def answer(self, status, content):
@@ -499,6 +555,11 @@ class Stremio(BaseHTTPRequestHandler):
 
     def do_POST(self):
         asked = json.loads(self.rfile.read(int(self.headers["content-length"])))
+        if self.host == "likes.stremio.com":
+            print("thought of", asked["mediaId"], asked["status"], flush=True)
+            LIKES[asked["mediaId"]] = asked["status"]
+            said = {"message": "", "rating": {"status": asked["status"]}} if asked["status"] else {"message": ""}
+            return self.answer(200, said)
         if self.host != "api.strem.io":
             return self.answer(*trakt("POST", self.path, asked))
         what = self.path.strip("/").split("/")[-1]
@@ -544,7 +605,7 @@ def stremios_trakt(path):
 
 
 # Whom the app reaches here in place of the real ones. Nobody else is reached at all.
-HOSTS = ["api.strem.io", "api.github.com", "www.strem.io", "auth.trakt.tv", "api.trakt.tv", "images.metahub.space"]
+HOSTS = ["api.strem.io", "likes.stremio.com", "api.github.com", "www.strem.io", "auth.trakt.tv", "api.trakt.tv", "images.metahub.space"]
 
 
 def now(days=0.0):
@@ -634,6 +695,7 @@ def user():
     return {
         "_id": USER, "email": "somebody@example.com", "lastModified": "2026-12-01T00:00:00Z",
         "dateRegistered": "2020-01-01T00:00:00Z", "premium_expire": until,
+        "features": {"profiles": 1, "catalogWeights": STREMIO == "premium", "streamPresets": False, "downloads": False},
         "gdpr_consent": {"tos": True, "privacy": True, "marketing": False, "from": None},
         "trakt": None if LINK == "none" else {
             "created_at": int(time.time()) - (100 if LINK == "expired" else 1) * 86400, "expires_in": 90 * 86400,
@@ -651,6 +713,9 @@ def stremio(folder):
     server = ThreadingHTTPServer(("127.0.0.1", 7798), Stremio)
     threading.Thread(target=server.serve_forever, daemon=True).start()
 
+
+# What it thinks of titles, by their ids.
+LIKES = {}
 
 # What the account has. It changes as addons are installed and removed.
 ACCOUNT = []

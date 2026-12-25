@@ -2,7 +2,7 @@
 //! itself, and what's chosen by hand. How it looks is in `side.rs`.
 
 use std::{
-    path::PathBuf,
+    path::{Path, PathBuf},
     sync::Arc,
     time::{Duration, Instant},
 };
@@ -387,6 +387,13 @@ impl Watch {
         self.variants()
             .into_iter()
             .find(|variant| &variant.key == shown)
+    }
+
+    /// The file of those that show. The film's own have none.
+    pub(super) fn file_shown(&self) -> Option<&Path> {
+        let shown = self.tracks.shown.as_ref()?;
+        let file = self.tracks.files.iter().find(|file| &file.key == shown)?;
+        Some(&file.path)
     }
 
     pub(super) fn sounds(&self) -> impl Iterator<Item = &Track> {
@@ -1090,6 +1097,7 @@ mod tests {
             behind: String::new(),
             bold: false,
             over_theirs: false,
+            only_wanted: false,
         }
     }
 
