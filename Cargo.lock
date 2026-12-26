@@ -60,7 +60,7 @@ dependencies = [
  "accesskit_atspi_common",
  "async-channel",
  "async-executor",
- "async-task",
+ "async-task 4.8.0 (registry+https://github.com/rust-lang/crates.io-index)",
  "atspi",
  "futures-lite",
  "futures-util",
@@ -135,7 +135,7 @@ dependencies = [
 
 [[package]]
 name = "aiostreams"
-version = "0.19.1"
+version = "0.20.0"
 dependencies = [
  "reqwest",
  "serde",
@@ -303,7 +303,7 @@ version = "1.14.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f426a31126c735126297bc5ea7a521263c9faff4f63ca415267ee625651c4f37"
 dependencies = [
- "async-task",
+ "async-task 4.8.0 (registry+https://github.com/rust-lang/crates.io-index)",
  "concurrent-queue",
  "fastrand",
  "futures-lite",
@@ -361,7 +361,7 @@ dependencies = [
  "async-io",
  "async-lock",
  "async-signal",
- "async-task",
+ "async-task 4.8.0 (registry+https://github.com/rust-lang/crates.io-index)",
  "blocking",
  "cfg-if",
  "event-listener",
@@ -403,6 +403,11 @@ name = "async-task"
 version = "4.8.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ba73fde82d895a41b0f864a3657264424d9804474e343edc5ca2a4a804218736"
+
+[[package]]
+name = "async-task"
+version = "4.8.0"
+source = "git+https://github.com/Veykril/async-task?rev=e91a66cfe9fbdbebe189d86a30d7957cececdc71#e91a66cfe9fbdbebe189d86a30d7957cececdc71"
 
 [[package]]
 name = "async-trait"
@@ -623,7 +628,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a70e4329df6cb94385eed412ec92375c3cdd8a6e502493d1229b6414e4036dfa"
 dependencies = [
  "async-channel",
- "async-task",
+ "async-task 4.8.0 (registry+https://github.com/rust-lang/crates.io-index)",
  "futures-io",
  "futures-lite",
  "piper",
@@ -631,7 +636,7 @@ dependencies = [
 
 [[package]]
 name = "bridge"
-version = "0.19.1"
+version = "0.20.0"
 dependencies = [
  "chrono",
  "futures",
@@ -1577,17 +1582,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8ce81f49ae8a0482e4c55ea62ebbd7e5a686af544c00b9d090bba3ff9be97b3d"
 
 [[package]]
-name = "flume"
-version = "0.12.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5e139bc46ca777eb5efaf62df0ab8cc5fd400866427e56c68b22e414e53bd3be"
-dependencies = [
- "futures-core",
- "futures-sink",
- "spin 0.9.9",
-]
-
-[[package]]
 name = "foldhash"
 version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1924,12 +1918,11 @@ dependencies = [
 [[package]]
 name = "gpui"
 version = "0.3.0"
-source = "git+https://github.com/r1nzai/gpui?rev=a5c5dc39c818a329d4ceff86c72f3946176e8348#a5c5dc39c818a329d4ceff86c72f3946176e8348"
+source = "git+https://github.com/r1nzai/gpui?rev=f9747ed7efbf0a647ed98ddd0221f723656ef8e0#f9747ed7efbf0a647ed98ddd0221f723656ef8e0"
 dependencies = [
  "accesskit",
  "anyhow",
  "async-channel",
- "async-task",
  "backtrace",
  "bitflags",
  "blocking",
@@ -1972,7 +1965,7 @@ dependencies = [
  "skrifa 0.50.0",
  "slotmap",
  "smallvec",
- "spin 0.10.1",
+ "spin",
  "strum",
  "taffy",
  "thiserror 2.0.24",
@@ -1988,7 +1981,7 @@ dependencies = [
 [[package]]
 name = "gpui-macros"
 version = "0.3.0"
-source = "git+https://github.com/r1nzai/gpui?rev=a5c5dc39c818a329d4ceff86c72f3946176e8348#a5c5dc39c818a329d4ceff86c72f3946176e8348"
+source = "git+https://github.com/r1nzai/gpui?rev=f9747ed7efbf0a647ed98ddd0221f723656ef8e0#f9747ed7efbf0a647ed98ddd0221f723656ef8e0"
 dependencies = [
  "heck",
  "proc-macro2",
@@ -1999,7 +1992,7 @@ dependencies = [
 [[package]]
 name = "gpui_derive_refineable"
 version = "0.3.0"
-source = "git+https://github.com/r1nzai/gpui?rev=a5c5dc39c818a329d4ceff86c72f3946176e8348#a5c5dc39c818a329d4ceff86c72f3946176e8348"
+source = "git+https://github.com/r1nzai/gpui?rev=f9747ed7efbf0a647ed98ddd0221f723656ef8e0#f9747ed7efbf0a647ed98ddd0221f723656ef8e0"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -2009,7 +2002,7 @@ dependencies = [
 [[package]]
 name = "gpui_http_client"
 version = "0.3.0"
-source = "git+https://github.com/r1nzai/gpui?rev=a5c5dc39c818a329d4ceff86c72f3946176e8348#a5c5dc39c818a329d4ceff86c72f3946176e8348"
+source = "git+https://github.com/r1nzai/gpui?rev=f9747ed7efbf0a647ed98ddd0221f723656ef8e0#f9747ed7efbf0a647ed98ddd0221f723656ef8e0"
 dependencies = [
  "anyhow",
  "bytes",
@@ -2025,7 +2018,7 @@ dependencies = [
 [[package]]
 name = "gpui_platform"
 version = "0.3.0"
-source = "git+https://github.com/r1nzai/gpui?rev=a5c5dc39c818a329d4ceff86c72f3946176e8348#a5c5dc39c818a329d4ceff86c72f3946176e8348"
+source = "git+https://github.com/r1nzai/gpui?rev=f9747ed7efbf0a647ed98ddd0221f723656ef8e0#f9747ed7efbf0a647ed98ddd0221f723656ef8e0"
 dependencies = [
  "anyhow",
  "console_error_panic_hook",
@@ -2040,10 +2033,9 @@ dependencies = [
 [[package]]
 name = "gpui_platform_apple"
 version = "0.3.0"
-source = "git+https://github.com/r1nzai/gpui?rev=a5c5dc39c818a329d4ceff86c72f3946176e8348#a5c5dc39c818a329d4ceff86c72f3946176e8348"
+source = "git+https://github.com/r1nzai/gpui?rev=f9747ed7efbf0a647ed98ddd0221f723656ef8e0#f9747ed7efbf0a647ed98ddd0221f723656ef8e0"
 dependencies = [
  "anyhow",
- "async-task",
  "block2 0.6.2",
  "core-foundation",
  "core-foundation-sys",
@@ -2072,7 +2064,7 @@ dependencies = [
 [[package]]
 name = "gpui_platform_ios"
 version = "0.3.0"
-source = "git+https://github.com/r1nzai/gpui?rev=a5c5dc39c818a329d4ceff86c72f3946176e8348#a5c5dc39c818a329d4ceff86c72f3946176e8348"
+source = "git+https://github.com/r1nzai/gpui?rev=f9747ed7efbf0a647ed98ddd0221f723656ef8e0#f9747ed7efbf0a647ed98ddd0221f723656ef8e0"
 dependencies = [
  "anyhow",
  "block2 0.6.2",
@@ -2094,7 +2086,7 @@ dependencies = [
 [[package]]
 name = "gpui_platform_linux"
 version = "0.3.0"
-source = "git+https://github.com/r1nzai/gpui?rev=a5c5dc39c818a329d4ceff86c72f3946176e8348#a5c5dc39c818a329d4ceff86c72f3946176e8348"
+source = "git+https://github.com/r1nzai/gpui?rev=f9747ed7efbf0a647ed98ddd0221f723656ef8e0#f9747ed7efbf0a647ed98ddd0221f723656ef8e0"
 dependencies = [
  "accesskit",
  "accesskit_unix",
@@ -2136,7 +2128,7 @@ dependencies = [
 [[package]]
 name = "gpui_platform_macos"
 version = "0.3.0"
-source = "git+https://github.com/r1nzai/gpui?rev=a5c5dc39c818a329d4ceff86c72f3946176e8348#a5c5dc39c818a329d4ceff86c72f3946176e8348"
+source = "git+https://github.com/r1nzai/gpui?rev=f9747ed7efbf0a647ed98ddd0221f723656ef8e0#f9747ed7efbf0a647ed98ddd0221f723656ef8e0"
 dependencies = [
  "accesskit",
  "accesskit_macos",
@@ -2176,7 +2168,7 @@ dependencies = [
 [[package]]
 name = "gpui_platform_web"
 version = "0.3.0"
-source = "git+https://github.com/r1nzai/gpui?rev=a5c5dc39c818a329d4ceff86c72f3946176e8348#a5c5dc39c818a329d4ceff86c72f3946176e8348"
+source = "git+https://github.com/r1nzai/gpui?rev=f9747ed7efbf0a647ed98ddd0221f723656ef8e0#f9747ed7efbf0a647ed98ddd0221f723656ef8e0"
 dependencies = [
  "anyhow",
  "async-channel",
@@ -2185,7 +2177,6 @@ dependencies = [
  "gpui",
  "gpui_http_client",
  "gpui_renderer_wgpu",
- "gpui_scheduler",
  "gpui_util",
  "js-sys",
  "log",
@@ -2206,7 +2197,7 @@ dependencies = [
 [[package]]
 name = "gpui_platform_windows"
 version = "0.3.0"
-source = "git+https://github.com/r1nzai/gpui?rev=a5c5dc39c818a329d4ceff86c72f3946176e8348#a5c5dc39c818a329d4ceff86c72f3946176e8348"
+source = "git+https://github.com/r1nzai/gpui?rev=f9747ed7efbf0a647ed98ddd0221f723656ef8e0#f9747ed7efbf0a647ed98ddd0221f723656ef8e0"
 dependencies = [
  "accesskit",
  "accesskit_windows",
@@ -2236,7 +2227,7 @@ dependencies = [
 [[package]]
 name = "gpui_refineable"
 version = "0.3.0"
-source = "git+https://github.com/r1nzai/gpui?rev=a5c5dc39c818a329d4ceff86c72f3946176e8348#a5c5dc39c818a329d4ceff86c72f3946176e8348"
+source = "git+https://github.com/r1nzai/gpui?rev=f9747ed7efbf0a647ed98ddd0221f723656ef8e0#f9747ed7efbf0a647ed98ddd0221f723656ef8e0"
 dependencies = [
  "gpui_derive_refineable",
 ]
@@ -2244,7 +2235,7 @@ dependencies = [
 [[package]]
 name = "gpui_renderer_d3d11"
 version = "0.3.0"
-source = "git+https://github.com/r1nzai/gpui?rev=a5c5dc39c818a329d4ceff86c72f3946176e8348#a5c5dc39c818a329d4ceff86c72f3946176e8348"
+source = "git+https://github.com/r1nzai/gpui?rev=f9747ed7efbf0a647ed98ddd0221f723656ef8e0#f9747ed7efbf0a647ed98ddd0221f723656ef8e0"
 dependencies = [
  "anyhow",
  "etagere",
@@ -2259,7 +2250,7 @@ dependencies = [
 [[package]]
 name = "gpui_renderer_metal"
 version = "0.3.0"
-source = "git+https://github.com/r1nzai/gpui?rev=a5c5dc39c818a329d4ceff86c72f3946176e8348#a5c5dc39c818a329d4ceff86c72f3946176e8348"
+source = "git+https://github.com/r1nzai/gpui?rev=f9747ed7efbf0a647ed98ddd0221f723656ef8e0#f9747ed7efbf0a647ed98ddd0221f723656ef8e0"
 dependencies = [
  "anyhow",
  "block2 0.6.2",
@@ -2281,7 +2272,7 @@ dependencies = [
 [[package]]
 name = "gpui_renderer_wgpu"
 version = "0.3.0"
-source = "git+https://github.com/r1nzai/gpui?rev=a5c5dc39c818a329d4ceff86c72f3946176e8348#a5c5dc39c818a329d4ceff86c72f3946176e8348"
+source = "git+https://github.com/r1nzai/gpui?rev=f9747ed7efbf0a647ed98ddd0221f723656ef8e0#f9747ed7efbf0a647ed98ddd0221f723656ef8e0"
 dependencies = [
  "anyhow",
  "bytemuck",
@@ -2308,22 +2299,20 @@ dependencies = [
 [[package]]
 name = "gpui_scheduler"
 version = "0.3.0"
-source = "git+https://github.com/r1nzai/gpui?rev=a5c5dc39c818a329d4ceff86c72f3946176e8348#a5c5dc39c818a329d4ceff86c72f3946176e8348"
+source = "git+https://github.com/r1nzai/gpui?rev=f9747ed7efbf0a647ed98ddd0221f723656ef8e0#f9747ed7efbf0a647ed98ddd0221f723656ef8e0"
 dependencies = [
- "async-task",
- "backtrace",
- "blocking",
- "flume",
+ "async-task 4.8.0 (git+https://github.com/Veykril/async-task?rev=e91a66cfe9fbdbebe189d86a30d7957cececdc71)",
  "futures",
+ "indexmap 2.15.0",
  "parking_lot 0.13.0",
- "rand",
+ "spin",
  "web-time",
 ]
 
 [[package]]
 name = "gpui_shared_string"
 version = "0.3.0"
-source = "git+https://github.com/r1nzai/gpui?rev=a5c5dc39c818a329d4ceff86c72f3946176e8348#a5c5dc39c818a329d4ceff86c72f3946176e8348"
+source = "git+https://github.com/r1nzai/gpui?rev=f9747ed7efbf0a647ed98ddd0221f723656ef8e0#f9747ed7efbf0a647ed98ddd0221f723656ef8e0"
 dependencies = [
  "schemars 1.2.3",
  "serde",
@@ -2333,7 +2322,7 @@ dependencies = [
 [[package]]
 name = "gpui_sum_tree"
 version = "0.3.0"
-source = "git+https://github.com/r1nzai/gpui?rev=a5c5dc39c818a329d4ceff86c72f3946176e8348#a5c5dc39c818a329d4ceff86c72f3946176e8348"
+source = "git+https://github.com/r1nzai/gpui?rev=f9747ed7efbf0a647ed98ddd0221f723656ef8e0#f9747ed7efbf0a647ed98ddd0221f723656ef8e0"
 dependencies = [
  "heapless",
  "rayon",
@@ -2342,7 +2331,7 @@ dependencies = [
 [[package]]
 name = "gpui_util"
 version = "0.3.0"
-source = "git+https://github.com/r1nzai/gpui?rev=a5c5dc39c818a329d4ceff86c72f3946176e8348#a5c5dc39c818a329d4ceff86c72f3946176e8348"
+source = "git+https://github.com/r1nzai/gpui?rev=f9747ed7efbf0a647ed98ddd0221f723656ef8e0#f9747ed7efbf0a647ed98ddd0221f723656ef8e0"
 dependencies = [
  "anyhow",
  "log",
@@ -4257,7 +4246,7 @@ checksum = "f6b464fbc74e149a392436b17d523f769e057cb6877f6a5c4618bc6f11800548"
 
 [[package]]
 name = "player"
-version = "0.19.1"
+version = "0.20.0"
 dependencies = [
  "libloading",
  "serde",
@@ -4755,8 +4744,8 @@ dependencies = [
 
 [[package]]
 name = "rinzai-zen"
-version = "0.58.0"
-source = "git+https://github.com/r1nzai/Zen?tag=v0.58.0#746532234e789c65135d7685543c7f0633a613ba"
+version = "0.59.0"
+source = "git+https://github.com/r1nzai/Zen?tag=v0.59.0#01508d3028d9d424f3819e1331ddb8f3af7f478b"
 dependencies = [
  "gpui",
 ]
@@ -5266,15 +5255,6 @@ dependencies = [
 
 [[package]]
 name = "spin"
-version = "0.9.9"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3763264f6b73151db08c50ff20d7d8a0b8796e021cdea7ceedad07b80155fa0e"
-dependencies = [
- "lock_api 0.4.14",
-]
-
-[[package]]
-name = "spin"
 version = "0.10.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "023a211cb3138dbc438680b32560ad89f699977624c9f8dbb95a47d5b4c07dd3"
@@ -5389,7 +5369,7 @@ dependencies = [
 
 [[package]]
 name = "stremio-zen"
-version = "0.19.1"
+version = "0.20.0"
 dependencies = [
  "aiostreams",
  "anyhow",
@@ -5456,7 +5436,7 @@ dependencies = [
 
 [[package]]
 name = "subtitles"
-version = "0.19.1"
+version = "0.20.0"
 
 [[package]]
 name = "subtle"
@@ -6003,7 +5983,7 @@ dependencies = [
 
 [[package]]
 name = "trakt"
-version = "0.19.1"
+version = "0.20.0"
 dependencies = [
  "base64 0.23.1",
  "chrono",
@@ -7078,7 +7058,7 @@ dependencies = [
  "async-lock",
  "async-process",
  "async-recursion",
- "async-task",
+ "async-task 4.8.0 (registry+https://github.com/rust-lang/crates.io-index)",
  "async-trait",
  "blocking",
  "enumflags2",

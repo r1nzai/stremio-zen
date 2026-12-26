@@ -1,9 +1,9 @@
 //! What's round every page: the title bar, which is the app's own and holds all the ways round it.
 
 use gpui::{
-    AnyElement, App, ClipboardItem, Context, CursorStyle, FontWeight, Hsla, IntoElement,
-    MouseButton, Pixels, SharedString, Window, WindowControlArea, div, linear_color_stop,
-    linear_gradient, prelude::*, px, rgb, white,
+    AnyElement, App, ClipboardItem, ClipboardKind, Context, CursorStyle, FontWeight, Hsla,
+    IntoElement, MouseButton, Pixels, SharedString, Window, WindowControlArea, div,
+    linear_color_stop, linear_gradient, prelude::*, px, rgb, white,
 };
 use url::Url;
 use zen::{
@@ -375,7 +375,10 @@ pub fn hint(
 }
 
 pub fn copy_link(link: &Url, window: &mut Window, cx: &mut App) {
-    cx.write_to_clipboard(ClipboardItem::new_string(link.to_string()));
+    cx.write_clipboard(
+        ClipboardKind::Standard,
+        ClipboardItem::new_string(link.to_string()),
+    );
     Toast::new("Link copied").show(window, cx);
 }
 

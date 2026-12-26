@@ -4,7 +4,7 @@ resolver = "3"
 
 [workspace.package]
 # Bumped with every feature or bug fix.
-version = "0.19.1"
+version = "0.20.0"
 edition = "2024"
 publish = false
 
@@ -16,9 +16,9 @@ subtitles = { path = "crates/subtitles" }
 trakt = { path = "crates/trakt" }
 
 # Zen, and exactly the GPUI rev that Zen's tag pins. Another rev is another library: move them together.
-zen = { package = "rinzai-zen", git = "https://github.com/r1nzai/Zen", tag = "v0.58.0" }
-gpui = { git = "https://github.com/r1nzai/gpui", rev = "a5c5dc39c818a329d4ceff86c72f3946176e8348" }
-gpui_platform = { git = "https://github.com/r1nzai/gpui", rev = "a5c5dc39c818a329d4ceff86c72f3946176e8348", features = ["font-kit", "wayland", "x11"] }
+zen = { package = "rinzai-zen", git = "https://github.com/r1nzai/Zen", tag = "v0.59.0" }
+gpui = { git = "https://github.com/r1nzai/gpui", rev = "f9747ed7efbf0a647ed98ddd0221f723656ef8e0" }
+gpui_platform = { git = "https://github.com/r1nzai/gpui", rev = "f9747ed7efbf0a647ed98ddd0221f723656ef8e0", features = ["font-kit", "wayland", "x11"] }
 
 # Upstream, 0.72.0. Its crate version never changes, so the rev is the version.
 stremio-core = { git = "https://github.com/Stremio/stremio-core", rev = "e0b1862fd4b5a1f5714dba4d824ead0f580e9372", features = ["derive", "env-future-send"] }

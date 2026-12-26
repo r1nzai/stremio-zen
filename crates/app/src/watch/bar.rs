@@ -137,22 +137,16 @@ impl Watch {
 
     fn loudness(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let state = &self.state;
-        // As loud as the film is by itself.
+        // As loud as the film is by itself. Below the track, which grows when it's pointed at.
         let mark = div()
             .absolute()
             .left_1_2()
-            .top_0()
             .bottom_0()
-            .flex()
-            .items_center()
-            .child(
-                div()
-                    .w(px(2.0))
-                    .h(px(12.0))
-                    .ml(px(-1.0))
-                    .rounded_full()
-                    .bg(white().opacity(0.45)),
-            );
+            .w(px(2.0))
+            .h(px(4.0))
+            .ml(px(-1.0))
+            .rounded_full()
+            .bg(white().opacity(0.6));
         let slider = Slider::new("volume")
             .label("Volume")
             .range(0.0, LOUDEST)

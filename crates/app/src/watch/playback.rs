@@ -1,6 +1,6 @@
 //! The panel's other two tabs: the sound, and how it plays.
 
-use gpui::{AnyElement, ClipboardItem, Context, IntoElement, div, prelude::*, px};
+use gpui::{AnyElement, ClipboardItem, ClipboardKind, Context, IntoElement, div, prelude::*, px};
 use player::Scale;
 use zen::{
     ActiveTheme, Button, ButtonSize, ButtonVariant, Icon, IconName, Segmented, SegmentedItem,
@@ -164,7 +164,10 @@ impl Watch {
                             .size(ButtonSize::Sm)
                             .child("Copy details")
                             .on_click(cx.listener(move |this, _, _, cx| {
-                                cx.write_to_clipboard(ClipboardItem::new_string(copied.clone()));
+                                cx.write_clipboard(
+                                    ClipboardKind::Standard,
+                                    ClipboardItem::new_string(copied.clone()),
+                                );
                                 this.tell(
                                     "Copied".into(),
                                     Icon::new(IconName::CheckMicro),
@@ -179,7 +182,10 @@ impl Watch {
                             .size(ButtonSize::Sm)
                             .child("Copy the video link")
                             .on_click(cx.listener(move |this, _, _, cx| {
-                                cx.write_to_clipboard(ClipboardItem::new_string(link.clone()));
+                                cx.write_clipboard(
+                                    ClipboardKind::Standard,
+                                    ClipboardItem::new_string(link.clone()),
+                                );
                                 this.tell("Link copied".into(), Icon::path("link.svg"), 0.0, cx);
                             })),
                     ),

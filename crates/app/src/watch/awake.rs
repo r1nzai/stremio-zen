@@ -55,8 +55,8 @@ impl Watch {
     /// The one place that says whether the pointer shows.
     pub(super) fn show_pointer(&self, show: bool) {
         #[cfg(windows)]
-        if let Some(under) = &self.under {
-            under.hide_pointer(!show);
+        if let Some(video) = &self.video {
+            video.hide_pointer(!show);
         }
         #[cfg(not(windows))]
         let _ = show;

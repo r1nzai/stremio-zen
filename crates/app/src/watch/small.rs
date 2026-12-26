@@ -79,12 +79,10 @@ impl Watch {
         self.player.as_ref()?;
         let at = self.mini.as_ref()?.now(self.aspect(), window);
         #[cfg(windows)]
-        if let Some(under) = &self.under {
-            // The page round it is there to be seen.
-            under.stands_in(None);
+        if let Some(video) = &self.video {
             let device =
                 |length: Pixels| (f32::from(length) * window.scale_factor()).round() as i32;
-            under.place(Some(player::window::Part {
+            video.place(Some(player::window::Part {
                 x: device(at.left()),
                 y: device(at.top()),
                 width: device(at.size.width),

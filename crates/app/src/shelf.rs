@@ -173,8 +173,9 @@ impl Shelf {
                     .restrict_scroll_to_axis()
                     .track_scroll(&self.scroll)
                     // The wheel wins over an arrow's glide.
-                    .on_scroll(move |event, _, _| {
-                        if event.delta.pixel_delta(px(1.0)).x != px(0.0) {
+                    .on_scroll(move |event, window, _| {
+                        let went = event.delta.pixel_delta(px(1.0), window.viewport_size());
+                        if went.x != px(0.0) {
                             glide.set(None);
                         }
                     })

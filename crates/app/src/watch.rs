@@ -1,8 +1,7 @@
 //! Watching: the picture, and the controls over it.
 //!
-//! On Windows the picture is in a window of its own right under this one, which is see-through
-//! while something plays (see `player::window`). Elsewhere, where this is only developed, mpv
-//! opens its own.
+//! On Windows the picture is in this window, below what the app draws, and shows where it draws
+//! nothing (see `player::window`). Elsewhere, where this is only developed, mpv opens its own.
 //!
 //! Going back while something plays puts it in a corner of the pages, where it plays on (`mini`).
 
@@ -18,8 +17,6 @@ mod playback;
 mod side;
 mod skip;
 mod small;
-#[cfg(windows)]
-mod stills;
 mod tracks;
 mod view;
 
@@ -116,7 +113,7 @@ struct Did {
 pub struct Playing {
     player: Player,
     #[cfg(windows)]
-    under: player::window::VideoWindow,
+    video: player::window::VideoWindow,
     changes: futures::channel::mpsc::UnboundedReceiver<()>,
 }
 
@@ -124,13 +121,7 @@ pub struct Watch {
     /// None once it's closing.
     player: Option<Player>,
     #[cfg(windows)]
-    under: Option<player::window::VideoWindow>,
-    /// Brings the stills that Windows asks for.
-    #[cfg(windows)]
-    stills: Option<Task<()>>,
-    /// When the last one was told to be old.
-    #[cfg(windows)]
-    told_old: Instant,
+    video: Option<player::window::VideoWindow>,
     state: State,
     asked: Asked,
     bridge: Bridge,
@@ -219,10 +210,10 @@ impl Watch {
             ))
         })?;
         #[cfg(windows)]
-        let under = player::window::VideoWindow::under(handle(window)?)
+        let video = player::window::VideoWindow::within(handle(window)?)
             .map_err(|error| WatchError(format!("Its window didn't open: {error}")))?;
         #[cfg(windows)]
-        let within = Some(under.handle());
+        let within = Some(video.handle());
         #[cfg(not(windows))]
         let within = {
             let _ = window;
@@ -245,7 +236,7 @@ impl Watch {
         Ok(Playing {
             player,
             #[cfg(windows)]
-            under,
+            video,
             changes,
         })
     }
@@ -270,13 +261,13 @@ impl Watch {
                 std::thread::spawn(move || drop(player));
             }
             #[cfg(windows)]
-            std::mem::forget(this.under.take());
+            std::mem::forget(this.video.take());
         })
         .detach();
         let Playing {
             player,
             #[cfg(windows)]
-            under,
+            video,
             mut changes,
         } = playing;
         let listen = cx.spawn_in(window, async move |this, cx| {
@@ -321,11 +312,7 @@ impl Watch {
             state,
             player: Some(player),
             #[cfg(windows)]
-            under: Some(under),
-            #[cfg(windows)]
-            stills: None,
-            #[cfg(windows)]
-            told_old: Instant::now(),
+            video: Some(video),
             kept: Some(bridge.watching(asked.keep.clone())),
             told,
             hides_unseen: bridge.read(|model| model.hides_unseen()),
@@ -518,14 +505,6 @@ impl Watch {
         }
         let over = state.phase == Phase::Ended;
         self.state = state;
-        #[cfg(windows)]
-        if let Some(under) = &self.under {
-            under.stay();
-            if self.told_old.elapsed() > stills::OLD {
-                self.told_old = Instant::now();
-                under.went_on();
-            }
-        }
         self.keep_shape(cx);
         self.keep();
         self.tell_the_panel();
@@ -654,7 +633,7 @@ impl Watch {
             ended.await;
             let _ = this.update_in(cx, |this, _, cx| {
                 #[cfg(windows)]
-                drop(this.under.take());
+                drop(this.video.take());
                 this.shut_outside(cx);
                 cx.emit(Happened::Closed);
             });

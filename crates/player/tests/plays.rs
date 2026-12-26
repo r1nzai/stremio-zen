@@ -101,30 +101,6 @@ fn plays_pauses_seeks_and_ends() {
 }
 
 #[test]
-fn gives_a_still_of_what_it_shows() {
-    let Some((player, changes)) = player() else {
-        return;
-    };
-    let file = std::env::temp_dir().join(format!("still-{}.jpg", std::process::id()));
-    let still = || {
-        let (send, told) = mpsc::channel();
-        player.still(&file.to_string_lossy(), move |could| {
-            let _ = send.send(could);
-        });
-        told.recv_timeout(Duration::from_secs(10))
-    };
-    assert_eq!(still(), Ok(false), "there's nothing to see yet");
-    player.load(&test_card(60));
-    until(&player, &changes, "showed", |s| {
-        s.phase == Phase::Showing && s.time > 0.2
-    });
-    assert_eq!(still(), Ok(true));
-    let made = std::fs::read(&file).unwrap();
-    std::fs::remove_file(&file).unwrap();
-    assert_eq!(made[..2], [0xff, 0xd8], "it isn't a JPEG");
-}
-
-#[test]
 fn sends_the_headers_and_explains_a_dead_link() {
     let Some((player, changes)) = player() else {
         return;

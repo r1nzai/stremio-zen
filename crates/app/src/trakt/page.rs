@@ -2,7 +2,8 @@
 
 use bridge::{Title, TraktLink};
 use gpui::{
-    AnyElement, ClipboardItem, Context, IntoElement, SharedString, Window, div, prelude::*, px,
+    AnyElement, ClipboardItem, ClipboardKind, Context, IntoElement, SharedString, Window, div,
+    prelude::*, px,
 };
 use trakt::REDIRECT;
 use zen::{
@@ -359,7 +360,10 @@ impl Root {
             .variant(ButtonVariant::Outline)
             .child("Copy")
             .on_click(|_, window, cx| {
-                cx.write_to_clipboard(ClipboardItem::new_string(REDIRECT.into()));
+                cx.write_clipboard(
+                    ClipboardKind::Standard,
+                    ClipboardItem::new_string(REDIRECT.into()),
+                );
                 Toast::new("Copied").show(window, cx);
             });
         let last = if asking {

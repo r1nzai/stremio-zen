@@ -18,8 +18,8 @@ Dependencies point one way: `app` → `bridge`, `aiostreams`, `player`, `subtitl
 
 | What | Pin | Why |
 | --- | --- | --- |
-| Zen | tag `v0.58.0` of `r1nzai/Zen`, package `rinzai-zen` | It moves fast; an update is a deliberate commit |
-| GPUI | rev `a5c5dc39c818a329d4ceff86c72f3946176e8348` of `r1nzai/gpui` | Exactly what Zen v0.58.0 pins. A different rev is a different library to Cargo |
+| Zen | tag `v0.59.0` of `r1nzai/Zen`, package `rinzai-zen` | It moves fast; an update is a deliberate commit |
+| GPUI | rev `f9747ed7efbf0a647ed98ddd0221f723656ef8e0` of `r1nzai/gpui` | Exactly what Zen v0.59.0 pins. A different rev is a different library to Cargo |
 | stremio-core | rev `e0b1862f` (0.72.0) of `Stremio/stremio-core`, feature `env-future-send` | Not on crates.io. Upstream, no fork |
 | Rust | 1.100.0 | What Zen's `rust-toolchain.toml` names |
 
@@ -54,7 +54,7 @@ GPUI has its own executor. Work from tokio reaches it through a channel that a G
 ## Windows
 
 - **Main window**: normal GPUI window with Zen's custom title bar.
-- **Player**: the same window, see-through, with mpv's picture in a window of its own exactly under it, because GPUI draws with Direct3D 11 and offers no way to show mpv's picture inside its window on Windows. It's in [player.md](player.md). The fork's `NativeView` is macOS only.
+- **Player**: the same window, with mpv's picture in a child window of it that GPUI draws over. It's in [player.md](player.md). The fork's `NativeView` is macOS only.
 - **Picture in picture**: a small GPUI window over all others, with mpv's under it instead. The app ends with its main window, and the tray's process takes its place ([player.md](player.md#picture-in-picture)).
 
 ## Data on disk

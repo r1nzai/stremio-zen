@@ -4,8 +4,8 @@ use std::time::{Duration, Instant};
 
 use bridge::RowState;
 use gpui::{
-    AnyElement, ClipboardItem, Context, FontWeight, ScrollHandle, SharedString, Task, Window, div,
-    prelude::*, px,
+    AnyElement, ClipboardItem, ClipboardKind, Context, FontWeight, ScrollHandle, SharedString,
+    Task, Window, div, prelude::*, px,
 };
 use zen::{
     Button, ButtonVariant, Stat, Table, TableCell, TableContainer, TableHead, TableRow, Toast,
@@ -206,7 +206,7 @@ impl Root {
             .child("Copy all")
             .on_click(cx.listener(|this, _, window, cx| {
                 let report = this.report(cx);
-                cx.write_to_clipboard(ClipboardItem::new_string(report));
+                cx.write_clipboard(ClipboardKind::Standard, ClipboardItem::new_string(report));
                 Toast::new("Copied").show(window, cx);
             }));
         let body = div()

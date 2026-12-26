@@ -1,4 +1,4 @@
-//! Glass over the picture. The controls are in a window above mpv's, and nothing there can blur
+//! Glass over the picture. The controls are drawn above mpv's window, and nothing there can blur
 //! what's in this one, so mpv does it: a shader of ours softens its finished picture under each
 //! pane, with whatever plays, and in the same step as the frame it belongs to. The app lays its
 //! own tint and edges over that.

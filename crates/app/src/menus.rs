@@ -7,8 +7,8 @@ use std::time::Duration;
 
 use bridge::{Episode, Marks, Scope, Seen, Shape, Show, Standing, Title};
 use gpui::{
-    AnyElement, App, ClipboardItem, Context, ElementId, FocusHandle, IntoElement, Pixels,
-    SharedString, WeakEntity, Window, div, prelude::*, px,
+    AnyElement, App, ClipboardItem, ClipboardKind, Context, ElementId, FocusHandle, IntoElement,
+    Pixels, SharedString, WeakEntity, Window, div, prelude::*, px,
 };
 use zen::{ActiveTheme, ContextMenu, Icon, IconName, MenuEntry, MenuItem, Toast, ToastId, Tone};
 
@@ -490,7 +490,10 @@ pub fn release_menu(
                 .disabled(link.is_none())
                 .on_select(move |window, cx| {
                     if let Some(link) = &copied {
-                        cx.write_to_clipboard(ClipboardItem::new_string(link.to_string()));
+                        cx.write_clipboard(
+                            ClipboardKind::Standard,
+                            ClipboardItem::new_string(link.to_string()),
+                        );
                         Toast::new("Link copied")
                             .description("It's a private one: whoever has it can play this.")
                             .show(window, cx);

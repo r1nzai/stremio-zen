@@ -1,6 +1,6 @@
 # Player
 
-mpv draws into its own window, with GPUI's controls in the app's see-through window above. Stremio's own Windows shell does the same with WebView2 on top, and its README puts this at 2 to 5 times more efficient than drawing mpv through textures. *Confirmed in its README.*
+mpv draws into a child window of the app's own, and GPUI draws the controls over it, in the same window for whoever uses it. Stremio's own Windows shell does the same with WebView2 on top, and its README puts this at 2 to 5 times more efficient than drawing mpv through textures. *Confirmed in its README.*
 
 ## mpv
 
@@ -37,69 +37,38 @@ Request headers go in `http-header-fields`. mpv splits that on commas, so each i
 
 **Another release may be longer or shorter.** What was left is a second in one file. In another it's the same second, as other cuts mostly differ by their credits; with a film at television's 25 pictures a second instead of 23.976 it's that second in the faster one; and past the end of a shorter file it's the same share of it, instead of its end, which would count as watched. `start_in` in `player/src/player.rs`, since 0.12.1. Until 0.14.0 that failed about one time in six: mpv says `time-pos` once before it has one, and that was taken for its answer. What Trakt knows of a film left in another app is a share alone, and mpv is told that (`start=43%`).
 
-## Two windows as one
+## The film in the app's window
 
-There's one window to whoever uses it, and it's the app's: its title bar, its place in the taskbar and Alt+Tab, its snapping, its fullscreen. While something plays it's see-through, and a second window with mpv's picture lies exactly under it. In code: `player::window::VideoWindow`.
+There's one window, and the film is part of it: since 0.20.0 mpv draws in a child window of the app's, and GPUI over that. In code: `player::window::VideoWindow`.
 
-- The **app's window** is an ordinary GPUI window, owned by none. Playing sets `WindowBackgroundAppearance::Transparent`, and nothing opaque is painted once there's a picture; closing sets it back.
-- The **picture's window** is a plain Win32 one: no frame, no taskbar button, never focused, never clicked. mpv draws into it through `wid`. It's there only while something plays.
-- **Neither owns the other**, since 0.16.0. Until then the picture's window owned the app's, and Windows itself kept the order. But an owned window isn't an app to every dock and switcher ([below](#as-other-programs-see-it)).
-- A subclass on the app's window hears `WM_WINDOWPOSCHANGED` and moves the picture's to the client area and directly under the app's at once, in the same message. That covers moving, resizing, maximizing, minimizing, restoring, fullscreen and coming to the front.
-- Another window can come between the two without the app's window hearing of it. Windows tells of that by its accessibility events (foreground, reorder), and they're put right then. The order is also looked at with each move of the pointer over the app and with each word from mpv, which costs nothing when it's right.
-- On another virtual desktop the app's window is cloaked, and the picture's is hidden with it.
-- The picture's corners are rounded as Windows rounds the app's, unless it's maximized or fullscreen.
-- The pointer is hidden by the same subclass answering `WM_SETCURSOR`: GPUI has no way to. See *The bar and the pointer*.
-- **Closing**: mpv ends on another thread first, since it waits for its own window, whose parent belongs to the main thread; only then does the picture's window go.
+- **Why it shows.** A window has four layers: what's drawn to it directly, one DirectComposition tree, its child windows, and another tree over those (*confirmed* in Microsoft's documentation of `CreateTargetForHwnd`, `topmost`). GPUI's drawing is in the last since `caabd72` of the fork, with an example of exactly this, a disabled child that Direct3D draws in (`child_window.rs`, *confirmed in its source*). So the film shows wherever GPUI draws nothing. Playing sets `WindowBackgroundAppearance::Transparent`, and nothing opaque is painted once there's a picture; closing sets it back.
+- **What's ours to do** is its size: the whole client area, or the small player's part of it. A subclass on the app's window hears `WM_WINDOWPOSCHANGED` and fits the child before GPUI draws for the new size, so both are new in the same frame. Moving, minimizing, coming to the front, other virtual desktops, round corners and closing are Windows' own, as for any window.
+- **It's disabled**, so the pointer is the app's all over it. The pointer is hidden by the same subclass answering `WM_SETCURSOR`: GPUI has no way to. See *The bar and the pointer*.
+- **mpv has to present by flipping** (`d3d11-flip`, set by us over one's own `mpv.conf`): GPUI's window has no surface of its own that an older way of drawing would end up in (`WS_EX_NOREDIRECTIONBITMAP`, *confirmed in its source*).
+- **HDR and decoding on the graphics card** are as they were: mpv has its own swapchain, and Windows puts the two together.
+- **Closing**: mpv ends on another thread first, since it waits for its own window, whose parent belongs to the main thread; only then does the picture's window go. A window that goes before that, as when the app is closed while a film plays, gives the picture's back first (`WM_DESTROY`), and mpv keeps it until it has ended.
 
-*Confirmed under Wine (`crates/player/tests/under.rs`): under the app's window, same place and size, after a move, a resize, maximize, minimize, restore, fullscreen and hiding, after the app comes to the front, and with another window put between; the app's window has no owner and outlives it. How it looks while moving is for the PC.*
+*Confirmed under Wine (`crates/player/tests/within.rs`): in the app's window, the same size, after a move, a resize, maximize, restore and fullscreen, unchanged while minimized; the pointer over it is the app's; in a part of it; into a small window and back; and alive after the window it was in has gone.* **How it looks is for the PC alone.** Wine has no DirectComposition, so there GPUI and mpv draw over each other by turns.
 
-Wine without a window manager sometimes puts the picture's window over the app's again without a message, with two plain windows of a test program too (*seen*, Wine 9). There the order was put right within half a second, and what X11 drew stayed wrong. So how the two look together can't be judged under Wine any more, only on Windows.
+### Moving together
+
+The video and the rest of the app have to move as one when the window is minimized, maximized or sized. Seen on the PC on 2026-12-24, with two windows: the video changed at once while the rest moved. From 0.16.0 to 0.19.1 neither moved while something played. With one window Windows has one thing to move, and moves it as it does any other.
+
+While an edge is dragged, mpv draws for the new size when it's ready. Until then Windows stretches its last frame to the window (*inferred*: a swapchain of its kind is stretched unless it says otherwise).
+
+What else there was to choose from: mpv's swapchain as a layer in GPUI's own tree (`d3d11-output-mode=composition`), which needs a new interface in the fork; each frame copied into a texture that GPUI draws, which loses HDR; and two windows, as it was until 0.19.1. That's in this file's history, with what it took: the picture's window under the app's see-through one, kept there by hooks, and stills of the film for Alt+Tab.
 
 ### As other programs see it
 
-The app has to show in docks while it's open, and in Alt+Tab with a picture (2026-12-24: it was missing in one and empty in the other). Changed in 0.16.0. What a taskbar goes by, read from outside with `EnumWindows` under Wine, idle, playing, with the small player, with picture in picture, minimized and after closing the film, always the same:
+The app has to show in docks while it's open, and in Alt+Tab with a picture (2026-12-24: it was missing in one and empty in the other). It's one ordinary window whatever plays: class `GPUI::Window`, "Stremio Zen", no owner, `WS_EX_APPWINDOW`. App ID: none set, on the process or the shortcuts, so Windows goes by the program's path for both. With the film in it, its small picture in Alt+Tab, the taskbar and a dock is Windows' own again, and moves. *PC.*
 
-| | |
-| --- | --- |
-| Windows that count as an app | One |
-| Class, title | `GPUI::Window`, "Stremio Zen" |
-| Visible, owner | Yes, none |
-| Style | `14CF0000`, minimized `34CF0000` |
-| Extended style | `00040100`: `WS_EX_APPWINDOW`, no `WS_EX_TOOLWINDOW`. On Windows also `WS_EX_NOREDIRECTIONBITMAP`, as GPUI makes it (*confirmed in its source*) |
-| App ID | None set, on the process or the shortcuts, so Windows goes by the program's path for both |
-| The picture's window | `StremioZenVideo`, "Stremio Zen video", `WS_EX_TOOLWINDOW` and `WS_EX_NOACTIVATE`: never an app |
-
-- **Until 0.15.0**, while a film played, the app's window had an owner. Windows' own taskbar shows it all the same because of `WS_EX_APPWINDOW`; a dock that leaves out every owned window doesn't. Idle it was already as in the table, so a dock that leaves it out idle does it by a rule of its own.
-- **The empty window in Alt+Tab** was the see-through window itself: its picture is in the other one. While a film fills the window, Windows is now given stills of it (`DWMWA_HAS_ICONIC_BITMAP` and `DWMWA_FORCE_ICONIC_REPRESENTATION`; `app/src/watch/stills.rs`). mpv makes one when Windows asks, and it's asked again if it's older than 5 seconds. With the small player the window shows its own page again, with a hole where the picture is.
-- *Under Wine:* asked as Windows asks, a still is made and handed over, also while minimized. **What Alt+Tab, the taskbar and a dock then show is for the PC**: Wine has none of them.
+If a dock leaves it out all the same, it does so by a rule of its own: the extended style is `00040100`, on Windows also `WS_EX_NOREDIRECTIONBITMAP`, as GPUI makes it (*confirmed in its source*).
 
 Known risks, each to be settled on the PC:
 
-1. The picture trailing by a frame while the window is dragged or resized ([below](#moving-together-and-one-window)).
-2. Whether Windows still promotes the video to an overlay plane with a transparent window on top (affects power use and HDR).
-3. HDR video under SDR controls: the controls' brightness.
-4. Exclusive features such as variable refresh rate.
-
-### Moving together, and one window
-
-The video and the rest of the app have to move as one when the window is minimized, maximized or sized. Seen on the PC on 2026-12-24: the video changed at once while the rest moved. Windows animates each top-level window by itself, and the picture's had that turned off.
-
-**Since 0.16.0** both have it turned off while something plays (`DWMWA_TRANSITIONS_FORCEDISABLED`), so both change at once. Without a film the app's window animates as always. While an edge is dragged each window still draws when it's ready, so the picture can be a frame behind: two windows can't do better.
-
-**One window does.** What there is to choose from:
-
-| Way | Moves as one | HDR, decoding on the graphics card | Memory | Needs |
-| --- | --- | --- | --- | --- |
-| **mpv in a child window, GPUI drawn above it** | Yes, Windows sees one window. While an edge is dragged the picture is clipped to it, and may be scaled a frame late | As now: mpv keeps its own swapchain | As now | One line in the GPUI fork |
-| mpv's swapchain as a layer in GPUI's own tree (`d3d11-output-mode=composition`, in the libmpv we ship: *its option names are in the file*) | Yes, in one step | As now | As now | A new interface in the fork, and more code here |
-| Each frame copied into a texture that GPUI draws | Yes | Copied, 8 bits, HDR lost: GPUI draws in SDR. mpv's own way out (`render_gl`, `sw`) is OpenGL or the processor | A few more frames of 4K | A new interface in the fork |
-| Two windows | No | As now | As now | Nothing |
-
-**The first is the one to take.** The line is `CreateTargetForHwnd(hwnd, false)` to `true` in `gpui_renderer_d3d11/src/directx_renderer.rs`. A window has four layers: what's drawn to it directly, one DirectComposition tree, its child windows, another tree (*confirmed* in Microsoft's documentation of `topmost`). GPUI is in the second and would be in the fourth, above a child that mpv draws in. An app without child windows sees no difference. It isn't possible without the fork: a window has one tree per layer, and GPUI has the lower one.
-
-**The line is in the fork** since `caabd72` (*confirmed in its source*, 2026-12-25), with an example that puts a child window of the app's own under GPUI. Zen 0.58.0 pins the GPUI from before it, so the app can't use it yet.
-
-It would also undo the stills for Alt+Tab, the hooks that keep the order, and the corners, as the window would simply have the film in it. *Untested*: Wine has no DirectComposition, so it takes the PC, and Zen has to pin the new GPUI.
+1. Whether Windows still promotes the video to an overlay plane with GPUI's drawing on top (affects power use and HDR).
+2. HDR video under SDR controls: the controls' brightness.
+3. Exclusive features such as variable refresh rate.
 
 ## Glass
 
@@ -110,7 +79,7 @@ What lies over the picture is glass ([design.md](design.md#glass-over-a-film)), 
 - **Only `gpu-next`** takes such numbers. With the older `gpu`, which mpv falls back to, there's no blur and the panes are dark.
 - One's own shaders in `mpv.conf` stay, before ours.
 - **What it costs**, on a processor in place of a graphics card, a 720p film in 2560 x 1440: 15 ms a frame beside 84 ms for the rest of mpv's drawing, so about a fifth more, while something lies over the film and nothing otherwise. *PC:* what that is on the graphics card there.
-- *Seen* with mpv 0.37 on Linux, the app's window laid over mpv's by hand, and with the libmpv we ship under Wine in Direct3D, playing and paused. *PC:* both windows together; HDR.
+- *Seen* with mpv 0.37 on Linux, the app's window laid over mpv's by hand, and with the libmpv we ship under Wine in Direct3D, playing and paused. *PC:* the two together; HDR.
 
 ## The bar and the pointer
 
@@ -281,22 +250,20 @@ Going back to Board while something plays leaves it in a small floating player (
 
 **Its own title's page** says *Back to S1 E1* in place of *Play*. Another release of it goes on from the same second. Playing anything else plays in the same mpv, large.
 
-**How the picture shows.** Its window lies under the app's, so the page would hide it. The page isn't drawn there: it's painted through GPUI's masked layer, with everything but a rounded hole as the mask, and the picture's window is moved under just the hole (`VideoWindow::place`). The page keeps scrolling and changing behind it.
-
-**So the two windows hold up.** Being a wrong base for this would have been the reason to change to one window; it isn't. What's left to see on the PC is whether the picture and its hole stay together to the frame while it's dragged.
+**How the picture shows.** GPUI draws over it, so the page would hide it. The page isn't drawn there: it's painted through GPUI's masked layer, with everything but a rounded hole as the mask, and the picture is put in just the hole (`VideoWindow::place`). The page keeps scrolling and changing behind it.
 
 **Checks**
 - [x] Back shrinks it and what plays goes on; Back again, or the button, brings it back at the same place. *Linux.*
 - [x] The hole is see-through, and only the hole. *Linux, from the window's own pixels: 0 to 50% cover inside for the controls, 100% outside.*
 - [x] It drags to another corner, sizes, and the page scrolls under it. *Linux.*
 - [x] Another title takes its place; the end and the cross close it. *Linux.*
-- [x] The picture's window stays under the hole as the app's window moves, is resized, maximized and restored. *Under Wine, `under.rs`.*
+- [x] The picture stays in the hole as the app's window moves, is resized, maximized and restored. *Under Wine, `within.rs`.*
 - [ ] *PC:* the picture stays in its hole while dragged and while the window is moved.
 - [ ] *PC:* no flash as it shrinks and grows.
 
 ## Picture in picture
 
-Asked for on 2026-12-24. Built in 0.15.0. In code: `app/src/watch/outside.rs`, `VideoWindow::move_under`.
+Asked for on 2026-12-24. Built in 0.15.0. In code: `app/src/watch/outside.rs`, `VideoWindow::move_into`.
 
 What plays, in a small window of its own over all others, those of other apps too. Meanwhile the app shows its pages or is minimized.
 
@@ -315,14 +282,14 @@ What plays, in a small window of its own over all others, those of other apps to
 - *Pause when minimized* doesn't count while it's out.
 - Closing the app's window ends all of it, and saves where it was.
 
-**How.** mpv isn't told anything. The picture's window lets go of the app's and lies under the small one instead, by the same code: order, subclass, same place. While that one is sized, the subclass answers `WM_SIZING` with a rectangle in the picture's shape, as GPUI has no way to ask for one. The app's own window is drawn whole again.
+**How.** mpv isn't told anything. The picture's window leaves the app's and becomes the small one's child, by the same code. While that one is sized, the subclass answers `WM_SIZING` with a rectangle in the picture's shape, as GPUI has no way to ask for one. The app's own window is drawn whole again.
 
 **A fullscreen game** in exclusive mode covers it, as it does everything else (*inferred*).
 
 **Checks**
 - [x] Out, back, stop, next episode, another title, closing the app. *Linux; all but the next two under Wine too.*
 - [x] It opens where it was, with the size it had, also after a restart. *Linux.*
-- [x] The picture's window goes with the small one, not with the app's, also while that's minimized, and returns. The shape is kept from each edge. *Under Wine, `under.rs`, and by dragging it there.*
+- [x] The picture goes with the small window, not with the app's, and returns. The shape is kept from each edge. *Under Wine, `within.rs`, and in the app there.*
 - [ ] *PC:* the picture and the controls stay together while it's dragged and sized.
 - [ ] *PC:* it stays above other apps, and on a second display with another scale.
 

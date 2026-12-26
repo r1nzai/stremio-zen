@@ -1,5 +1,5 @@
 //! Picture in picture: what plays in a small window of its own, over those of other apps too,
-//! while the app shows its pages or is minimized. mpv's window moves under this one, and back.
+//! while the app shows its pages or is minimized. mpv's window moves into this one, and back.
 
 use gpui::{
     AnyElement, AnyWindowHandle, App, Bounds, ClickEvent, Context, CursorStyle, DispatchPhase,
@@ -132,11 +132,11 @@ impl Watch {
     fn went_outside(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let aspect = self.aspect();
         #[cfg(windows)]
-        if let Some(under) = &self.under {
+        if let Some(video) = &self.video {
             let moved = super::handle(window)
                 .map_err(|error| error.0)
                 .and_then(|small| {
-                    let moved = under.move_under(small, Some(aspect));
+                    let moved = video.move_into(small, Some(aspect));
                     moved.map_err(|error| error.to_string())
                 });
             if let Err(error) = moved {
@@ -195,8 +195,8 @@ impl Watch {
                         return;
                     };
                     #[cfg(windows)]
-                    if let (Some(under), Ok(app)) = (&this.under, super::handle(window))
-                        && let Err(error) = under.move_under(app, None)
+                    if let (Some(video), Ok(app)) = (&this.video, super::handle(window))
+                        && let Err(error) = video.move_into(app, None)
                     {
                         tracing::error!("the picture didn't come back: {error}");
                     }
@@ -240,8 +240,8 @@ impl Watch {
         }
         outside.aspect = aspect;
         #[cfg(windows)]
-        if let Some(under) = &self.under {
-            under.keep_shape(Some(aspect));
+        if let Some(video) = &self.video {
+            video.keep_shape(Some(aspect));
         }
         let small = outside.window;
         cx.defer(move |cx| {

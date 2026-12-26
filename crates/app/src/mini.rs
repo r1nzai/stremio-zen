@@ -1,7 +1,7 @@
 //! The small player that floats in a corner while its owner looks around: where it is, and the
 //! hole in the page that the picture shows through.
 //!
-//! The picture's window lies under this one (see `player::window`), so a page over it would hide
+//! The picture lies below what the app draws (see `player::window`), so a page over it would hide
 //! it. Rather than draw the picture in the page, the page isn't drawn where the picture is.
 
 use std::time::{Duration, Instant};

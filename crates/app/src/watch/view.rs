@@ -67,8 +67,8 @@ impl Render for Watch {
             return self.small(window, cx);
         }
         #[cfg(windows)]
-        if let Some(under) = &self.under {
-            under.place(None);
+        if let Some(video) = &self.video {
+            video.place(None);
         }
         self.tabbed_to = window.last_input_was_keyboard() && !self.focus.is_focused(window);
         let view = window.viewport_size();
@@ -80,8 +80,6 @@ impl Render for Watch {
             _ => None,
         };
         let broke = matches!(state.phase, Phase::Failed(Failure::Broke));
-        #[cfg(windows)]
-        self.stand_in(!covered && failed.is_none(), cx);
         let still = (covered || failed.is_some())
             .then_some(self.asked.backdrop.as_ref())
             .flatten()
@@ -197,11 +195,13 @@ impl Render for Watch {
                     .flex()
                     .items_center()
                     .justify_center()
-                    .on_scroll(cx.listener(|this, event: &ScrollEvent, _, cx| {
-                        let lines = event.delta.pixel_delta(px(1.0)).y;
+                    .on_scroll(cx.listener(|this, event: &ScrollEvent, window, cx| {
+                        let lines = event.delta.pixel_delta(px(1.0), window.viewport_size()).y;
                         // A wheel's notch is three lines or so, and a touchpad tells of pixels.
                         let by = match event.delta {
-                            ScrollDelta::Lines(_) => f64::from(lines).signum() * 5.0,
+                            ScrollDelta::Lines(_) | ScrollDelta::Pages(_) => {
+                                f64::from(lines).signum() * 5.0
+                            }
                             ScrollDelta::Pixels(_) => f64::from(lines) / 10.0,
                         };
                         if lines != px(0.0) {
