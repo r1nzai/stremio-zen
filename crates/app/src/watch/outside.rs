@@ -17,7 +17,7 @@ use super::{
     small::{shade, waiting},
 };
 use crate::{
-    look::{OnPicture, ink, round, words},
+    look::{ink, round, words},
     remembered::change,
 };
 
@@ -287,6 +287,7 @@ impl Watch {
         } else {
             0.0
         };
+        self.new_glass(seen > 0.0, window, cx);
         let button = |id: &'static str, label: &'static str, icon: Icon| {
             Button::new(id)
                 .variant(ButtonVariant::Ghost)
@@ -324,7 +325,7 @@ impl Watch {
             .child(
                 apart()
                     .flex()
-                    .behind_buttons(cx)
+                    .map(|under| self.on_film(under, round(cx), true, cx))
                     .child(
                         button("inside", "Back to the app", Icon::path("fullscreen.svg"))
                             .on_click(cx.listener(|this, _, _, cx| this.come_inside(cx))),
@@ -351,7 +352,7 @@ impl Watch {
                     .items_center()
                     .gap(px(6.0))
                     .p(px(4.0))
-                    .behind_buttons(cx)
+                    .map(|under| self.on_film(under, round(cx), true, cx))
                     .children(self.episode_button(false, ButtonSize::IconSm, cx))
                     .child(
                         button("behind", "Back a little", Icon::new(IconName::Backward))
@@ -359,7 +360,6 @@ impl Watch {
                     )
                     .child(
                         Button::new("small-pause")
-                            .variant(ButtonVariant::Secondary)
                             .size(ButtonSize::IconLg)
                             .focusable(false)
                             .label(says)
@@ -438,6 +438,7 @@ impl Watch {
             }))
             .children(edges(window))
             .child(self.follow_outside(cx))
+            .child(self.tell_glass(Point::default(), window.viewport_size(), cx))
             .into_any_element()
     }
 

@@ -3,7 +3,7 @@
 
 use std::time::Duration;
 
-use bridge::{FROM, Highlight, Highlights, Source};
+use bridge::{Bridge, FROM, Highlight, Highlights, Lacks, Source};
 use gpui::{
     AnyElement, Context, IntoElement, Pixels, SharedString, Task, Window, div, linear_color_stop,
     linear_gradient, prelude::*, px, size,
@@ -11,7 +11,7 @@ use gpui::{
 use zen::{
     ActiveTheme, Button, ButtonSize, ButtonVariant, Carousel, CarouselContent, CarouselControls,
     CarouselDots, CarouselItem, CarouselNext, CarouselPrevious, Icon, IconName, Select, SelectItem,
-    TextSize, ZenTextExt, use_carousel,
+    Skeleton, TextSize, ZenTextExt, use_carousel,
 };
 
 use crate::{
@@ -30,6 +30,8 @@ use crate::{
 
 /// How long each is there.
 const TURN: Duration = Duration::from_secs(9);
+/// Longer isn't waited for all of its titles.
+const PATIENCE: Duration = Duration::from_secs(5);
 const NAME: f32 = 88.0;
 const WORDS: f32 = 560.0;
 
@@ -44,22 +46,50 @@ pub struct Spotlight {
     stopped: bool,
     pointed: bool,
     turns: Option<Task<()>>,
+    /// Until what's there by then has to do.
+    patience: Option<Task<()>>,
+    /// It has run out.
+    hurries: bool,
 }
 
 impl Spotlight {
-    pub fn read(&mut self, now: Highlights) {
-        // What's only being asked for again stays.
-        let again = now == Highlights::Waiting && matches!(self.shown, Highlights::Ready(_));
-        if !again {
+    pub fn read(&mut self, bridge: &Bridge) {
+        let now = bridge.highlights(!self.hurries);
+        if now == Highlights::Waiting {
+            // What's only being asked for again stays.
+            if !matches!(self.shown, Highlights::Ready(..)) {
+                self.shown = now;
+            }
+            return;
+        }
+        (self.patience, self.hurries) = (None, false);
+        if now != self.shown {
+            match &now {
+                Highlights::Ready(all, why) if all.is_empty() => {
+                    tracing::info!("no spotlight: {why}");
+                }
+                Highlights::Ready(all, _) => tracing::info!("spotlight: {} titles", all.len()),
+                _ => tracing::info!("no spotlight: it's switched off"),
+            }
             self.shown = now;
         }
+    }
+
+    /// Whether any of its titles is from the row with this key.
+    pub fn is_from(&self, row: &str) -> bool {
+        matches!(&self.shown, Highlights::Ready(all, _) if all.iter().any(|one| one.row == row))
+    }
+
+    /// Whether no addon had anything for it.
+    fn has_none(&self) -> bool {
+        matches!(&self.shown, Highlights::Ready(all, _) if all.is_empty())
     }
 
     pub fn is_there(&self) -> bool {
         match &self.shown {
             Highlights::Off => false,
             Highlights::Waiting => true,
-            Highlights::Ready(all) => !all.is_empty(),
+            Highlights::Ready(all, _) => !all.is_empty(),
         }
     }
 }
@@ -83,15 +113,37 @@ fn next(at: usize, count: usize, back: bool) -> (usize, bool) {
     (if back { at.saturating_sub(1) } else { at + 1 }, back)
 }
 
+/// Its place while addons are asked, so that the rows don't jump once it's here.
+fn awaited(tall: Pixels) -> AnyElement {
+    let line = |n: usize, wide: f32, high: f32| {
+        Skeleton::new(("spotlight-awaited", n))
+            .w(px(wide))
+            .h(px(high))
+    };
+    div()
+        .h(tall)
+        .px(px(MARGIN))
+        .pb(px(32.0))
+        .flex()
+        .flex_col()
+        .justify_end()
+        .gap(px(16.0))
+        .child(line(0, 320.0, 48.0))
+        .child(line(1, 220.0, 16.0))
+        .child(line(2, 460.0, 16.0))
+        .child(line(3, 240.0, 44.0))
+        .into_any_element()
+}
+
 impl Root {
     pub fn spotlight(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         if !self.board.spotlight.is_there() {
             return None;
         }
         let tall = height(window);
-        let Highlights::Ready(all) = self.board.spotlight.shown.clone() else {
-            // Its place, so that the rows don't jump once it's here.
-            return Some(div().h(tall).into_any_element());
+        let Highlights::Ready(all, _) = self.board.spotlight.shown.clone() else {
+            self.wait_for_spotlight(window, cx);
+            return Some(awaited(tall));
         };
         let carousel = use_carousel("spotlight", window, cx);
         let at = carousel.index().min(all.len() - 1);
@@ -159,6 +211,21 @@ impl Root {
                 }))
                 .into_any_element(),
         )
+    }
+
+    fn wait_for_spotlight(&mut self, window: &Window, cx: &mut Context<Self>) {
+        let spot = &mut self.board.spotlight;
+        if spot.patience.is_some() {
+            return;
+        }
+        spot.patience = Some(cx.spawn_in(window, async move |this, cx| {
+            cx.background_executor().timer(PATIENCE).await;
+            let _ = this.update(cx, |this, cx| {
+                this.board.spotlight.hurries = true;
+                this.board.spotlight.read(&this.bridge);
+                cx.notify();
+            });
+        }));
     }
 
     fn turn_later(&mut self, window: &Window, cx: &mut Context<Self>) {
@@ -366,13 +433,10 @@ impl Root {
     }
 
     pub fn spotlight_settings(&self, cx: &mut Context<Self>) -> Block {
-        let (shows, repeats, (sources, chosen)) = self.bridge.read(|model| {
-            (
-                model.has_spotlight(),
-                model.repeats_spotlight(),
-                model.spotlight_sources(),
-            )
-        });
+        let (shows, repeats) = self
+            .bridge
+            .read(|model| (model.has_spotlight(), model.repeats_spotlight()));
+        let (sources, chosen) = self.bridge.spotlight_sources();
         let mut rows = vec![
             Setting::new(
                 "Show it on Board",
@@ -414,11 +478,14 @@ impl Root {
         &self,
         place: usize,
         sources: &[Source],
-        chosen: &[usize],
+        chosen: &[(usize, Option<Lacks>)],
         cx: &mut Context<Self>,
     ) -> Setting {
         let this = cx.weak_entity();
-        let (all, had) = (sources.to_vec(), chosen.to_vec());
+        let all = sources.to_vec();
+        let lacks = chosen.get(place).and_then(|(_, lacks)| *lacks);
+        let chosen: Vec<_> = chosen.iter().map(|(at, _)| *at).collect();
+        let had = chosen.clone();
         let none = if place == 0 {
             "The first films and series"
         } else {
@@ -455,7 +522,18 @@ impl Root {
                 });
             })
             .w(px(260.0));
-        Setting::new(if place == 0 { "From" } else { "And from" }, list)
+        let setting = Setting::new(if place == 0 { "From" } else { "And from" }, list);
+        match lacks {
+            Some(Lacks::Answer) => setting.says("Its addon gave no answer, so it isn't in there."),
+            Some(Lacks::Titles) => setting.says("It has no titles now, so it isn't in there."),
+            Some(Lacks::Pictures) => {
+                setting.says("No large pictures were found of its titles, so it isn't in there.")
+            }
+            None if chosen.is_empty() && self.board.spotlight.has_none() => {
+                setting.says("They have no large pictures. Choose a catalog that has.")
+            }
+            None => setting,
+        }
     }
 }
 

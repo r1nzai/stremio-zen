@@ -26,7 +26,6 @@ use stremio_core::{
         resource::{MetaItem, Video},
     },
 };
-use url::Url;
 
 use crate::{Bridge, DesktopEnv, Field, Title, marks::all_seen, views::is_out};
 
@@ -158,12 +157,7 @@ impl Bridge {
                 }
                 _ => None,
             });
-            let addons: Vec<Url> = model
-                .there()
-                .filter(|addon| addon.manifest.is_resource_supported(&path))
-                .map(|addon| addon.transport_url.clone())
-                .collect();
-            (open, addons)
+            (open, model.who_knows(&path))
         });
         async move {
             if let Some(open) = open {

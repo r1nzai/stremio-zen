@@ -396,16 +396,31 @@ impl AppModel {
     }
 }
 
+/// Milliseconds in, or 0 if it hasn't been begun. Core has a series stand at 1 when it goes on to
+/// an episode, as what's at 0 isn't in Continue watching. That's no place that anybody left it at,
+/// and the length beside it is still the last episode's.
+pub(crate) fn place(item: &LibraryItem) -> u64 {
+    Some(item.state.time_offset)
+        .filter(|at| *at > 1)
+        .unwrap_or_default()
+}
+
 pub(crate) fn left(item: &LibraryItem) -> Left {
+    let (at, whole) = (place(item), item.state.duration);
+    let begun = at > 0 && whole > 0;
     Left {
         video: item
             .state
             .video_id
             .clone()
             .unwrap_or_else(|| item.id.clone()),
-        at: item.state.time_offset as f64 / 1000.0,
-        progress: (item.progress() / 100.0) as f32,
-        whole: (item.state.duration > 0).then_some(item.state.duration as f64 / 1000.0),
+        at: at as f64 / 1000.0,
+        progress: if begun {
+            (at as f64 / whole as f64) as f32
+        } else {
+            0.0
+        },
+        whole: begun.then_some(whole as f64 / 1000.0),
         rough: false,
         when: item.state.last_watched,
     }

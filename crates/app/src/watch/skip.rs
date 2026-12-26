@@ -233,7 +233,8 @@ impl Watch {
                 .right(px(24.0 + aside))
                 .bottom(px(BAR + 24.0))
                 .rounded(round(cx))
-                .bg(black().opacity(0.8))
+                .bg(black().opacity(if self.state.has_glass { 0.45 } else { 0.8 }))
+                .child(self.pane(round(cx), false))
                 .child(
                     Button::new("skip-part")
                         .variant(ButtonVariant::Outline)

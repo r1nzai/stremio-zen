@@ -4,7 +4,9 @@
 use std::path::{Path, PathBuf};
 
 use aiostreams::{Client, Config, Error, Posters, RESOLUTIONS, Source, Switches};
-use gpui::{AnyElement, Context, IntoElement, SharedString, Task, Window, div, prelude::*, px};
+use gpui::{
+    AnyElement, Context, IntoElement, ScrollHandle, SharedString, Task, Window, div, prelude::*, px,
+};
 use serde::{Deserialize, Serialize};
 use zen::{
     ActiveTheme, Alert, Button, ButtonVariant, Card, Input, Spinner, TextSize, Toast, Toggle,
@@ -12,7 +14,7 @@ use zen::{
 };
 
 use crate::{
-    place::{Block, part, titled},
+    place::{Block, lines, listed, part, titled},
     root::{Page, Root},
     secrets,
     settings::toggle,
@@ -223,7 +225,7 @@ impl Root {
         self.art.update(cx, |art, _| art.rate(posters));
     }
 
-    pub fn source_settings(&mut self, cx: &mut Context<Self>) -> Vec<Block> {
+    pub fn source_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Vec<Block> {
         let Some(client) = &self.aiostreams else {
             let addons = Button::new("to-addons")
                 .variant(ButtonVariant::Outline)
@@ -319,10 +321,13 @@ impl Root {
             let all = what.of(&self.sources.now);
             if !all.is_empty() {
                 let rows = all.iter().enumerate();
-                let rows = rows
+                let rows: Vec<_> = rows
                     .map(|(at, one)| switch(what, at, one, busy, cx))
                     .collect();
-                parts.push(part(name, rows, cx));
+                let scroll = window.use_keyed_state(name, cx, |_, _| ScrollHandle::new());
+                let scroll = scroll.read(cx).clone();
+                let whole = rows.len() as f32 * 60.0 - 10.0;
+                parts.push(listed(name, whole, &scroll, lines(rows, cx), window));
             }
         }
         parts

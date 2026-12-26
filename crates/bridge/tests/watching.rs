@@ -11,7 +11,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use bridge::{Bridge, Moment, Scope, Seen, Title, ToWatch, Watching};
+use bridge::{Bridge, Left, Moment, Scope, Seen, Title, ToWatch, Watching};
 use serde_json::{Value, json};
 
 const FILM: f64 = 6000.0;
@@ -249,7 +249,9 @@ fn saves_where_it_was_left_and_what_was_watched() {
     assert_eq!(watched(), [true, false, false]);
     let next = left(&series).unwrap();
     assert_eq!(next.video, "tt0000002:1:2");
-    assert!(next.at < 0.01, "{next:?}");
+    // At its beginning, and with nothing of the last one's.
+    let fresh = |next: &Left| next.at == 0.0 && next.progress == 0.0 && next.minutes().is_none();
+    assert!(fresh(&next), "{next:?}");
     assert_eq!(resuming()[0].1, "tt0000002:1:2");
     let at = |seen: Seen| match seen {
         Seen::Begun { episode, .. } => episode,
@@ -276,11 +278,25 @@ fn saves_where_it_was_left_and_what_was_watched() {
     assert_eq!(state["timeOffset"], json!(700_000));
     assert_eq!(on_disk("stremio_zen_left"), None);
 
-    // The others ticked by hand: nothing is left of it, until one is unticked.
+    // Ticking another one leaves it where it is.
     let show = bridge.tokio().block_on(bridge.show(&series)).unwrap();
     let mark = |scope: Scope, watched| bridge.mark(&series, &show, &scope, watched);
     let one = |n: u32| format!("tt0000002:1:{n}");
+    mark(Scope::Episode(one(2)), true);
+    assert_eq!(left(&series).unwrap(), left_at);
+    mark(Scope::Episode(one(2)), false);
+    // The one it's halfway through ticked by hand: on to the next, from its start.
+    let mut play = Playback::begin(&bridge, &base, &series, &one(2));
+    play.at(0.0, false, false);
+    play.at(700.0, true, false);
+    drop(play);
+    assert_eq!(left(&series).unwrap().minutes(), Some(89));
     assert_eq!(mark(Scope::Episode(one(2)), true), [one(2)]);
+    let next = left(&series).unwrap();
+    assert_eq!(next.video, one(3));
+    assert!(fresh(&next), "{next:?}");
+    assert_eq!(resuming()[0].1, one(3));
+    // The last one too: nothing is left of it, until one is unticked.
     assert!(matches!(marks(&series).seen, Seen::Begun { .. }));
     assert_eq!(mark(Scope::Episode(one(3)), true), [one(3)]);
     assert_eq!(watched(), [true; 3]);

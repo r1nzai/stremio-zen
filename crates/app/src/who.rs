@@ -275,6 +275,9 @@ impl Root {
         if followed == Followed::Same {
             return;
         }
+        if followed == Followed::First {
+            change_habits(&self.bridge, |habits| habits.knows_spotlight = false);
+        }
         if followed == Followed::New {
             // A new one begins with what the app looks like now, as with core's own settings.
             let now = self.settings.habits().clone();

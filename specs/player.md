@@ -101,6 +101,17 @@ The video and the rest of the app have to move as one when the window is minimiz
 
 It would also undo the stills for Alt+Tab, the hooks that keep the order, and the corners, as the window would simply have the film in it. *Untested*: Wine has no DirectComposition, so it takes the PC, and Zen has to pin the new GPUI.
 
+## Glass
+
+What lies over the picture is glass ([design.md](design.md#glass-over-a-film)), and mpv makes the picture soft behind it. In code: `player/src/glass.rs` and `app/src/watch/glass.rs`. Since 0.19.1.
+
+- **A shader of ours** (`glass.glsl` in the data folder, written by the app) hooks mpv's finished picture (`OUTPUT`). Under up to four panes with round corners it's made a quarter as large, blurred both ways with Zen's 18 px, given stronger colours, and held back where it's bright. Subtitles are drawn later and stay sharp.
+- **Where the panes are** goes to it as numbers (`glsl-shader-opts`), only when they change, and as they fade in and out with the controls. Nothing is compiled again for that. Without a pane the shader isn't run (`//!WHEN`).
+- **Only `gpu-next`** takes such numbers. With the older `gpu`, which mpv falls back to, there's no blur and the panes are dark.
+- One's own shaders in `mpv.conf` stay, before ours.
+- **What it costs**, on a processor in place of a graphics card, a 720p film in 2560 x 1440: 15 ms a frame beside 84 ms for the rest of mpv's drawing, so about a fifth more, while something lies over the film and nothing otherwise. *PC:* what that is on the graphics card there.
+- *Seen* with mpv 0.37 on Linux, the app's window laid over mpv's by hand, and with the libmpv we ship under Wine in Direct3D, playing and paused. *PC:* both windows together; HDR.
+
 ## The bar and the pointer
 
 Asked for on 2026-12-24: the bar stays while the pointer is on it, the pointer doesn't flicker as it moves, the left arrow seeks back, and the volume goes above 100%. Changed in 0.6.0.
@@ -149,6 +160,8 @@ Where something was left is saved and resumed; it went before the player's other
 - [x] Killed while playing, the next start has it 0 to 5 s before. *In the app.*
 - [x] Quitting and Back save it; the page and Continue watching show it at once. *In the app.*
 - [ ] *PC:* the official app has the same time, both ways.
+
+**At the next episode, from its start** (0.19.1). Going on to an episode, core puts the series at 1 ms, since what's at 0 isn't in Continue watching, and leaves the last episode's length beside it (*confirmed* in `advance_to_video`). Shown as it is, that said the next episode had all of the last one's minutes left, after a mark by hand and after watching one to its end. `place` in `bridge/src/watching.rs` takes it for not begun, everywhere; the record stays as core writes it. An own Trakt app's place in an episode that's marked is let go of too.
 
 ## Episodes and Up next
 

@@ -1,19 +1,19 @@
 //! The player as it has the whole window: the picture, and the controls over it.
 
 use gpui::{
-    Context, ExternalPaths, FontWeight, IntoElement, MouseButton, Render, ScrollDelta, ScrollEvent,
-    Window, WindowControlArea, black, div, linear_color_stop, linear_gradient, prelude::*, px,
-    white,
+    Context, ExternalPaths, FontWeight, IntoElement, MouseButton, Point, Render, ScrollDelta,
+    ScrollEvent, Window, WindowControlArea, black, div, linear_color_stop, linear_gradient,
+    prelude::*, px, white,
 };
 use player::{Failure, Phase};
 use zen::{Button, ButtonVariant, Icon, IconName, TextSize, ZenTextExt};
 
-use super::{BAR, FADE, Happened, PATIENCE, Watch, small::turning};
+use super::{BAR, FADE, Happened, PATIENCE, Watch, bar::ROUND_IT, small::turning};
 use crate::{
     card::{look, picture},
     desktop::time_of_day,
     frame::{TOP, hint, icon_button, window_buttons},
-    look::{OnPicture, ink, round},
+    look::{ink, round},
 };
 
 impl Watch {
@@ -97,6 +97,7 @@ impl Render for Watch {
             && failed.is_none();
         let controls = self.controls || covered || failed.is_some();
         let seen = if controls { 1.0 } else { 0.0 };
+        self.new_glass(controls, window, cx);
         let lifted = if controls && !covered {
             (f64::from(BAR) + 12.0) / f64::from(view.height) * 100.0
         } else {
@@ -298,12 +299,11 @@ impl Render for Watch {
                             .flex()
                             .items_center()
                             .gap(px(10.0))
-                            .rounded(round(cx))
-                            .on_picture(cx)
                             .tabular_nums()
                             .font_weight(FontWeight::MEDIUM)
                             .child(did.icon.clone().size(px(18.0)))
-                            .child(did.text.clone()),
+                            .child(did.text.clone())
+                            .map(|line| self.on_film(line, round(cx), false, cx)),
                     )
             }))
             .when(
@@ -312,20 +312,19 @@ impl Render for Watch {
                     whole.child(
                         div()
                             .id("below")
-                            .occlude()
                             .absolute()
                             .left_0()
                             .right_0()
-                            .bottom_0()
-                            .h(px(BAR))
-                            // Its glass is made for a page.
-                            .bg(black().opacity(0.55))
+                            .bottom(px(ROUND_IT))
+                            .flex()
+                            .justify_center()
                             .transition(FADE, zen::ease::out())
                             .opacity(seen)
                             .child(self.bar(window, cx)),
                     )
                 },
             )
+            .child(self.tell_glass(Point::default(), view, cx))
             .into_any_element()
     }
 }

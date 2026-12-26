@@ -11,6 +11,7 @@ mod acts;
 mod awake;
 mod bar;
 mod episodes;
+mod glass;
 mod media;
 pub mod outside;
 mod playback;
@@ -24,6 +25,7 @@ mod view;
 
 use std::{
     path::Path,
+    rc::Rc,
     time::{Duration, Instant},
 };
 
@@ -38,7 +40,7 @@ use url::Url;
 use zen::Icon;
 
 pub use self::tracks::audio_languages;
-use self::{outside::Outside, side::Side, skip::Skips, tracks::Tracks};
+use self::{glass::Glass, outside::Outside, side::Side, skip::Skips, tracks::Tracks};
 use crate::{
     art::Art,
     mini::{Mini, Place},
@@ -52,8 +54,8 @@ const EACH: Duration = Duration::from_millis(200);
 const EACH_SMALL: Duration = Duration::from_millis(1000);
 /// Waiting shorter than this isn't worth a spinner.
 const PATIENCE: Duration = Duration::from_millis(400);
-/// As tall as `PlayerBar` is with buttons in it.
-const BAR: f32 = 65.0;
+/// From the top of the bar to the foot of the window.
+const BAR: f32 = 138.0;
 /// A seek that hasn't got there by now went somewhere else.
 const LOST: Duration = Duration::from_secs(20);
 const FADE: Duration = Duration::from_millis(180);
@@ -155,6 +157,7 @@ pub struct Watch {
     scroll: ScrollHandle,
     /// How far up subtitles are at least, in percent: clear of the bar.
     lifted: f64,
+    glass: Rc<Glass>,
     /// The episode to change to, while a release is looked for.
     wants: Option<String>,
     /// Why the last one wanted didn't come.
@@ -228,6 +231,7 @@ impl Watch {
         let (changed, changes) = unbounded();
         let options = Options {
             window: within,
+            glass: Some(folder.join("glass.glsl")),
             extra: own_options(folder)
                 .into_iter()
                 .chain(extra_options())
@@ -339,6 +343,7 @@ impl Watch {
             side: None,
             scroll: ScrollHandle::new(),
             lifted: 0.0,
+            glass: Rc::default(),
             wants: None,
             found_nothing: None,
             looked_ahead: false,

@@ -79,7 +79,7 @@ pub struct Picks {
 pub struct Place {
     pub title: Title,
     /// As Stremio calls it.
-    video: String,
+    pub video: String,
     /// How much of it was seen. None if it's the episode after one that was watched.
     share: Option<f64>,
     minutes: Option<u32>,

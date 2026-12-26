@@ -12,7 +12,7 @@ use stremio_core::{
     },
     runtime::EnvError,
     types::{
-        addon::{Descriptor, ResourceRequest},
+        addon::{Descriptor, ResourcePath, ResourceRequest},
         library::LibraryItem,
         resource::{MetaItem, MetaItemPreview, PosterShape, Stream, StreamSource},
     },
@@ -282,6 +282,13 @@ impl AppModel {
     pub(crate) fn there(&self) -> impl Iterator<Item = &Descriptor> {
         let addons = self.ctx.profile.addons.iter();
         addons.filter(|addon| !is_local_files(&addon.transport_url))
+    }
+
+    /// Where the addons are that answer for `path`.
+    pub(crate) fn who_knows(&self, path: &ResourcePath) -> Vec<Url> {
+        let addons = self.there();
+        let addons = addons.filter(|addon| addon.manifest.is_resource_supported(path));
+        addons.map(|addon| addon.transport_url.clone()).collect()
     }
 
     pub fn addons(&self) -> Vec<Addon> {

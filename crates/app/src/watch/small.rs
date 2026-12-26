@@ -13,7 +13,7 @@ use zen::{
 
 use super::{FADE, Happened, PATIENCE, Watch};
 use crate::{
-    look::{OnPicture, ink, round_card},
+    look::{ink, round, round_card},
     mini::Mini,
 };
 
@@ -111,6 +111,7 @@ impl Watch {
         } else {
             0.0
         };
+        self.new_glass(seen > 0.0, window, cx);
         let button = |id: &'static str, label: &'static str, icon: Icon| {
             Button::new(id)
                 .variant(ButtonVariant::Ghost)
@@ -205,7 +206,7 @@ impl Watch {
                             .child(
                                 apart()
                                     .flex()
-                                    .behind_buttons(cx)
+                                    .map(|under| self.on_film(under, round(cx), true, cx))
                                     .child(
                                         button(
                                             "outside",
@@ -252,7 +253,7 @@ impl Watch {
                                         .items_center()
                                         .gap(px(6.0))
                                         .p(px(4.0))
-                                        .behind_buttons(cx)
+                                        .map(|under| self.on_film(under, round(cx), true, cx))
                                         .children(self.episode_button(
                                             false,
                                             ButtonSize::IconSm,
@@ -260,7 +261,6 @@ impl Watch {
                                         ))
                                         .child(
                                             Button::new("small-pause")
-                                                .variant(ButtonVariant::Secondary)
                                                 .size(ButtonSize::IconLg)
                                                 .label(if playing { "Pause" } else { "Play" })
                                                 .child(
@@ -296,6 +296,7 @@ impl Watch {
             )
             .child(grip)
             .child(self.follow_pointer(cx))
+            .child(self.tell_glass(at.origin, at.size, cx))
             .into_any_element()
     }
 

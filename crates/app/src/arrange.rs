@@ -1,11 +1,13 @@
 //! Which of the addons' rows are on Board, and in which order; and which catalogs are searched.
 
 use bridge::{Arranged, Rows};
-use gpui::{Context, FontWeight, IntoElement, SharedString, Window, div, prelude::*, px};
+use gpui::{
+    Context, FontWeight, IntoElement, ScrollHandle, SharedString, Window, div, prelude::*, px,
+};
 use zen::{ActiveTheme, SortableHandle, SortableList, TextSize, Toggle, ZenTextExt, use_sortable};
 
 use crate::{
-    place::{Block, titled},
+    place::{Block, listed, titled},
     root::Root,
 };
 
@@ -75,15 +77,17 @@ impl Root {
             window,
             cx,
         );
-        let order = order.scroll_in(self.settings.scroll());
-        let tall = rows.len() as f32 * LINE + 76.0;
+        let scroll = window.use_keyed_state(id, cx, |_, _| ScrollHandle::new());
+        let scroll = scroll.read(cx).clone();
+        let order = order.scroll_in(&scroll);
+        let whole = rows.len() as f32 * LINE;
         let mut list = SortableList::new(&order);
         for (id, row) in ids.into_iter().zip(rows) {
-            let handle = order.handle(id.clone(), row.name.clone());
+            let handle = order.handle(id.clone(), row.name().to_owned());
             let line = self.row_line(handle, &id, row, cx);
             list = list.item(id, line);
         }
-        Block::new(tall, titled(name).child(list))
+        listed(name, whole, &scroll, list, window)
     }
 
     fn row_line(
@@ -95,7 +99,7 @@ impl Root {
     ) -> impl IntoElement + use<> {
         let muted = cx.theme().tokens.muted_foreground.color(1.0);
         let this = cx.weak_entity();
-        let (shows, name, from) = (!row.hidden, row.name.clone(), row.addon.clone());
+        let (shows, name, from) = (!row.hidden, row.name().to_owned(), row.addon().to_owned());
         let switch = Toggle::new(SharedString::from(format!("show {id}")))
             .checked(shows)
             .label(format!("Show {name}"))

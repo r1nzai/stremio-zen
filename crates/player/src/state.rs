@@ -29,6 +29,8 @@ pub struct State {
     /// The hardware decoder in use: `d3d11va`. None is software.
     pub hardware: Option<String>,
     pub dropped_frames: i64,
+    /// mpv can blur its picture where it's told to: [`crate::Player::set_glass`].
+    pub has_glass: bool,
     /// From the last load to its first picture.
     pub first_frame_ms: Option<u64>,
     /// By mpv's own names, while [`crate::Player::tell_details`] is on.
@@ -53,6 +55,7 @@ impl Default for State {
             size: None,
             hardware: None,
             dropped_frames: 0,
+            has_glass: false,
             first_frame_ms: None,
             details: Arc::default(),
         }

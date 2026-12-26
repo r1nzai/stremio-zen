@@ -80,6 +80,7 @@ pub fn error_text(error: &CtxError) -> String {
 pub struct Bridge {
     runtime: Runtime<DesktopEnv, AppModel>,
     pub(crate) choices: choices::Shared,
+    pub(crate) looks: crate::spotlight::Shared,
 }
 
 impl Bridge {
@@ -101,7 +102,11 @@ impl Bridge {
         DesktopEnv::exec_concurrent(forward(events, send));
         DesktopEnv::exec_concurrent(DesktopEnv::shared().trakt.work());
         let choices = Arc::new(Mutex::new(choices));
-        let this = Self { runtime, choices };
+        let this = Self {
+            runtime,
+            choices,
+            looks: crate::spotlight::Shared::default(),
+        };
         this.follow_account();
         Ok((this, changes))
     }

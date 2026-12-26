@@ -16,6 +16,8 @@ kind, and a made-up Stremio answers for it. The app has to be sent there, and to
 The account is linked to Trakt, with TRAKT=expired it was, and with TRAKT=none it isn't. What the app
 tells Stremio for it is printed.
 
+With OUT=yes nobody is signed in at first; any address and password will do.
+
 With PROFILES=yes it has three profiles: the account's own, one with a PIN (1234) that can't change
 addons, and one without. They can be added to, changed and deleted.
 
@@ -34,6 +36,10 @@ The made-up AIOStreams' password is `made-up`. One of its sources, NZBHydra2, ca
 a save refused.
 
 With PICTURES=white, black or busy all posters and stills are that.
+
+With BARE="one trakt" the catalogs of those addons have no large pictures (`trakt` is Stremio's own, for
+an account that's linked to it), and with `meta` among them no title has one. With MANY=30 AIOStreams has
+that many catalogs, of which some have the same name, and that many sources more.
 
 With EPISODES=300 a series has seasons as long as the longest there are.
 
@@ -72,6 +78,8 @@ PEOPLE = {
     "made-up-guest": {"name": "Somebody with a rather long name", "gravatar": None},
 } if os.environ.get("PROFILES") else {}
 PINS = {"made-up-kid": "1234"}
+# Whose catalogs have no large pictures.
+BARE = os.environ.get("BARE", "").split()
 # In each season of a series that's opened.
 EPISODES = int(os.environ.get("EPISODES", 8))
 UUID = "11111111-2222-4333-8444-555555555555"
@@ -89,6 +97,17 @@ ADDONS = {
     "three": ("Slow Projector", 2.5, [("movie", "classic", "Classics"), ("movie", "festival", "Festival")]),
     "four": ("Broken Bulb", 0.3, [("movie", "gone", "Unavailable")]),
 }
+
+
+# AIOStreams' own, passed on from others under a number of theirs.
+MANY = [("movie" if n % 2 else "series", f"a{n % 3}f.{'tmdb' if n % 3 else 'imdb'}.{'top_rated' if n % 5 else 'top'}_{n // 6}",
+         ["Popular", "Top rated", "On Netflix", "Of the year", "For the family"][n // 6 % 5])
+        for n in range(int(os.environ.get("MANY", 0)))]
+
+
+def bare(addon, metas):
+    """What the addon's catalog has, without large pictures if it's one of those."""
+    return [{key: meta[key] for key in meta if key != "background" or addon not in BARE} for meta in metas]
 
 
 def film(n, addon="one"):
@@ -326,7 +345,8 @@ SETUP = {
         {"type": kind, "instanceId": f"i{n}", "enabled": n not in (2, 6), "options": {"name": name, "timeout": 6500}}
         for n, (kind, name) in enumerate([
             ("torrentio", "Torrentio"), ("comet", "Comet"), ("mediafusion", "MediaFusion"), ("stremthru-torz", ""),
-            ("jackettio", "Jackettio"), ("torbox-search", "TorBox Search"), ("nzbhydra", "NZBHydra2"), ("library", "My own files")])
+            ("jackettio", "Jackettio"), ("torbox-search", "TorBox Search"), ("nzbhydra", "NZBHydra2"), ("library", "My own files"),
+            *(("custom", f"Another one, {n}") for n in range(int(os.environ.get("MANY", 0))))])
     ],
     "services": [
         {"id": "torbox", "enabled": True, "credentials": {"apiKey": "made-up"}},
@@ -436,6 +456,12 @@ class Server(BaseHTTPRequestHandler):
                 back = urllib.parse.parse_qs(self.path.split("?")[1])["fallback"][0]
                 return self.send(b"", status=301, more=[("location", back)])
             return self.send(picture(n, 300, 450, rated=True), "image/png")
+        if parts[0] == "stremio" and "catalog" in parts:
+            time.sleep(0.4)
+            kind, id = parts[-2], parts[-1][:-5]
+            first = 30 + sum(map(ord, id)) % 40
+            wanted = [n for n in range(first, first + 48) if (n % 4 == 3) == (kind == "series")]
+            return self.send({"metas": bare("aio", [film(n) for n in wanted])})
         if parts[0] == "video.mkv" and self.video:
             return self.play()
         if parts[0] == "captions" and parts[1] == "subtitles":
@@ -454,7 +480,7 @@ class Server(BaseHTTPRequestHandler):
         if parts[0] in ADDONS and parts[1] == "meta":
             time.sleep(0.2)
             n = int(parts[3][:-5].lstrip("t")) - 9000000
-            meta = film(n) | {"runtime": "1h 52m"}
+            meta = bare("meta", [film(n)])[0] | {"runtime": "1h 52m"}
             if meta["type"] == "series":
                 meta["videos"] = [
                     {
@@ -521,11 +547,11 @@ class Server(BaseHTTPRequestHandler):
                 wanted = [n for n in wanted if n % 3 == GENRES.index(genre) - 1]
             if genre == "Mystery" and skip >= 60:
                 return self.send(b"<html>", "text/html", 502)
-            return self.send({"metas": [film(n, addon) for n in wanted[skip:skip + 30]]})
+            return self.send({"metas": bare(addon, [film(n, addon) for n in wanted[skip:skip + 30]])})
         else:
             offset = {"one": 0, "two": 11, "three": 30}[addon] + len(rest[1])
             wanted = wanted[offset:] + wanted[:offset]
-        self.send({"metas": [film(n, addon) for n in wanted[:60]]})
+        self.send({"metas": bare(addon, [film(n, addon) for n in wanted[:60]])})
 
     def play(self):
         size = os.path.getsize(self.video)
@@ -621,6 +647,8 @@ class Stremio(BaseHTTPRequestHandler):
             addons[:] = asked["addons"]
             print("the account's addons:", whose, [a["manifest"]["name"] for a in addons], flush=True)
             result = {"success": True}
+        elif what == "login":
+            result = {"authKey": USER, "user": user(USER)}
         elif what == "authenticateProfile":
             who = asked["profileId"]
             print("let in as", who, "with a PIN" if asked["pin"] else "without a PIN", flush=True)
@@ -660,7 +688,7 @@ def stremios_trakt(path):
         return 200, {"metas": []}
     offset = {"trakt_history.json": 40, "trakt_watchlist.json": 60, "trakt_recommendations.json": 80}[parts[2]]
     wanted = [n for n in range(offset, offset + 40) if (n % 4 == 3) == (parts[1] == "series")][:12]
-    return 200, {"metas": [film(n) for n in wanted]}
+    return 200, {"metas": bare("trakt", [film(n) for n in wanted])}
 
 
 # Whom the app reaches here in place of the real ones. Nobody else is reached at all.
@@ -863,7 +891,7 @@ def profile():
         addons.append({"transportUrl": f"https://www.strem.io/trakt/addon/{USER}/manifest.json", "flags": {}, "manifest": about})
     link = f"{BASE}/stremio/{UUID}/demo/manifest.json"
     # It passes on the lists of addons that the first one has too, as the real one does.
-    addons.append({"transportUrl": link, "flags": {}, "manifest": manifest("aio", "AIOStreams", [], ["stream"]) | {
+    addons.append({"transportUrl": link, "flags": {}, "manifest": manifest("aio", "AIOStreams", MANY, ["stream"] + ["catalog"] * bool(MANY)) | {
         "description": "AIOStreams brings your Stremio addons, debrid services and Usenet together into one list, filtered, sorted and formatted your way.",
         "version": "2.39.1", "logo": f"{BASE}/poster/3.png", "behaviorHints": {"configurable": True},
         "addonCatalogs": [{"type": "all", "id": f"a1.{i}", "name": i.capitalize()} for i in ("official", "community")]}})
@@ -947,7 +975,7 @@ def main():
     core = os.path.join(folder, "core")
     os.makedirs(core, exist_ok=True)
     files = {
-        "profile": {"auth": STREMIO and {"key": "made-up", "user": user()}, "addons": ACCOUNT, "settings": SETTINGS},
+        "profile": {"auth": {"key": "made-up", "user": user()} if STREMIO and not os.environ.get("OUT") else None, "addons": ACCOUNT, "settings": SETTINGS},
         "library_recent": library(),
         "notifications": {
             "uid": "made-up" if STREMIO else None, "created": "2026-12-01T00:00:00Z", "lastUpdated": None,

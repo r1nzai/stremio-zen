@@ -24,6 +24,7 @@ fn player() -> Option<(Player, mpsc::Receiver<()>)> {
     ];
     let options = Options {
         window: None,
+        glass: None,
         extra: options.map(|(a, b)| (a.into(), b.into())).into(),
     };
     let player = Player::new(&library, options, move || {

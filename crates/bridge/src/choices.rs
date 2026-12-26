@@ -139,6 +139,9 @@ pub enum Followed {
     Other,
     /// Somebody else's, who has none on this PC yet.
     New,
+    /// The same ones: whoever signed in for the first time made them. Only core's own settings
+    /// begin anew.
+    First,
 }
 
 pub(crate) type Shared = Arc<Mutex<Choices>>;
@@ -253,7 +256,7 @@ impl Bridge {
                     Followed::Same
                 }
                 // Whoever signs in for the first time chose what was chosen until then.
-                (Some(nobody), None) if nobody.is_empty() => Followed::Other,
+                (Some(nobody), None) if nobody.is_empty() => Followed::First,
                 (Some(before), there) => {
                     let new = there.is_none();
                     let left = std::mem::replace(&mut all.mine, there.unwrap_or_default());
@@ -263,6 +266,8 @@ impl Bridge {
             }
         };
         self.change_choices(|_| {});
+        // What the last one's addons said of titles.
+        *self.looks.lock().expect("looks") = Default::default();
         followed
     }
 

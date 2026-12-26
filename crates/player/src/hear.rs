@@ -58,6 +58,7 @@ impl Ear {
         ];
         let options = Options {
             window: None,
+            glass: None,
             extra: extra
                 .iter()
                 .map(|(name, value)| ((*name).to_owned(), (*value).to_owned()))

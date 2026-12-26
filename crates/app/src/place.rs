@@ -208,6 +208,29 @@ pub fn room(window: &Window) -> f32 {
     whole - 2.0 * MARGIN - ways
 }
 
+/// A card with a list in it that may be long, `whole` tall if all of it were there: it scrolls in
+/// the card then, which is no taller than there's room for in the window.
+pub fn listed(
+    name: impl Into<SharedString>,
+    whole: f32,
+    scroll: &ScrollHandle,
+    list: impl IntoElement,
+    window: &Window,
+) -> Block {
+    let name = name.into();
+    let room = f32::from(window.viewport_size().height) - TOP - 280.0;
+    let tall = room.max(260.0);
+    if whole <= tall {
+        return Block::new(whole + 76.0, titled(name).child(list));
+    }
+    let list = ScrollArea::new(SharedString::from(format!("{name}, scrolled")))
+        .track_scroll(scroll)
+        .h(px(tall))
+        // Beside its scroll bar.
+        .child(div().pr(px(12.0)).child(list));
+    Block::new(tall + 76.0, titled(name).child(list))
+}
+
 fn fits(room: f32, blocks: usize) -> usize {
     let fits = ((room + GAP) / (LEAST + GAP)).floor() as usize;
     fits.min(COLUMNS).min(blocks).max(1)

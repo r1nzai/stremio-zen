@@ -41,7 +41,7 @@ pub(crate) struct Shared {
     cache: AddonCache,
     /// Jobs that must keep their order: core's writes to storage.
     in_order: mpsc::UnboundedSender<Job>,
-    changes: UnboundedSender<Change>,
+    pub(crate) changes: UnboundedSender<Change>,
     /// What's being told to a server, rather than asked.
     sending: AtomicUsize,
     /// Who's in the titles asked about, which core doesn't keep.

@@ -54,7 +54,7 @@ pub use runtime::{Bridge, Change, StartError, error_text};
 pub use searches::{Called, Pasted};
 pub use settings::{Autoplay, Playback, Tastes};
 pub use skip::SkipTimes;
-pub use spotlight::{FROM, Highlight, Highlights, Source};
+pub use spotlight::{FROM, Highlight, Highlights, Lacks, Source};
 pub use stremio_core::runtime::msg::Event;
 pub use timing::HostTiming;
 pub use trakt_link::TraktLink;

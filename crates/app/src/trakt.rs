@@ -440,6 +440,11 @@ impl Root {
                 }
             }
         }
+        if watched {
+            // What's watched isn't left halfway any more.
+            let places = &mut self.trakt.places;
+            places.retain(|place| !videos.contains(&place.video));
+        }
         if let Some(teller) = self.trakt.teller() {
             teller.marked(all, watched);
         }

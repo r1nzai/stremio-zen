@@ -6,7 +6,7 @@ A ticked line was seen on the PC; the rest is for these steps to find out.
 
 The quickest way in, since 0.12.0 ([installer.md](installer.md)). It was made on Linux and tried under Wine, so each line is new.
 
-- [ ] Run `StremioZen-0.19.0-setup.exe`. Windows warns, as it isn't signed: *More info*, *Run anyway*. It asks for no administrator.
+- [ ] Run `StremioZen-0.19.1-setup.exe`. Windows warns, as it isn't signed: *More info*, *Run anyway*. It asks for no administrator.
 - [ ] The app opens, signed in, with your Board as it was.
 - [ ] The icon is sharp in the title of Alt+Tab, on the taskbar, in Start and in Installed apps, where the version is the setup's.
 - [ ] Play something: the picture shows with the controls over it.
@@ -156,6 +156,12 @@ Each line is something only the PC can tell. Write what you see beside it, or ju
 **Profiles** (0.19.0)
 - [ ] The account's menu has your profiles, with the official app's names and pictures. Change to another one: another library and Continue watching. The PIN is asked for where there's one.
 - [ ] Watch something in one. The other one, and its Trakt, know nothing of it.
+
+**The spotlight, the player's bar and what's left of an episode** (0.19.1)
+- [ ] With Trakt's Recommendations chosen in Settings, Rows, the spotlight shows. If not, that page says why under the catalog.
+- [ ] The bar over a film is a pane of glass: the film is soft behind it and moves with it. It fades in and out without a jump, in fullscreen too, and with an HDR film.
+- [ ] The small player and picture in picture have the same glass, in the right place while they're dragged and sized.
+- [ ] Marking an episode as watched leaves the next one without minutes left.
 
 **The spotlight, and buttons over pictures** (0.19.0)
 - [ ] Large pictures over Board's rows that change by themselves, and stop while the pointer is on them.

@@ -3,6 +3,7 @@
 use std::{
     collections::HashMap,
     ffi::{CStr, c_char},
+    path::{Path, PathBuf},
     ptr,
     sync::{Arc, Mutex},
     thread::JoinHandle,
@@ -12,8 +13,9 @@ use std::{
 use serde::de::DeserializeOwned;
 
 use crate::{
-    Failure, Library, Phase, State,
+    Failure, Glass, Library, Phase, State,
     ffi::{Format, Handle, RawEndFile, RawEvent, RawLog, RawProperty, c, end, event},
+    glass,
 };
 
 /// Something to play.
@@ -75,6 +77,8 @@ pub enum Scale {
 pub struct Options {
     /// The window to draw in. None lets mpv open its own.
     pub window: Option<isize>,
+    /// Where the shader for [`Player::set_glass`] is put. There's no glass without.
+    pub glass: Option<PathBuf>,
     /// Options of mpv's own, set after ours.
     pub extra: Vec<(String, String)>,
 }
@@ -92,6 +96,8 @@ pub struct Player {
     mpv: Mpv,
     shared: Arc<Mutex<Shared>>,
     events: Option<JoinHandle<()>>,
+    /// What somebody's own options tell their own shaders.
+    shader_opts: Option<String>,
 }
 
 type Told = Box<dyn FnOnce(bool) + Send>;
@@ -159,6 +165,7 @@ const OBSERVED: &[(&str, Format)] = &[
     ("dwidth", Format::Int),
     ("dheight", Format::Int),
     ("hwdec-current", Format::String),
+    ("current-vo", Format::String),
     ("frame-drop-count", Format::Int),
 ];
 
@@ -262,6 +269,9 @@ impl Player {
         }
         // SAFETY: mpv copies the level's name.
         unsafe { (functions.request_log_messages)(handle, c("warn").as_ptr()) };
+        if let Some(path) = &options.glass {
+            mpv.take_glass(path);
+        }
         for (name, format) in OBSERVED {
             // SAFETY: mpv copies the name.
             unsafe { (functions.observe_property)(handle, 0, c(name).as_ptr(), *format as i32) };
@@ -274,11 +284,24 @@ impl Player {
                 move || mpv.listen(&shared, changed)
             })
             .expect("a thread starts");
+        let own = options.extra.into_iter().rev();
+        let mut own = own.filter(|(name, _)| name == "glsl-shader-opts");
         Ok(Self {
             mpv,
             shared,
             events: Some(events),
+            shader_opts: own.next().map(|(_, value)| value),
         })
+    }
+
+    /// Puts glass over parts of the picture, if there is any: [`State::has_glass`].
+    pub fn set_glass(&self, glass: &Glass) {
+        let numbers = glass.numbers();
+        let all = match &self.shader_opts {
+            Some(own) => format!("{own},{numbers}"),
+            None => numbers,
+        };
+        self.mpv.set("glsl-shader-opts", &all);
     }
 
     pub fn state(&self) -> State {
@@ -292,6 +315,7 @@ impl Player {
                 volume,
                 muted,
                 speed,
+                has_glass,
                 ..
             } = shared.state;
             shared.state = State {
@@ -299,6 +323,7 @@ impl Player {
                 volume,
                 muted,
                 speed,
+                has_glass,
                 ..State::default()
             };
             shared.asked_at = Some(Instant::now());
@@ -547,6 +572,19 @@ impl Mpv {
 
     fn set(&self, name: &str, value: &str) {
         self.command(&["set", name, value]);
+    }
+
+    /// Beside whatever shaders somebody has in their own options.
+    fn take_glass(&self, path: &Path) {
+        let shader = glass::shader();
+        let there = std::fs::read(path).is_ok_and(|there| there == shader.as_bytes());
+        if !there && let Err(error) = std::fs::write(path, shader) {
+            tracing::warn!("no glass over the picture: {error}");
+            return;
+        }
+        if let Some(path) = path.to_str() {
+            self.command(&["change-list", "glsl-shaders", "append", path]);
+        }
     }
 
     /// Queued: they run in this order, and none is waited for.
@@ -892,6 +930,9 @@ impl State {
                     Value::Text(name) if name != "no" && !name.is_empty() => Some(name),
                     _ => None,
                 }
+            }
+            "current-vo" => {
+                self.has_glass = matches!(value, Value::Text(name) if name == "gpu-next");
             }
             "frame-drop-count" => self.dropped_frames = value.int(),
             _ => {}

@@ -1,6 +1,6 @@
 # Progress
 
-**Phase 1, the spike.** Version 0.19.0. Last updated 2026-12-25.
+**Phase 1, the spike.** Version 0.19.1. Last updated 2026-12-26.
 
 The spike runs on the PC. Seen there in screenshots on 2026-12-24: the window with its own title bar, Board with real addons and posters, Continue Watching, a series with its episodes, and releases from a real AIOStreams. Films have been played there since: the controls, the audio and subtitle menus and the volume work. **Not told yet: how the picture itself behaves**, and everything else in [WINDOWS.md](WINDOWS.md).
 
@@ -105,6 +105,11 @@ Seen working on Linux, with the made-up addons of `tools/demo.py`, unless it say
 | Stremio's links open here, after a press in Settings ([tray.md](tray.md#stremios-links)) | 0.19.0 |
 | Profiles: changing, adding, changing one and deleting, with a PIN ([profiles.md](profiles.md)) | 0.19.0 |
 | Buttons over pictures were hard to see: one dark backing for all of them, in rows, on title pages, in the spotlight and over films, measured on white pictures ([design.md](design.md#buttons-over-pictures)) | 0.19.0 |
+| The spotlight didn't show: its catalogs send no large pictures, so they're looked up now; signing in for the first time turned it off ([design.md](design.md#board)) | 0.19.1 |
+| The lists in Settings, Rows had no greatest height ([design.md](design.md#board)) | 0.19.1 |
+| Rows with the same name say what tells them apart | 0.19.1 |
+| The player's bar more modern, of glass and with a glow: a floating pane, with the film really soft behind it ([design.md](design.md#glass-over-a-film)) | 0.19.1 |
+| Marked as watched, an episode gave its minutes left to the next one ([player.md](player.md#where-it-was-left)) | 0.19.1 |
 
 ## What the review of 0.19.0 found
 
@@ -231,6 +236,8 @@ General parts the app needs that Zen for GPUI v0.58.0 doesn't export. They're ma
 - Whether Escape closed a popup, for a page that would otherwise go back on it. Only Zen's own handler knows, so the key is sent a second time to ask it. Here: `Root::escape`.
 - A ground for buttons over a picture: `Button` has none that's seen on any picture. Here: `look.rs` puts one behind it ([design.md](design.md#buttons-over-pictures)).
 - `CodeInput` can't hide what's typed, for a PIN. Here it shows, as nothing else can take four digits one by one.
+- A row of a `SortableList` that's dragged goes out of sight once its own place has scrolled out of the list's view, while the gap for it still shows: it's painted from there and cut off. Here since lists scroll in their cards, 0.19.1.
+- `Skeleton`, `Card` and the rest have glass for a page. Over what another window draws they can't blur; here mpv does ([player.md](player.md#glass)).
 - Icons: link, a circled minus for *Mark as unwatched*, home, window minimize, maximize and restore, fullscreen, subtitles, person, a filled bookmark, a compass, a puzzle piece.
 - `Backdrop` drifts six times a second for as long as the window is open, and each step draws the whole window again. It could rest while the window isn't the active one. (Without a graphics card, as on the Linux machine, that's a whole processor core; with one it should hardly show. M12 will tell.)
 - `Side` has Below and Beside; a player bar would like its menus Above by choice (they do flip up by themselves).

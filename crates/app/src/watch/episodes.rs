@@ -19,7 +19,7 @@ use super::{
 use crate::{
     card::{picture, progress, still_of, tick},
     frame::TOP,
-    look::{OnPicture, ink, round, round_card, round_inside},
+    look::{ink, round, round_card, round_inside},
     streams::{Asks, named},
 };
 
@@ -332,9 +332,8 @@ impl Watch {
                 .flex()
                 .items_center()
                 .gap(px(10.0))
-                .rounded(round(cx))
-                .on_picture(cx)
                 .font_weight(FontWeight::MEDIUM)
+                .map(|pill| self.on_film(pill, round(cx), false, cx))
         };
         if let Some(video) = &self.wants {
             let which = self.number(video).unwrap_or_default();
@@ -409,8 +408,6 @@ impl Watch {
                 .p(px(12.0))
                 .flex()
                 .gap(px(14.0))
-                .rounded(round_card(cx))
-                .on_picture(cx)
                 .child(
                     div()
                         .flex_none()
@@ -464,6 +461,7 @@ impl Watch {
                                 }),
                         ),
                 )
+                .map(|card| self.on_film(card, round_card(cx), false, cx))
                 .into_any_element(),
         )
     }

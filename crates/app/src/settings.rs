@@ -71,10 +71,6 @@ impl Settings {
         &self.habits
     }
 
-    pub fn scroll(&self) -> &ScrollHandle {
-        &self.scroll
-    }
-
     pub fn new(bridge: &Bridge, folder: &Path) -> Self {
         Self {
             section: Section::default(),
@@ -183,7 +179,7 @@ impl Root {
             Section::Look => Sheet::new(columns(self.look_settings(window, cx), window)),
             Section::Rows => Sheet::new(columns(self.arrange_settings(window, cx), window)),
             Section::Sources => {
-                let body = columns(self.source_settings(cx), window);
+                let body = columns(self.source_settings(window, cx), window);
                 Sheet::new(body).foot(self.sources_to_save(cx))
             }
             Section::Trakt => self.trakt_settings(window, cx),

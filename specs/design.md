@@ -47,16 +47,25 @@ Where it still differs, and why:
 
 | What | Differs by | Because |
 | --- | --- | --- |
-| What lies over a film | Zen's glass, on 80% black with a light edge | Glass blurs what's behind it, and mpv's picture is in another window: there's nothing here to blur |
+| What lies over a film | Zen's glass as it comes, and mpv makes the film soft behind it ([below](#glass-over-a-film)). With an mpv that can't, 80% black with a light edge | Zen's own blur reaches what the app draws, and the film is in another window |
 | Marks on posters | Badge, white on nearly black | They stand on any artwork, white included |
 | The end of a picture | Fades to black or into the page | So that the words on it can be read |
 | The window's buttons | Windows' size, square, a red cross | They're Windows' own, with its snap layouts |
 | Progress bars, dots | Fully round | As Zen's own Slider and SeekBar are |
 | An addon's logo | On a small tile of Zen's muted ground and radius | Logos come in any shape and colour, and some have none |
 
+### Glass over a film
+
+Asked for on 2026-12-26: the player's bar more modern, of glass and with a glow, by Zen's rules. Built in 0.19.1.
+
+- **The bar** was a strip along the whole foot of the window. It's a pane now, Zen's `Card` as it comes, 20 px from the edges and 1240 px wide at most: where it is along the top, and under that the volume, the ways through the film around a play button of Zen's first kind, which glows, and what's chosen. Its edge lights up near the pointer, as every card's does.
+- **The panels, *Up next*, *Skip intro*, the small player's buttons and picture in picture's** are of the same glass.
+- **What's real:** the blur is. mpv does it, in its own window and in the same step as each frame, with whatever plays, paused or not ([player.md](player.md#glass)). Tint, edges and glow are Zen's. It doesn't take the one window.
+- **What isn't there:** black beside the picture has nothing to shine through, so a wide film's bar is plain dark glass as far as it lies on that.
+
 ### Buttons over pictures
 
-The arrows of a row, the icons on a title page, the spotlight's buttons, the window's own buttons over a backdrop, and everything over a film were hard to see on many pictures (2026-12-25). Zen's quiet button is made for a page: it has no ground, and its icon is grey. Since 0.19.0 there's one rule for all of them, in `look.rs`:
+Over films this is replaced by [glass](#glass-over-a-film) since 0.19.1. The arrows of a row, the icons on a title page, the spotlight's buttons, the window's own buttons over a backdrop, and everything over a film were hard to see on many pictures (2026-12-25). Zen's quiet button is made for a page: it has no ground, and its icon is grey. Since 0.19.0 there's one rule for all of them, in `look.rs`:
 
 - **A backing of the app's own behind the button**: black at 66%, with a light hairline and Zen's radius. Buttons that belong together share one. The button on it is Zen's as it comes, so pointing at it, pressing it and one that can't be pressed look as they do elsewhere.
 - **The icon nearly white** (`ink`), through the colour that Zen's Button takes.
@@ -71,6 +80,8 @@ Measured on a fully white picture, icon or words against what's behind them (3 t
 | Player: time, title, Back | | 5.6, 9.0, 5.4 |
 | Title page and spotlight: places in the bar, facts | | 13.9, 5.4 |
 | Name on a card of Continue watching | 3.2 | 6.0 |
+
+Over a film since 0.19.1, with a snowy picture behind the glass: the bar's times 5.2 and its buttons 10.4.
 
 On black pictures the hairline shows where the button is. Looked at on white, black and busy pictures, at 2560 x 1440 and in small windows.
 
@@ -128,9 +139,15 @@ Checked on Linux: every mark, on dark, coloured and white posters; the menu, Und
 
 **The arrows** at a row's ends show while the pointer is over it. They take the click for themselves, and one that has come to its end stays, greyed out, until the pointer leaves it, so that a next press doesn't open the poster under it. Until 0.12.1 Next also pressed the card behind it, and crashed the app. What lies over something that can be pressed (arrows, the title bar, the small player, panels, toasts, menus) always keeps the click.
 
-**Order.** The addons' own, or one's own for an account with premium (0.18.0): *Rows* in Settings lists every catalog, to drag into order and to hide, for Board and for the search. It's the account's own setting, so the official apps follow.
+**Order.** The addons' own, or one's own for an account with premium (0.18.0): *Rows* in Settings lists every catalog, to drag into order and to hide, for Board and for the search. Each list is no taller than fits in the window and scrolls in its card, while a row is dragged near its edge too (0.19.1; `place::listed`, for AIOStreams' sources as well). Rows that read the same say more: what their addon calls them itself (`tmdb top`), or else where it is. It's the account's own setting, so the official apps follow.
 
-**The spotlight** (0.19.0, `spotlight.rs`). Up to six titles over Board's rows, each with its picture across the whole window, its name or lettering, the year, length, rating and genres, two lines of what it's about, and *Watch*, *More*, the library and the trailer. Core picks them, from the first catalog with films and the first with series or from up to three chosen in Settings, Rows, where it's also turned off, and where the catalogs it's from can lose their row. The title bar is clear over it.
+**The spotlight** (0.19.0, `spotlight.rs`). Up to six titles over Board's rows, each with its picture across the whole window, its name or lettering, the year, length, rating and genres, two lines of what it's about, and *Watch*, *More*, the library and the trailer. They're from the first catalog with films and the first with series, or from up to three chosen in Settings, Rows, where it's also turned off, and where the catalogs it's from can lose their row. The title bar is clear over it.
+
+*Titles without a large picture* (0.19.1). In 0.19.0 there was no spotlight at all if its catalogs sent posters alone: core leaves out every title without a `background` (*confirmed* in `merge_spotlight_items`), and some addons send no other (*inferred* for Stremio's own Trakt addon, with which it was missed: what that sends wasn't seen). Now `bridge/src/spotlight.rs` works out the titles from the catalogs that core has asked for:
+- A catalog that has large pictures is taken as it is. For one without any, the first six titles are asked about, all at once, as when their pages are opened: the first addon that has a large picture of one says the rest too. That's kept on disk like every answer.
+- With nothing chosen, a catalog that has nothing makes way for the next one on Board of its kind that was asked for.
+- Its place is held for 5 s at most while titles are asked about. Then it's what's there. Settings says under a chosen catalog why it isn't in there, and the log why there's no spotlight.
+- Signing in for the first time turned it off: core begins its settings anew then. It's turned on again.
 
 - It goes on by itself after nine seconds, and back at the last one, through Zen's `Carousel`. Not while it's pointed at, scrolled away, paused, behind a film or another window, or when Windows is set to show no animations.
 - Only the pictures of the one that shows and its neighbours are in memory.
@@ -213,7 +230,7 @@ All that's in the account's library, on a page (asked for on 2026-12-24). Built 
 ## Player
 
 - Picture edge to edge, black behind it. Controls on glass at the bottom, title at the top left, close and window buttons at the top right.
-- `PlayerBar` with `SeekBar`: play, 10 s back and on, volume; time and remaining; subtitles, audio, speed, episodes, fullscreen.
+- The bar over the film ([glass](#glass-over-a-film)): `SeekBar`, back and on, play, volume; subtitles, audio, speed, episodes, fullscreen.
 - Controls and pointer fade after 2.5 s still; any movement brings them back within a frame. They stay while a menu is open or it's paused.
 - Seeking shows the target time large; volume shows a small meter. No other pop-ups over the picture.
 - What opens over the picture opens at the right, 420 px wide, between the two bars, and the picture plays on beside it: the episodes, the subtitles, the sound.

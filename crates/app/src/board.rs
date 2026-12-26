@@ -42,6 +42,8 @@ pub struct Board {
     /// The last row in view, of `rows`.
     seen_to: usize,
     pub spotlight: Spotlight,
+    /// The catalogs that the spotlight is from have their row too.
+    repeats: bool,
 }
 
 /// A row of Board: one of Trakt's, which come first, or an addon's.
@@ -81,6 +83,7 @@ impl Board {
     fn shown(&self) -> Vec<usize> {
         (0..self.rows.len())
             .filter(|&at| !matches!(&self.rows[at].state, RowState::Ready(none) if none.is_empty()))
+            .filter(|&at| self.repeats || !self.spotlight.is_from(&self.rows[at].key))
             .collect()
     }
 }
@@ -88,10 +91,15 @@ impl Board {
 impl Root {
     pub fn read_board(&mut self) {
         self.marks.borrow_mut().clear();
-        let (rows, resumes, highlights) = self
-            .bridge
-            .read(|model| (model.board_rows(), model.resumes(), model.highlights()));
-        self.board.spotlight.read(highlights);
+        let (rows, resumes, repeats) = self.bridge.read(|model| {
+            (
+                model.board_rows(),
+                model.resumes(),
+                model.repeats_spotlight(),
+            )
+        });
+        self.board.repeats = repeats;
+        self.board.spotlight.read(&self.bridge);
         self.board.rows = keep_ready(&self.board.rows, rows);
         let seen = |title: &Title| {
             let left = self.bridge.read(|model| model.left(title));

@@ -8,7 +8,7 @@ use gpui::{
 };
 use player::Phase;
 
-use super::{BAR, Watch};
+use super::{Watch, bar::bar_place};
 use crate::frame::TOP;
 
 /// The controls go this long after the pointer stops.
@@ -76,8 +76,8 @@ impl Watch {
                             if this.pointer.replace(event.position) == Some(event.position) {
                                 return;
                             }
-                            let below = window.viewport_size().height - event.position.y;
-                            this.on_controls = event.position.y < px(TOP) || below < px(BAR);
+                            let at = event.position;
+                            this.on_controls = at.y < px(TOP) || bar_place(window).contains(&at);
                             this.pressed = event.pressed_button.is_some();
                             this.wake(cx);
                         });

@@ -9,7 +9,7 @@
 use stremio_core::types::{library::LibraryItem, resource::MetaItem};
 use stremio_watched_bitfield::{BitField8, WatchedBitField, WatchedField};
 
-use crate::{AppModel, Bridge, Title, choices::Finished, views::is_out};
+use crate::{AppModel, Bridge, Title, choices::Finished, views::is_out, watching::left};
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Marks {
@@ -123,11 +123,7 @@ pub(crate) fn all_seen(meta: &MetaItem, watched: &WatchedBitField) -> Option<boo
 pub(crate) fn seen(item: &LibraryItem, new: usize, stopped: bool, finished: &Finished) -> Seen {
     let state = &item.state;
     let begun = state.time_offset > 0 && !stopped;
-    let done = if begun && state.duration > 0 {
-        (state.time_offset as f64 / state.duration as f64) as f32
-    } else {
-        0.0
-    };
+    let done = if stopped { 0.0 } else { left(item).progress };
     let field = state.watched.as_ref();
     if item.r#type != "series" && field.is_none() {
         return match (begun, item.watched()) {

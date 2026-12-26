@@ -22,7 +22,7 @@ use super::{
     tracks::{Fitting, Key, Variant, in_words},
 };
 use crate::frame::TOP;
-use crate::look::{OnPicture, round, round_card};
+use crate::look::{round, round_card};
 use crate::tastes::{self, HasTastes};
 
 /// With the space beside it.
@@ -128,8 +128,6 @@ impl Watch {
                 .right(px(12.0))
                 .bottom(px(BAR + 12.0))
                 .w(px(PANEL - 12.0))
-                .rounded(round_card(cx))
-                .on_picture(cx)
                 .flex()
                 .flex_col()
                 .child(
@@ -152,6 +150,7 @@ impl Watch {
                         ),
                 )
                 .child(body)
+                .map(|panel| self.on_film(panel, round_card(cx), false, cx))
                 .into_any_element(),
         )
     }

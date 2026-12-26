@@ -51,6 +51,11 @@ pub trait OnPicture: Styled + Sized {
             .bg(black().opacity(0.8))
             .border_color(cx.theme().tokens.tint.color(0.14))
     }
+
+    /// Zen's glass as it comes, where mpv has the film soft behind it.
+    fn on_glass(self, cx: &App) -> Self {
+        self.glass(cx.theme())
+    }
 }
 
 impl<E: Styled> OnPicture for E {}
