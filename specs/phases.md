@@ -11,7 +11,7 @@ Prove the risky parts. A box is ticked once it was seen on the PC; what has been
 - [x] Sign in to Stremio; the account's addons load; Board shows catalogs with posters.
 - [x] One AIOStreams search returns, with resolution, HDR, audio, size and cached status parsed.
 - [ ] mpv plays a link in its own window with hardware decoding.
-- [ ] The app's see-through window sits on it, and the two stay together through move, resize, maximise, fullscreen and a monitor change. *Wine: yes, but for monitors.*
+- [ ] The film is in the app's window, and stays with it through move, resize, maximise, fullscreen and a monitor change. *Wine: its place and size, but for monitors.*
 - [ ] Memory and each addon's load time are measured from the first build, so there's a baseline (B1, B5). *Linux: yes, on the Speed page.*
 - [ ] Search results are merged by the rule in B2, with tests. *Tests: yes.*
 - [x] The window draws its own title bar (B4).

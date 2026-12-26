@@ -6,7 +6,7 @@ A ticked line was seen on the PC; the rest is for these steps to find out.
 
 The quickest way in, since 0.12.0 ([installer.md](installer.md)). It was made on Linux and tried under Wine, so each line is new.
 
-- [ ] Run `StremioZen-0.19.1-setup.exe`. Windows warns, as it isn't signed: *More info*, *Run anyway*. It asks for no administrator.
+- [ ] Run `StremioZen-0.20.0-setup.exe`. Windows warns, as it isn't signed: *More info*, *Run anyway*. It asks for no administrator.
 - [ ] The app opens, signed in, with your Board as it was.
 - [ ] The icon is sharp in the title of Alt+Tab, on the taskbar, in Start and in Installed apps, where the version is the setup's.
 - [ ] Play something: the picture shows with the controls over it.
@@ -53,11 +53,11 @@ Each line is something only the PC can tell. Write what you see beside it, or ju
 
 **In the taskbar, Alt+Tab and a dock** (0.16.0). For each: one Stremio Zen, with its name and icon, and a small picture that isn't empty.
 - [ ] On Board, with nothing playing.
-- [ ] While a film plays: the small picture is of the film, at most some seconds old. Also in fullscreen.
+- [ ] While a film plays: the small picture is of the film with its controls, and moves. Also in fullscreen.
 - [ ] Minimized while a film plays.
 - [ ] After closing the film.
 - [ ] If a dock still leaves it out on Board, the reason is in the dock: [player.md](player.md#as-other-programs-see-it) has what it can compare.
-- [ ] While a film plays, open another app over it and click Stremio Zen again: the picture and its buttons are together at once, and nothing shows between them.
+- [ ] While a film plays, open another app over it and click Stremio Zen again: the picture and its buttons are together at once.
 - [ ] Win+Ctrl+arrow to another virtual desktop while it plays: nothing of it is left there.
 
 **Trakt through your Stremio account** (0.16.0)
@@ -157,6 +157,14 @@ Each line is something only the PC can tell. Write what you see beside it, or ju
 - [ ] The account's menu has your profiles, with the official app's names and pictures. Change to another one: another library and Continue watching. The PIN is asked for where there's one.
 - [ ] Watch something in one. The other one, and its Trakt, know nothing of it.
 
+**The film in the app's window, and the sliders** (0.20.0). Nobody has seen the first yet, as only Windows can show it.
+- [ ] A film shows, with the bar, the panels and the title over it. If there's only black or the desktop, install 0.19.1 again: nothing is lost by that.
+- [ ] Drag an edge of the window while it plays: the picture goes along, without the desktop showing at the edges.
+- [ ] The small player in each corner, and picture in picture there and back, more than once.
+- [ ] Close the app with its cross while a film plays: it goes at once, and *Resume* knows where.
+- [ ] An HDR film is as bright as before, and with hardware decoding (Speed, picture and details).
+- [ ] The time bar and the volume are thin lines that grow under the pointer, with the time in a bubble over the bar.
+
 **The spotlight, the player's bar and what's left of an episode** (0.19.1)
 - [ ] With Trakt's Recommendations chosen in Settings, Rows, the spotlight shows. If not, that page says why under the catalog.
 - [ ] The bar over a film is a pane of glass: the film is soft behind it and moves with it. It fades in and out without a jump, in fullscreen too, and with an HDR film.
@@ -181,7 +189,7 @@ Each line is something only the PC can tell. Write what you see beside it, or ju
 - [ ] Play. The picture shows, with the controls over it.
 - [ ] Drag the window, resize it, maximize it, press F for fullscreen and Esc to leave. The picture and the controls never come apart, and nothing flashes.
 - [ ] Move it to another monitor, if there is one.
-- [ ] Minimize, restore and maximize: the picture and the controls go and come together, at once (0.16.0).
+- [ ] Minimize, restore and maximize: the picture and the controls go and come as one, with Windows' own animation (0.20.0).
 - [ ] HDR looks as it does in the official app.
 - [ ] `log.txt` says `decoded by d3d11va` after playing something.
 - [ ] Closing the window ends the program.

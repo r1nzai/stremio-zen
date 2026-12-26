@@ -1,6 +1,6 @@
 # Design
 
-Built from Zen v0.58.0 for GPUI, in Zen's own look: dark glass, hairline borders that catch the pointer's light, one accent. The artwork brings the colour; the interface stays quiet around it.
+Built from Zen v0.59.0 for GPUI, in Zen's own look: dark glass, hairline borders that catch the pointer's light, one accent. The artwork brings the colour; the interface stays quiet around it.
 
 ## Principles
 
@@ -60,7 +60,8 @@ Asked for on 2026-12-26: the player's bar more modern, of glass and with a glow,
 
 - **The bar** was a strip along the whole foot of the window. It's a pane now, Zen's `Card` as it comes, 20 px from the edges and 1240 px wide at most: where it is along the top, and under that the volume, the ways through the film around a play button of Zen's first kind, which glows, and what's chosen. Its edge lights up near the pointer, as every card's does.
 - **The panels, *Up next*, *Skip intro*, the small player's buttons and picture in picture's** are of the same glass.
-- **What's real:** the blur is. mpv does it, in its own window and in the same step as each frame, with whatever plays, paused or not ([player.md](player.md#glass)). Tint, edges and glow are Zen's. It doesn't take the one window.
+- **What's real:** the blur is. mpv does it, in its own window and in the same step as each frame, with whatever plays, paused or not ([player.md](player.md#glass)). Tint, edges and glow are Zen's.
+- **The sliders** are Zen 0.59.0's (0.20.0): a thin line at rest that grows under the pointer, sprung, and over the time bar a bubble with the time under the pointer. The bubble is Zen's popup, dark enough by itself over a snowy film, so the film needn't be soft behind it. The mark for the volume's 100% is below its track, which would hide it as it grows.
 - **What isn't there:** black beside the picture has nothing to shine through, so a wide film's bar is plain dark glass as far as it lies on that.
 
 ### Buttons over pictures
@@ -270,7 +271,7 @@ If the display that the window was on is gone, it opens in the middle of the mai
 
 ## From Zen, and from us
 
-In Zen v0.58.0 (*confirmed* in its exports): Header, Toolbar, Carousel, Card, Badge, Pills, Segmented, Select, Menu, ContextMenu, Popover, Tooltip, Dialog, ConfirmDialog, Alert, Toaster, Skeleton, EmptyState, VirtualList and `virtual_rows`, PlayerBar, SeekBar, Slider, ProgressRing, Spinner, Kbd, CommandPalette, Input, Toggle, ThemeSettings, PageTransition, Motion, ImageViewer.
+In Zen v0.59.0 (*confirmed* in its exports): Header, Toolbar, Carousel, Card, Badge, Pills, Segmented, Select, Menu, ContextMenu, Popover, Tooltip, Dialog, ConfirmDialog, Alert, Toaster, Skeleton, EmptyState, VirtualList and `virtual_rows`, PlayerBar, SeekBar, Slider, ProgressRing, Spinner, Kbd, CommandPalette, Input, Toggle, ThemeSettings, PageTransition, Motion, ImageViewer.
 
 Ours, app-specific: poster card, continue-watching card, stream row, episode row, details hero, player overlay.
 

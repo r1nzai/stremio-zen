@@ -4,8 +4,8 @@ use std::collections::HashMap;
 
 use bridge::{Plugin, PluginList, addon_link, look_at};
 use gpui::{
-    AnyElement, App, ClipboardItem, Context, FontWeight, IntoElement, ScrollHandle, SharedString,
-    Window, div, prelude::*, px, size,
+    AnyElement, App, ClipboardItem, ClipboardKind, Context, FontWeight, IntoElement, ScrollHandle,
+    SharedString, Window, div, prelude::*, px, size,
 };
 use zen::{
     ActiveTheme, Alert, Badge, BadgeVariant, Button, ButtonSize, ButtonTone, ButtonVariant, Card,
@@ -525,7 +525,10 @@ impl Root {
                             .label(format!("Copy the link of {}", plugin.name()))
                             .child(Icon::path("link.svg").size(px(16.0)))
                             .on_click(move |_, window, cx| {
-                                cx.write_to_clipboard(ClipboardItem::new_string(link.to_string()));
+                                cx.write_clipboard(
+                                    ClipboardKind::Standard,
+                                    ClipboardItem::new_string(link.to_string()),
+                                );
                                 let copied = Toast::new("Link copied");
                                 let copied = if own {
                                     copied.description(

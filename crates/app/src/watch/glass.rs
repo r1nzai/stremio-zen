@@ -1,6 +1,6 @@
 //! What lies over the film: Zen's glass, with the picture soft behind it. Zen blurs what the app
-//! draws itself; the film is mpv's, in a window below, so mpv is told where the glass is and does
-//! that part (`player/src/glass.rs`). Without an mpv that can, it's darker instead.
+//! draws itself. The film is what mpv draws, so mpv is told where the glass is and does that part
+//! (`player/src/glass.rs`). Without an mpv that can, it's darker instead.
 
 use std::{
     cell::RefCell,

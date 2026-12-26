@@ -1,6 +1,6 @@
 # Progress
 
-**Phase 1, the spike.** Version 0.19.1. Last updated 2026-12-26.
+**Phase 1, the spike.** Version 0.20.0. Last updated 2026-12-26.
 
 The spike runs on the PC. Seen there in screenshots on 2026-12-24: the window with its own title bar, Board with real addons and posters, Continue Watching, a series with its episodes, and releases from a real AIOStreams. Films have been played there since: the controls, the audio and subtitle menus and the volume work. **Not told yet: how the picture itself behaves**, and everything else in [WINDOWS.md](WINDOWS.md).
 
@@ -29,7 +29,7 @@ Seen working on Linux, with the made-up addons of `tools/demo.py`, unless it say
 - **Subtitles, sound, playback.** From the file, AIOStreams, addons and one's own files; timing by hand, by ear and by itself; look; sound tracks; speed; what plays. Tried on a made-up film with synthetic speech.
 - **Skip intro, recap and credits**, for premium accounts only. Tried with a made-up Stremio.
 - **The small player.** Back while something plays puts it in a corner. Drag it, size it, browse behind it.
-- **The two windows.** mpv's lies under the app's, all of it or just the small player's part, and stays exactly there. To other programs the app is one ordinary window, whatever plays ([player.md](player.md#as-other-programs-see-it)). Tested under Wine.
+- **The film in the app's window**, all of it or just the small player's part, under what GPUI draws ([player.md](player.md#the-film-in-the-apps-window)). Its place and size tested under Wine; how it looks is for the PC.
 - **Pictures.** Decoded at the size shown; 64 MB in memory at most, 300 MB on disk.
 - **Speed page.** Memory, start, addon times, AIOStreams' time and the time to a picture.
 - `tools/measure.ps1` for both apps. *Never run.*
@@ -85,7 +85,7 @@ Seen working on Linux, with the made-up addons of `tools/demo.py`, unless it say
 | Addons, and most pages of Settings, were hard to read and badly laid out: one layout for all of them ([design.md](design.md#settings-and-the-like)) | 0.16.0 |
 | Nothing about the trouble with Local Files ([addons.md](addons.md)). 0.16.0 claimed it and still showed it on a title's releases | 0.16.1 |
 | The app shows in docks while it's open, and not as an empty window in Alt+Tab: one window without an owner, and stills of the film ([player.md](player.md#as-other-programs-see-it)). *The PC has the last word* | 0.16.0 |
-| The video and the app change together on minimizing, maximizing and resizing: both at once now, while something plays ([player.md](player.md#moving-together-and-one-window)) | 0.16.0 |
+| The video and the app change together on minimizing, maximizing and resizing: both at once now, while something plays ([player.md](player.md#moving-together)) | 0.16.0 |
 | Found on the way: at 2560 x 1440 the Calendar left a third of the window empty | 0.16.0 |
 | Updates with a progress bar in the app, and no terminal: the app updates itself, with a bar, a ring on other pages, Cancel, and the reason when it fails ([updates.md](updates.md#in-the-app-without-a-terminal)). The update *to* this version is still started by the one before, with its terminal | 0.16.2 |
 | After the last episode, back to its page, with it marked as watched: for films too ([player.md](player.md#episodes-and-up-next)) | 0.17.0 |
@@ -110,6 +110,8 @@ Seen working on Linux, with the made-up addons of `tools/demo.py`, unless it say
 | Rows with the same name say what tells them apart | 0.19.1 |
 | The player's bar more modern, of glass and with a glow: a floating pane, with the film really soft behind it ([design.md](design.md#glass-over-a-film)) | 0.19.1 |
 | Marked as watched, an episode gave its minutes left to the next one ([player.md](player.md#where-it-was-left)) | 0.19.1 |
+| Sliders more modern and fluid: Zen 0.59.0's, for the time, the volume and in Settings ([design.md](design.md#glass-over-a-film)) | 0.20.0 |
+| The film and the app move as one when minimizing, maximizing and sizing: the film is in the app's own window ([player.md](player.md#moving-together)). *The PC has the last word* | 0.20.0 |
 
 ## What the review of 0.19.1 found
 
@@ -135,13 +137,13 @@ Built in 0.18.0. Seen on Linux with the made-up addons and account, unless it sa
 ## Next
 
 1. Trying what's new since 0.1.0 on the PC, and measuring both apps ([WINDOWS.md](WINDOWS.md)).
-2. From that: keep the two windows, or the one-line change in the GPUI fork ([player.md](player.md)); and tighten the targets in [00-bar.md](00-bar.md).
+2. From that: tighten the targets in [00-bar.md](00-bar.md).
 3. Everything asked for was to reach the PC in one version. So `main` went from 0.5.1 to 0.11.1 at once, with every row above without "phase 8". All of it is built and was tried together on 2026-12-24: on Linux, hundreds of random keys and clicks while playing, and the player opened and closed ten times over without memory growing; and under Wine every test but those that need libmpv, and the one that reads the process's memory, which Wine doesn't tell. 
 4. **The installer went first**, in 0.12.0, and the rest reached the installed copy together as 0.13.0: Discover, Settings, addons, streams from other addons. Tried together on 2026-12-24: about 1,500 random clicks and keys over all pages on Linux and more on the Windows build under Wine, without a crash.
    0.15.0, with AIOStreams' settings, the calendar and picture in picture, had about 1,000 random clicks and keys on Linux and as many with the Windows build under Wine, a fifth of them with the small window out. 0.16.0 had about 700 on Linux and 250 with the Windows build. 0.18.0 had about 460 on Linux and 260 with the Windows build, the new keys and sizes among them, and a film played with everything at 125%. 0.19.0 had about 600 on Linux and 220 with the Windows build. 0.19.1 had about 460 on Linux and 350 with the Windows build, more than half of them in the player with its glass.
 5. Watching something with 0.16.0 or later on the PC, and it's checked that Trakt has it once. An own Trakt app only for what it adds.
 6. Settings, AIOStreams with the password of a real one, once. Then the same for the made-up AIOStreams.
-7. The video and the rest of the app are to move as one when the window is minimized, maximized or sized. Since 0.16.0 neither animates while something plays. The real answer is one window. The GPUI fork has the line for it since `caabd72`, but Zen 0.58.0 still pins `a5c5dc39` from before it, and the app has to use the GPUI that Zen uses. So it waits for a Zen version that pins the newer one ([player.md](player.md#moving-together-and-one-window)).
+7. The film in the app's own window (0.20.0) on the PC: that it shows, under the controls, and moves with them ([WINDOWS.md](WINDOWS.md)). It can't be seen anywhere else.
 8. Phase 2's leftovers and polish: Windows' media keys and panel, a clock in the player, and whatever still loses to the official app.
 9. Every version's changes are reviewed before they go out ([review.md](review.md)). The whole of the code was, for 0.17.3.
 
@@ -178,17 +180,19 @@ All of it is in 0.17.3.
 
 The finished build on the Linux machine, with the made-up addons and no graphics card, on 2026-12-25 and 26. Work is what the app's own thread used in 10 s, of 10 s.
 
-| What | 0.17.1 | 0.17.3 | 0.18.0 | 0.19.0 | 0.19.1 |
-| --- | --- | --- | --- | --- | --- |
-| Start to the first frame, Board's rows already in it (the middle of three) | 0.16 s | 0.17 s | 0.16 s | 0.16 s | 0.15 s |
-| Memory, idle on Board | 120 to 133 MB | 133 MB | 140 MB | 130 MB | 141 MB |
-| Memory, playing a 720p file of 450 MB, picture not drawn. Up to 225 MB of it is read ahead | 519 MB | 516 MB | 490 MB | 493 MB | 510 MB |
-| Work, idle on Board | 0.8 s | 0.9 s | 0.7 s | 0.8 s | 0.7 s |
-| A series with 300 episodes a season: memory | 222 MB | 168 MB | 142 MB | 90 MB, opened by a link | not measured |
-| Its page: work | 2.0 s | 0.4 s | 0.4 s | 0.4 s | not measured |
-| The player's list of its episodes: work | 2.3 s | 1.0 s | 0.7 s | not measured | not measured |
+| What | 0.17.1 | 0.17.3 | 0.18.0 | 0.19.0 | 0.19.1 | 0.20.0 |
+| --- | --- | --- | --- | --- | --- | --- |
+| Start to the first frame, Board's rows already in it (the middle of three) | 0.16 s | 0.17 s | 0.16 s | 0.16 s | 0.15 s | 0.15 s |
+| Memory, idle on Board | 120 to 133 MB | 133 MB | 140 MB | 130 MB | 141 MB | 125 MB |
+| Memory, playing a 720p file of 450 MB, picture not drawn. Up to 225 MB of it is read ahead | 519 MB | 516 MB | 490 MB | 493 MB | 510 MB | 482 MB |
+| Work, idle on Board | 0.8 s | 0.9 s | 0.7 s | 0.8 s | 0.7 s | 0.6 s |
+| A series with 300 episodes a season: memory | 222 MB | 168 MB | 142 MB | 90 MB, opened by a link | not measured | not measured |
+| Its page: work | 2.0 s | 0.4 s | 0.4 s | 0.4 s | not measured | not measured |
+| The player's list of its episodes: work | 2.3 s | 1.0 s | 0.7 s | not measured | not measured | not measured |
 
 0.19.0 was measured again beside 0.19.1 and had 141 MB idle on Board too. What the glass over a film costs is in [player.md](player.md#glass).
+
+While a film plays, the app's own thread worked 0.25 s of 10 s with the bar hidden, and 0.35 s with it shown, in 0.20.0 as in 0.19.1: the new sliders cost nothing that can be measured.
 
 Beside the clock, with the window closed, 0.19.0 takes 26 MB in all and no work that can be measured in 20 s.
 
@@ -233,7 +237,7 @@ After playing, Linux's allocator keeps what mpv gave back, so the figure stays u
 
 ## Zen gaps
 
-General parts the app needs that Zen for GPUI v0.58.0 doesn't export. They're made here for now.
+General parts the app needs that Zen for GPUI v0.59.0 doesn't export. They're made here for now.
 
 - A remote image with a disk cache, a placeholder and a fallback (the Compose library has one). Here: `art.rs`.
 - A row that scrolls sideways with arrows, draws only what's in view and doesn't snap. `Carousel` draws every slide. Here: `shelf.rs`.
@@ -252,7 +256,7 @@ In GPUI: no way to hide the pointer until it moves, and none to keep a window's 
 
 ## Changes since the feasibility study
 
-- Zen went from 0.30.1 to 0.58.0, and its GPUI pin from `fc82fa25` to `a5c5dc39`.
+- Zen went from 0.30.1 to 0.59.0, and its GPUI pin from `fc82fa25` to `f9747ed7`.
 - stremio-core went to 0.72.0, which keeps a new optional `badges` list on streams. AIOStreams' own parsed data is still dropped, and AIOStreams doesn't send badges.
 - stremio-shell-ng now has a GPL-3.0 licence.
 - AIOStreams' `requiredFields` drops results; the study described it as choosing fields.
