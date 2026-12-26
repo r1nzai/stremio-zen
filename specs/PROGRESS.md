@@ -111,6 +111,10 @@ Seen working on Linux, with the made-up addons of `tools/demo.py`, unless it say
 | The player's bar more modern, of glass and with a glow: a floating pane, with the film really soft behind it ([design.md](design.md#glass-over-a-film)) | 0.19.1 |
 | Marked as watched, an episode gave its minutes left to the next one ([player.md](player.md#where-it-was-left)) | 0.19.1 |
 
+## What the review of 0.19.1 found
+
+- The panels beside a film, *Up next* and *Skip intro* stood 12 and 24 px from the window's edge and the new bar 20: all of them 20 now.
+
 ## What the review of 0.19.0 found
 
 - An answer that was asked for before the profile was changed could still land with the next one: releases from the other's addons, a season marked in the wrong history, AIOStreams' state, an own Trakt app. Each question remembers now for whom it was.

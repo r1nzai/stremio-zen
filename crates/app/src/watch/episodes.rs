@@ -14,6 +14,7 @@ use zen::{
 
 use super::{
     BAR, Happened, Watch,
+    bar::ROUND_IT,
     side::{PANEL, Side},
 };
 use crate::{
@@ -402,7 +403,7 @@ impl Watch {
                 .id("up-next")
                 .occlude()
                 .absolute()
-                .right(px(24.0 + aside))
+                .right(px(ROUND_IT + aside))
                 .bottom(px(BAR + 24.0))
                 .w(px(440.0))
                 .p(px(12.0))

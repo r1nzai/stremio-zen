@@ -18,6 +18,7 @@ use zen::{
 
 use super::{
     BAR, Watch,
+    bar::ROUND_IT,
     episodes::Panel,
     tracks::{Fitting, Key, Variant, in_words},
 };
@@ -125,9 +126,9 @@ impl Watch {
                 .occlude()
                 .absolute()
                 .top(px(TOP + 8.0))
-                .right(px(12.0))
+                .right(px(ROUND_IT))
                 .bottom(px(BAR + 12.0))
-                .w(px(PANEL - 12.0))
+                .w(px(PANEL - ROUND_IT))
                 .flex()
                 .flex_col()
                 .child(
