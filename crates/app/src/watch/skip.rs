@@ -6,7 +6,7 @@ use gpui::{AnyElement, Context, IntoElement, black, div, prelude::*, px};
 use player::{Chapter, Phase};
 use zen::{Button, ButtonSize, ButtonVariant, Icon, IconName};
 
-use super::{BAR, Watch, bar::ROUND_IT, glass::Is, side::PANEL};
+use super::{BAR, Watch, bar::ROUND_IT, side::PANEL};
 use crate::look::{round, tint};
 
 /// The button shows by itself this long, and after that with the bar.
@@ -238,7 +238,7 @@ impl Watch {
                 } else {
                     black().opacity(0.8)
                 })
-                .child(self.pane(round(cx), Is::There))
+                .child(self.pane(round(cx), false))
                 .child(
                     Button::new("skip-part")
                         .variant(ButtonVariant::Outline)

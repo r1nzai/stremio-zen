@@ -159,7 +159,7 @@ Each line is something only the PC can tell. Write what you see beside it, or ju
 
 **The clearer glass** (0.20.1)
 - [ ] The bar is clear glass: the film's colours show in it, and bend at its edge. The words can be read over a bright scene.
-- [ ] A wide film, with black above and below: the bar has the film's colours there too, and the black beside it stays black as the bar comes and goes, playing and paused.
+- [ ] A wide film, with black above and below (0.20.2): the bar on the black is dark glass, with nothing of the film in it. Where the film ends under the bar, there's no line.
 - [ ] *Drawn by* in Speed, picture and details says `gpu-next by d3d11`.
 - [ ] With the bar hidden, the arrows seek and change the volume with only a line at the top. The bar stays away.
 

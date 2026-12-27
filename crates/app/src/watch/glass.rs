@@ -4,7 +4,7 @@
 //! mpv that can, it's darker instead.
 
 use std::{
-    cell::{Cell, RefCell},
+    cell::RefCell,
     time::{Duration, Instant},
 };
 
@@ -14,15 +14,11 @@ use gpui::{
 };
 use player::Pane;
 
-use super::{
-    FADE, Watch,
-    beside::{Beside, Fill},
-    light::Lights,
-};
+use super::{FADE, Watch, light::Lights};
 use crate::look::OnPicture;
 
 /// As soft as Zen's own `glass_blur`.
-pub(super) const BLUR: f32 = 18.0;
+const BLUR: f32 = 18.0;
 
 /// The panes there are, from one frame to the next.
 #[derive(Default)]
@@ -31,22 +27,7 @@ pub(super) struct Glass {
     now: RefCell<Vec<Pane>>,
     told: RefCell<player::Glass>,
     fades: RefCell<Fade>,
-    /// What the black beside the picture has in it.
-    pub(super) fill: RefCell<Fill>,
-    /// Where the bar is, to its edges.
-    pub(super) bar: Cell<Bounds<Pixels>>,
     pub(super) lights: Lights,
-}
-
-/// What a pane is.
-#[derive(Clone, Copy, PartialEq)]
-pub(super) enum Is {
-    /// There by itself, for as long as it's drawn.
-    There,
-    /// One of the controls: it fades with them.
-    Control,
-    /// The bar, which can have mpv's picture behind it beside the film too.
-    TheBar,
 }
 
 impl Glass {
@@ -92,25 +73,15 @@ impl Fade {
 }
 
 impl Watch {
-    /// Begins a frame. `seen` is whether the controls are to show, and `beside` the black that
-    /// they'd lie on.
-    pub(super) fn new_glass(
-        &self,
-        seen: bool,
-        beside: Option<Beside>,
-        window: &Window,
-        cx: &Context<Self>,
-    ) {
+    /// Begins a frame. `seen` is whether the controls are to show.
+    pub(super) fn new_glass(&self, seen: bool, window: &Window, cx: &Context<Self>) {
         self.glass.now.borrow_mut().clear();
         let mut fades = self.glass.fades.borrow_mut();
         fades.turn(if seen { 1.0 } else { 0.0 });
         if cx.reduce_motion() {
             fades.since = None;
         }
-        let (there, moves) = fades.now();
-        drop(fades);
-        let fills = self.fill_beside(beside.filter(|_| there > 0.0), window.scale_factor());
-        if moves || fills {
+        if fades.now().1 {
             window.request_animation_frame();
         }
     }
@@ -126,20 +97,17 @@ impl Watch {
         } else {
             element.on_picture(cx)
         };
-        element.child(self.pane(round, if fades { Is::Control } else { Is::There }))
+        element.child(self.pane(round, fades))
     }
 
     /// Has the film soft behind what this is put in.
-    pub(super) fn pane(&self, round: Pixels, what: Is) -> impl IntoElement + use<> {
+    pub(super) fn pane(&self, round: Pixels, fades: bool) -> impl IntoElement + use<> {
         let (glass, has_glass) = (self.glass.clone(), self.state.has_glass);
         canvas(
             move |bounds, window, _| {
                 let scale = window.scale_factor();
                 let device = |length: Pixels| f32::from(length) * scale;
-                let seen = if what == Is::There { 1.0 } else { glass.seen() };
-                if what == Is::TheBar {
-                    glass.bar.set(bounds);
-                }
+                let seen = if fades { glass.seen() } else { 1.0 };
                 glass.now.borrow_mut().push(Pane {
                     x: device(bounds.left()),
                     y: device(bounds.top()),
@@ -147,7 +115,6 @@ impl Watch {
                     height: device(bounds.size.height),
                     round: device(round),
                     seen,
-                    beside: what == Is::TheBar && glass.fill.borrow().is_there(),
                 });
             },
             move |bounds, _, window, _| {

@@ -8,7 +8,7 @@ use player::{LOUDEST, Phase};
 use subtitles::language;
 use zen::{Button, ButtonSize, ButtonVariant, Card, Icon, IconName, SeekBar, Slider, Tooltip};
 
-use super::{BAR, Watch, glass::Is, light::Lit, side::Side, tracks::sound_in_short};
+use super::{BAR, Watch, light::Lit, side::Side, tracks::sound_in_short};
 use crate::{
     frame::hint,
     look::{ink, round_card, tint},
@@ -126,7 +126,7 @@ impl Watch {
                 true => card.border_0().bg(tint()),
                 false => card.bg(black().opacity(0.8)),
             })
-            .child(self.pane(round_card(cx), Is::TheBar))
+            .child(self.pane(round_card(cx), true))
             .child(self.light(cx))
             .child(
                 div()

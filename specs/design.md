@@ -62,8 +62,8 @@ Asked for on 2026-12-26: the player's bar more modern, of glass and with a glow,
 - **The glass** (`look.rs`, `watch/glass.rs`): the film behind it soft by Zen's 18 px, its colours a little stronger and what's bright held back, under a grey tint of 30%. A white film becomes a grey of 35%, on which words can be read; a dark one keeps nearly all its light.
 - **It bends the film** within 14 px of its edge, as thick glass with a round edge does: there the film is taken from up to 24 px further in, and is nearly sharp and a little brighter. A line of light runs round it, brighter above.
 - **The coloured parts light it** (`watch/light.rs`): the play button, and what's filled of the timeline and the volume, each with a soft light in Zen's glow colour that moves with it, also while it's dragged. Kept faint: no neon, no coloured edge and no colour fringes, which were turned down in a drawing.
-- **Over the black beside a wide film** there's nothing to be soft. mpv puts its own picture there, enlarged to fill the window and soft, and everything but the glass is covered with black again ([player.md](player.md#over-the-black-beside-a-film)). So the bar has the film's colours there too. It bends nothing there, as only black is beside it.
-- **The panels, *Up next*, *Skip intro*, the small player's buttons and picture in picture's** are of the same glass. Where they lie on the black beside a film they're plain.
+- **It shows only what's really behind it.** Beside a wide film that's black, so there the glass is dark, with the light on its edge and that of its coloured parts. Where the film ends under the bar, it goes over into the dark within 36 px. 0.20.1 had mpv put the film there, enlarged and soft: a bright window showed in the bar beside where it was in the film, and looked like a fault. Any piece of the film there would, with black between it and the film.
+- **The panels, *Up next*, *Skip intro*, the small player's buttons and picture in picture's** are of the same glass.
 - **Words**: Zen's grey can't be read on it over a white film, so what lies on it has a theme of its own (Zen's `Themed`) in which that grey is lighter. The app's own words there take `quiet` from `look.rs`.
 - **The sliders** are Zen 0.59.0's (0.20.0): a thin line at rest that grows under the pointer, sprung, and over the time bar a bubble with the time under the pointer. The bubble is Zen's popup, dark enough by itself over a snowy film, so the film needn't be soft behind it. The mark for the volume's 100% is below its track, which would hide it as it grows.
 
@@ -85,7 +85,7 @@ Measured on a fully white picture, icon or words against what's behind them (3 t
 | Title page and spotlight: places in the bar, facts | | 13.9, 5.4 |
 | Name on a card of Continue watching | 3.2 | 6.0 |
 
-Over a film, with a snowy picture behind the clearer glass of 0.20.1: the bar's times 5.1 and its buttons 5.6. On the glass of a wide film, where it's brightest, 4.6 and 5.1.
+Over a film, with a snowy picture behind the clearer glass of 0.20.1: the bar's times 5.1 and its buttons 5.6.
 
 On black pictures the hairline shows where the button is. Looked at on white, black and busy pictures, at 2560 x 1440 and in small windows.
 

@@ -95,12 +95,9 @@ impl Render for Watch {
             && failed.is_none();
         let controls = self.controls || covered || failed.is_some();
         let seen = if controls { 1.0 } else { 0.0 };
-        let shows = !covered && failed.is_none();
-        let beside = self.under_the_bar(window).filter(|_| shows);
-        self.new_glass(controls, beside, window, cx);
+        self.new_glass(controls, window, cx);
         let lifted = if controls && !covered {
-            let up = px(BAR + 12.0).max(self.above_the_black(window) + px(4.0));
-            f64::from(up) / f64::from(view.height) * 100.0
+            (f64::from(BAR) + 12.0) / f64::from(view.height) * 100.0
         } else {
             0.0
         };
@@ -190,7 +187,6 @@ impl Render for Watch {
                     .child(still)
                     .child(div().absolute().inset_0().bg(black().opacity(0.55)))
             }))
-            .children(self.cover_beside(cx))
             .child(
                 div()
                     .id("picture")

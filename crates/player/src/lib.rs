@@ -10,7 +10,7 @@ mod state;
 pub mod window;
 
 pub use ffi::{Library, MissingLibrary};
-pub use glass::{BESIDE, Glass, PANES, Pane};
+pub use glass::{Glass, PANES, Pane};
 pub use hear::{Ear, LEVEL_EACH};
 pub use player::{LOUDEST, Look, Media, Options, Player, Scale};
 pub use state::{Chapter, Failure, Phase, State, Track, TrackKind};

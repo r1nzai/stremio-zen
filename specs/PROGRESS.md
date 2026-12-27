@@ -1,6 +1,6 @@
 # Progress
 
-**Phase 1, the spike.** Version 0.20.1. Last updated 2026-12-27.
+**Phase 1, the spike.** Version 0.20.2. Last updated 2026-12-27.
 
 The spike runs on the PC. Seen there in screenshots on 2026-12-24: the window with its own title bar, Board with real addons and posters, Continue Watching, a series with its episodes, and releases from a real AIOStreams. Films have been played there since: the controls, the audio and subtitle menus and the volume work. **Not told yet: how the picture itself behaves**, and everything else in [WINDOWS.md](WINDOWS.md).
 
@@ -112,14 +112,14 @@ Seen working on Linux, with the made-up addons of `tools/demo.py`, unless it say
 | Marked as watched, an episode gave its minutes left to the next one ([player.md](player.md#where-it-was-left)) | 0.19.1 |
 | Sliders more modern and fluid: Zen 0.59.0's, for the time, the volume and in Settings ([design.md](design.md#glass-over-a-film)) | 0.20.0 |
 | The film and the app move as one when minimizing, maximizing and sizing: the film is in the app's own window ([player.md](player.md#moving-together)). The film shows there on the PC, with the bar over it | 0.20.0 |
-| The bar didn't look like glass: clearer, the film bent at its edge, light from its coloured parts, and a wide film's colours in it over the black ([design.md](design.md#glass-over-a-film)) | 0.20.1 |
+| The bar didn't look like glass: clearer, the film bent at its edge, and light from its coloured parts ([design.md](design.md#glass-over-a-film)) | 0.20.1 |
 | Seeking or changing the volume with the arrows doesn't bring a hidden bar back ([player.md](player.md#the-bar-and-the-pointer)) | 0.20.1 |
+| On a wide film the bar had a piece of the film in the wrong place: over black it's dark glass now ([design.md](design.md#glass-over-a-film)) | 0.20.2 |
 
 ## What the review of 0.20.1 found
 
 Before it went out:
 
-- An mpv older than the one we ship may know the option for the black beside a film and not its soft picture. It's asked for just that now.
 - The clearer glass relies on mpv holding back what's bright. A shader that a graphics card doesn't take would have left white words on a white film: the panes go dark then.
 - Panels beside a wide film had a hard line where the picture ends.
 - The light round the bar's coloured parts was drawn while the bar was hidden, which took a third more work with nothing to see.
@@ -233,7 +233,6 @@ After playing, Linux's allocator keeps what mpv gave back, so the figure stays u
 - On Windows: what the unticked lines of [WINDOWS.md](WINDOWS.md) ask, and the test above under Wine isn't Windows. Updating, the menus and the small player haven't run there.
 - The Windows build made on Linux has run under Wine only, and there with a GPUI changed for it: Wine lacks parts of Windows that GPUI needs.
 - HDR and hardware decoding.
-- The app and mpv together over a wide film, with mpv filling the black under the bar: each was seen by itself, and laid over the other by hand.
 - Start caching with a real debrid service: through one addon's link the torrent came into the service's list, through another's it didn't, though that addon's answer hadn't been understood as a refusal ([aiostreams.md](aiostreams.md#what-isnt-cached)). What each addon answers, and whether AIOStreams' `library` mark comes in time, is for the PC and its log.
 - Trakt: nothing has been said to the real one yet, nor to Stremio for it.
 - Alt+Tab, the taskbar and docks on Windows: Wine has none of them.

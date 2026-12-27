@@ -9,7 +9,6 @@ mod about;
 mod acts;
 mod awake;
 mod bar;
-mod beside;
 mod episodes;
 mod glass;
 mod light;
