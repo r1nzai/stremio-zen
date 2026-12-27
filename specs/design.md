@@ -85,7 +85,7 @@ Measured on a fully white picture, icon or words against what's behind them (3 t
 | Title page and spotlight: places in the bar, facts | | 13.9, 5.4 |
 | Name on a card of Continue watching | 3.2 | 6.0 |
 
-Over a film since 0.19.1, with a snowy picture behind the glass: the bar's times 5.2 and its buttons 10.4.
+Over a film, with a snowy picture behind the clearer glass of 0.20.1: the bar's times 5.1 and its buttons 5.6. On the glass of a wide film, where it's brightest, 4.6 and 5.1.
 
 On black pictures the hairline shows where the button is. Looked at on white, black and busy pictures, at 2560 x 1440 and in small windows.
 
