@@ -122,6 +122,7 @@ Before it went out:
 - An mpv older than the one we ship may know the option for the black beside a film and not its soft picture. It's asked for just that now.
 - The clearer glass relies on mpv holding back what's bright. A shader that a graphics card doesn't take would have left white words on a white film: the panes go dark then.
 - Panels beside a wide film had a hard line where the picture ends.
+- The light round the bar's coloured parts was drawn while the bar was hidden, which took a third more work with nothing to see.
 - A test of the updater looked for the end of a process too early on a busy machine, and failed now and then.
 
 ## What the review of 0.19.1 found
@@ -191,19 +192,19 @@ All of it is in 0.17.3.
 
 The finished build on the Linux machine, with the made-up addons and no graphics card, on 2026-12-25 and 26. Work is what the app's own thread used in 10 s, of 10 s.
 
-| What | 0.17.1 | 0.17.3 | 0.18.0 | 0.19.0 | 0.19.1 | 0.20.0 |
-| --- | --- | --- | --- | --- | --- | --- |
-| Start to the first frame, Board's rows already in it (the middle of three) | 0.16 s | 0.17 s | 0.16 s | 0.16 s | 0.15 s | 0.15 s |
-| Memory, idle on Board | 120 to 133 MB | 133 MB | 140 MB | 130 MB | 141 MB | 125 MB |
-| Memory, playing a 720p file of 450 MB, picture not drawn. Up to 225 MB of it is read ahead | 519 MB | 516 MB | 490 MB | 493 MB | 510 MB | 482 MB |
-| Work, idle on Board | 0.8 s | 0.9 s | 0.7 s | 0.8 s | 0.7 s | 0.6 s |
-| A series with 300 episodes a season: memory | 222 MB | 168 MB | 142 MB | 90 MB, opened by a link | not measured | not measured |
-| Its page: work | 2.0 s | 0.4 s | 0.4 s | 0.4 s | not measured | not measured |
-| The player's list of its episodes: work | 2.3 s | 1.0 s | 0.7 s | not measured | not measured | not measured |
+| What | 0.17.1 | 0.17.3 | 0.18.0 | 0.19.0 | 0.19.1 | 0.20.0 | 0.20.1 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Start to the first frame, Board's rows already in it (the middle of three) | 0.16 s | 0.17 s | 0.16 s | 0.16 s | 0.15 s | 0.15 s | 0.15 s |
+| Memory, idle on Board | 120 to 133 MB | 133 MB | 140 MB | 130 MB | 141 MB | 125 MB | 129 MB |
+| Memory, playing a 720p file of 450 MB, picture not drawn. Up to 225 MB of it is read ahead | 519 MB | 516 MB | 490 MB | 493 MB | 510 MB | 482 MB | 491 MB |
+| Work, idle on Board | 0.8 s | 0.9 s | 0.7 s | 0.8 s | 0.7 s | 0.6 s | 0.8 s |
+| A series with 300 episodes a season: memory | 222 MB | 168 MB | 142 MB | 90 MB, opened by a link | not measured | not measured | not measured |
+| Its page: work | 2.0 s | 0.4 s | 0.4 s | 0.4 s | not measured | not measured | not measured |
+| The player's list of its episodes: work | 2.3 s | 1.0 s | 0.7 s | not measured | not measured | not measured | not measured |
 
 0.19.0 was measured again beside 0.19.1 and had 141 MB idle on Board too. What the glass over a film costs is in [player.md](player.md#glass).
 
-While a film plays, the app's own thread worked 0.25 s of 10 s with the bar hidden, and 0.35 s with it shown, in 0.20.0 as in 0.19.1: the new sliders cost nothing that can be measured.
+While a film plays, the app's own thread worked 0.25 s of 10 s with the bar hidden, and 0.35 s with it shown, in 0.20.0 as in 0.19.1: the new sliders cost nothing that can be measured. Nor does the clearer glass of 0.20.1, measured beside 0.20.0. The whole app, with a processor drawing in place of a graphics card, takes a tenth more with the bar shown, for the soft light in it.
 
 Beside the clock, with the window closed, 0.19.0 takes 26 MB in all and no work that can be measured in 20 s.
 

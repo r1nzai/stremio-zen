@@ -78,6 +78,10 @@ impl Watch {
         canvas(
             |_, _, _| {},
             move |bounds, _, window, _| {
+                // GPUI draws what can't be seen too, and soft light takes long.
+                if glass.seen() == 0.0 {
+                    return;
+                }
                 let (lights, color) = (&glass.lights, |alpha: f32| glow.color(alpha * much));
                 let inside = Some(ContentMask { bounds });
                 window.with_content_mask(inside, |window| {
