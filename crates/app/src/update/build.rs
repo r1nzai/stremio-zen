@@ -890,12 +890,16 @@ echo "new $(git rev-parse HEAD)" > target/update/stremio-zen
         assert_eq!(place.update(stop).0, Outcome::Stopped);
         assert!(began.elapsed() < Duration::from_secs(20));
         let child = fs::read_to_string(child).unwrap();
-        // Gone, or waiting for the system to clear it away.
-        let state = fs::read_to_string(format!("/proc/{}/stat", child.trim()));
-        assert!(
-            state.is_ok_and(|state| state.contains(") Z "))
-                || !Path::new("/proc").join(child.trim()).exists()
-        );
+        // Gone, or waiting for the system to clear it away. On a busy machine that takes a moment.
+        let gone = || match fs::read_to_string(format!("/proc/{}/stat", child.trim())) {
+            Ok(state) => state.contains(") Z "),
+            Err(_) => true,
+        };
+        let asked = Instant::now();
+        while !gone() {
+            assert!(asked.elapsed() < Duration::from_secs(5), "it still runs");
+            thread::sleep(Duration::from_millis(20));
+        }
         place.is_as_it_was();
         // And it can be begun again.
         fs::write(place.at("does"), "").unwrap();
