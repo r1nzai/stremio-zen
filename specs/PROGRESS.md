@@ -1,6 +1,6 @@
 # Progress
 
-**Phase 1, the spike.** Version 0.20.0. Last updated 2026-12-26.
+**Phase 1, the spike.** Version 0.20.1. Last updated 2026-12-27.
 
 The spike runs on the PC. Seen there in screenshots on 2026-12-24: the window with its own title bar, Board with real addons and posters, Continue Watching, a series with its episodes, and releases from a real AIOStreams. Films have been played there since: the controls, the audio and subtitle menus and the volume work. **Not told yet: how the picture itself behaves**, and everything else in [WINDOWS.md](WINDOWS.md).
 
@@ -111,7 +111,18 @@ Seen working on Linux, with the made-up addons of `tools/demo.py`, unless it say
 | The player's bar more modern, of glass and with a glow: a floating pane, with the film really soft behind it ([design.md](design.md#glass-over-a-film)) | 0.19.1 |
 | Marked as watched, an episode gave its minutes left to the next one ([player.md](player.md#where-it-was-left)) | 0.19.1 |
 | Sliders more modern and fluid: Zen 0.59.0's, for the time, the volume and in Settings ([design.md](design.md#glass-over-a-film)) | 0.20.0 |
-| The film and the app move as one when minimizing, maximizing and sizing: the film is in the app's own window ([player.md](player.md#moving-together)). *The PC has the last word* | 0.20.0 |
+| The film and the app move as one when minimizing, maximizing and sizing: the film is in the app's own window ([player.md](player.md#moving-together)). The film shows there on the PC, with the bar over it | 0.20.0 |
+| The bar didn't look like glass: clearer, the film bent at its edge, light from its coloured parts, and a wide film's colours in it over the black ([design.md](design.md#glass-over-a-film)) | 0.20.1 |
+| Seeking or changing the volume with the arrows doesn't bring a hidden bar back ([player.md](player.md#the-bar-and-the-pointer)) | 0.20.1 |
+
+## What the review of 0.20.1 found
+
+Before it went out:
+
+- An mpv older than the one we ship may know the option for the black beside a film and not its soft picture. It's asked for just that now.
+- The clearer glass relies on mpv holding back what's bright. A shader that a graphics card doesn't take would have left white words on a white film: the panes go dark then.
+- Panels beside a wide film had a hard line where the picture ends.
+- A test of the updater looked for the end of a process too early on a busy machine, and failed now and then.
 
 ## What the review of 0.19.1 found
 
@@ -143,7 +154,7 @@ Built in 0.18.0. Seen on Linux with the made-up addons and account, unless it sa
    0.15.0, with AIOStreams' settings, the calendar and picture in picture, had about 1,000 random clicks and keys on Linux and as many with the Windows build under Wine, a fifth of them with the small window out. 0.16.0 had about 700 on Linux and 250 with the Windows build. 0.18.0 had about 460 on Linux and 260 with the Windows build, the new keys and sizes among them, and a film played with everything at 125%. 0.19.0 had about 600 on Linux and 220 with the Windows build. 0.19.1 had about 460 on Linux and 350 with the Windows build, more than half of them in the player with its glass. 0.20.0 had about 300 on Linux and 200 with the Windows build, most of them in the player.
 5. Watching something with 0.16.0 or later on the PC, and it's checked that Trakt has it once. An own Trakt app only for what it adds.
 6. Settings, AIOStreams with the password of a real one, once. Then the same for the made-up AIOStreams.
-7. The film in the app's own window (0.20.0) on the PC: that it shows, under the controls, and moves with them ([WINDOWS.md](WINDOWS.md)). It can't be seen anywhere else.
+7. The film in the app's own window (0.20.0) on the PC: it shows there, under the controls. Whether it moves with them, and the clearer glass of 0.20.1 ([WINDOWS.md](WINDOWS.md)).
 8. Phase 2's leftovers and polish: Windows' media keys and panel, a clock in the player, and whatever still loses to the official app.
 9. Every version's changes are reviewed before they go out ([review.md](review.md)). The whole of the code was, for 0.17.3.
 
@@ -220,7 +231,8 @@ After playing, Linux's allocator keeps what mpv gave back, so the figure stays u
 
 - On Windows: what the unticked lines of [WINDOWS.md](WINDOWS.md) ask, and the test above under Wine isn't Windows. Updating, the menus and the small player haven't run there.
 - The Windows build made on Linux has run under Wine only, and there with a GPUI changed for it: Wine lacks parts of Windows that GPUI needs.
-- mpv's picture through the GPU, HDR and hardware decoding.
+- HDR and hardware decoding.
+- The app and mpv together over a wide film, with mpv filling the black under the bar: each was seen by itself, and laid over the other by hand.
 - Start caching with a real debrid service: through one addon's link the torrent came into the service's list, through another's it didn't, though that addon's answer hadn't been understood as a refusal ([aiostreams.md](aiostreams.md#what-isnt-cached)). What each addon answers, and whether AIOStreams' `library` mark comes in time, is for the PC and its log.
 - Trakt: nothing has been said to the real one yet, nor to Stremio for it.
 - Alt+Tab, the taskbar and docks on Windows: Wine has none of them.

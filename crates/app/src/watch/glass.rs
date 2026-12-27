@@ -1,20 +1,28 @@
-//! What lies over the film: Zen's glass, with the picture soft behind it. Zen blurs what the app
-//! draws itself. The film is what mpv draws, so mpv is told where the glass is and does that part
-//! (`player/src/glass.rs`). Without an mpv that can, it's darker instead.
+//! What lies over the film: glass, with the picture soft behind it and bent at its edges. The film
+//! is what mpv draws, so mpv is told where the glass is and does that part
+//! (`player/src/glass.rs`). Here's the rest: a little tint, and the light on its edge. Without an
+//! mpv that can, it's darker instead.
 
 use std::{
-    cell::RefCell,
+    cell::{Cell, RefCell},
     time::{Duration, Instant},
 };
 
-use gpui::{Context, IntoElement, Pixels, Styled, Window, canvas, prelude::*, px};
+use gpui::{
+    Bounds, Context, IntoElement, PathBuilder, Pixels, Styled, Window, canvas,
+    linear_color_stop as stop, linear_gradient_stops, point, prelude::*, px, white,
+};
 use player::Pane;
 
-use super::{FADE, Watch};
+use super::{
+    FADE, Watch,
+    beside::{Beside, Fill},
+    light::Lights,
+};
 use crate::look::OnPicture;
 
 /// As soft as Zen's own `glass_blur`.
-const BLUR: f32 = 18.0;
+pub(super) const BLUR: f32 = 18.0;
 
 /// The panes there are, from one frame to the next.
 #[derive(Default)]
@@ -23,6 +31,29 @@ pub(super) struct Glass {
     now: RefCell<Vec<Pane>>,
     told: RefCell<player::Glass>,
     fades: RefCell<Fade>,
+    /// What the black beside the picture has in it.
+    pub(super) fill: RefCell<Fill>,
+    /// Where the bar is, to its edges.
+    pub(super) bar: Cell<Bounds<Pixels>>,
+    pub(super) lights: Lights,
+}
+
+/// What a pane is.
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Is {
+    /// There by itself, for as long as it's drawn.
+    There,
+    /// One of the controls: it fades with them.
+    Control,
+    /// The bar, which can have mpv's picture behind it beside the film too.
+    TheBar,
+}
+
+impl Glass {
+    /// How much of the controls is there.
+    pub(super) fn seen(&self) -> f32 {
+        self.fades.borrow_mut().now().0
+    }
 }
 
 /// The controls come and go with GPUI's own transition. This is where that is now.
@@ -61,20 +92,30 @@ impl Fade {
 }
 
 impl Watch {
-    /// Begins a frame. `seen` is whether the controls are to show.
-    pub(super) fn new_glass(&self, seen: bool, window: &Window, cx: &Context<Self>) {
+    /// Begins a frame. `seen` is whether the controls are to show, and `beside` the black that
+    /// they'd lie on.
+    pub(super) fn new_glass(
+        &self,
+        seen: bool,
+        beside: Option<Beside>,
+        window: &Window,
+        cx: &Context<Self>,
+    ) {
         self.glass.now.borrow_mut().clear();
         let mut fades = self.glass.fades.borrow_mut();
         fades.turn(if seen { 1.0 } else { 0.0 });
         if cx.reduce_motion() {
             fades.since = None;
         }
-        if fades.now().1 {
+        let (there, moves) = fades.now();
+        drop(fades);
+        let fills = self.fill_beside(beside.filter(|_| there > 0.0), window.scale_factor());
+        if moves || fills {
             window.request_animation_frame();
         }
     }
 
-    /// Zen's glass round `element`, over the film. What `fades` goes with the controls.
+    /// Glass round `element`, over the film. What `fades` goes with the controls.
     pub(super) fn on_film<E>(&self, element: E, round: Pixels, fades: bool, cx: &gpui::App) -> E
     where
         E: Styled + ParentElement,
@@ -85,21 +126,20 @@ impl Watch {
         } else {
             element.on_picture(cx)
         };
-        element.child(self.pane(round, fades))
+        element.child(self.pane(round, if fades { Is::Control } else { Is::There }))
     }
 
     /// Has the film soft behind what this is put in.
-    pub(super) fn pane(&self, round: Pixels, fades: bool) -> impl IntoElement + use<> {
-        let glass = self.glass.clone();
+    pub(super) fn pane(&self, round: Pixels, what: Is) -> impl IntoElement + use<> {
+        let (glass, has_glass) = (self.glass.clone(), self.state.has_glass);
         canvas(
             move |bounds, window, _| {
                 let scale = window.scale_factor();
                 let device = |length: Pixels| f32::from(length) * scale;
-                let seen = if fades {
-                    glass.fades.borrow_mut().now().0
-                } else {
-                    1.0
-                };
+                let seen = if what == Is::There { 1.0 } else { glass.seen() };
+                if what == Is::TheBar {
+                    glass.bar.set(bounds);
+                }
                 glass.now.borrow_mut().push(Pane {
                     x: device(bounds.left()),
                     y: device(bounds.top()),
@@ -107,9 +147,14 @@ impl Watch {
                     height: device(bounds.size.height),
                     round: device(round),
                     seen,
+                    beside: what == Is::TheBar && glass.fill.borrow().is_there(),
                 });
             },
-            |_, _, _, _| {},
+            move |bounds, _, window, _| {
+                if has_glass {
+                    edge(bounds, round, window);
+                }
+            },
         )
         .absolute()
         .inset_0()
@@ -140,6 +185,7 @@ impl Watch {
                         panes,
                         window: (device(size.width), device(size.height)),
                         blur: BLUR * scale,
+                        scale,
                     };
                     let mut told = this.glass.told.borrow_mut();
                     let changed = *told != now && !(told.panes.is_empty() && now.panes.is_empty());
@@ -152,6 +198,41 @@ impl Watch {
         )
         .absolute()
         .size(px(0.0))
+    }
+}
+
+/// The light on the edge of a pane: most of it from above.
+fn edge(bounds: Bounds<Pixels>, round: Pixels, window: &mut Window) {
+    let b = bounds.inset(px(0.5));
+    let r = (round - px(0.5)).max(px(0.0));
+    let corner = point(r, r);
+    let mut line = PathBuilder::stroke(px(1.0));
+    line.move_to(point(b.left() + r, b.top()));
+    for (to, end) in [
+        (point(b.right() - r, b.top()), point(b.right(), b.top() + r)),
+        (
+            point(b.right(), b.bottom() - r),
+            point(b.right() - r, b.bottom()),
+        ),
+        (
+            point(b.left() + r, b.bottom()),
+            point(b.left(), b.bottom() - r),
+        ),
+        (point(b.left(), b.top() + r), point(b.left() + r, b.top())),
+    ] {
+        line.line_to(to);
+        line.arc_to(corner, px(0.0), false, true, end);
+    }
+    line.close();
+    if let Ok(line) = line.build() {
+        let light = |at, much| stop(white().opacity(much), at);
+        window.paint_path(
+            line,
+            linear_gradient_stops(
+                180.0,
+                &[light(0.0, 0.26), light(0.5, 0.1), light(1.0, 0.12)],
+            ),
+        );
     }
 }
 

@@ -23,7 +23,7 @@ use super::{
     tracks::{Fitting, Key, Variant, in_words},
 };
 use crate::frame::TOP;
-use crate::look::{round, round_card};
+use crate::look::{on_film, quiet, round, round_card};
 use crate::tastes::{self, HasTastes};
 
 /// With the space beside it.
@@ -152,6 +152,7 @@ impl Watch {
                 )
                 .child(body)
                 .map(|panel| self.on_film(panel, round_card(cx), false, cx))
+                .map(|panel| on_film(panel, cx))
                 .into_any_element(),
         )
     }
@@ -352,7 +353,7 @@ impl Watch {
         }
         if self.tracks.waiting {
             rows.push(
-                note("Asking your addons for more", cx)
+                note("Asking your addons for more")
                     .flex()
                     .items_center()
                     .gap(px(8.0))
@@ -364,14 +365,13 @@ impl Watch {
                 note(
                     "This file has none, and your addons found none for it. Open one of your own, \
                      or drop it on the picture.",
-                    cx,
                 )
                 .into_any_element(),
             );
         }
         if let Some(trouble) = &self.tracks.trouble {
             rows.push(
-                note(trouble.clone(), cx)
+                note(trouble.clone())
                     .text_color(warm(cx))
                     .into_any_element(),
             );
@@ -420,7 +420,7 @@ impl Watch {
                 div()
                     .text(TextSize::Xs)
                     .tabular_nums()
-                    .text_color(t.muted_foreground.color(1.0))
+                    .text_color(quiet())
                     .child(count.to_string()),
             )
             .on_click(cx.listener(move |this, _, _, cx| {
@@ -545,7 +545,7 @@ impl Watch {
                         .gap(px(8.0))
                         .text(TextSize::Sm)
                         .tabular_nums()
-                        .text_color(t.muted_foreground.color(1.0))
+                        .text_color(quiet())
                         .child(Spinner::new().size(px(14.0)).color(white()))
                         .child(status)
                 }))
@@ -555,7 +555,7 @@ impl Watch {
                         .items_start()
                         .gap(px(8.0))
                         .text(TextSize::Sm)
-                        .text_color(t.muted_foreground.color(1.0))
+                        .text_color(quiet())
                         .child(div().flex_1().min_w_0().child(said.text.clone()))
                         .children(said.undo.map(|_| {
                             Button::new("undo-timing")
@@ -629,7 +629,7 @@ impl Watch {
                             .w(px(52.0))
                             .text(TextSize::Xs)
                             .tabular_nums()
-                            .text_color(t.muted_foreground.color(1.0))
+                            .text_color(quiet())
                             .child(format_duration(at(cue.start).max(0.0))),
                     )
                     .child(
@@ -683,7 +683,7 @@ impl Watch {
     /// How all subtitles look. The picture shows it at once.
     fn look_part(&self, cx: &mut Context<Self>) -> AnyElement {
         let settings = tastes::look(self, cx).into_iter();
-        let part = section("Look", cx);
+        let part = section("Look");
         part.children(settings.map(|one| field(one.name, one.control)))
             .into_any_element()
     }
@@ -691,9 +691,9 @@ impl Watch {
     /// The languages to choose by themselves, in every film.
     pub(super) fn wanted_languages(&self, subtitles: bool, cx: &mut Context<Self>) -> AnyElement {
         let settings = tastes::languages(self, subtitles, cx).into_iter();
-        section("Default languages", cx)
+        section("Default languages")
             .children(settings.map(|one| field(one.name, one.control)))
-            .child(note("A choice made above is kept for the whole series.", cx).px_0())
+            .child(note("A choice made above is kept for the whole series.").px_0())
             .into_any_element()
     }
 
@@ -776,16 +776,16 @@ fn warm(cx: &gpui::App) -> gpui::Hsla {
     cx.theme().tokens.destructive.color(1.0)
 }
 
-pub(super) fn note(text: impl Into<SharedString>, cx: &gpui::App) -> gpui::Div {
+pub(super) fn note(text: impl Into<SharedString>) -> gpui::Div {
     div()
         .px(px(8.0))
         .py(px(6.0))
         .text(TextSize::Sm)
-        .text_color(cx.theme().tokens.muted_foreground.color(1.0))
+        .text_color(quiet())
         .child(text.into())
 }
 
-pub(super) fn section(name: &'static str, cx: &gpui::App) -> gpui::Div {
+pub(super) fn section(name: &'static str) -> gpui::Div {
     div()
         .mt(px(14.0))
         .px(px(8.0))
@@ -796,7 +796,7 @@ pub(super) fn section(name: &'static str, cx: &gpui::App) -> gpui::Div {
             div()
                 .text(TextSize::Sm)
                 .font_weight(FontWeight::SEMIBOLD)
-                .text_color(cx.theme().tokens.muted_foreground.color(1.0))
+                .text_color(quiet())
                 .child(name),
         )
 }
@@ -855,7 +855,7 @@ pub(super) fn pick_row(
                     div()
                         .truncate()
                         .text(TextSize::Xs)
-                        .text_color(t.muted_foreground.color(1.0))
+                        .text_color(quiet())
                         .child(details)
                 })),
         )

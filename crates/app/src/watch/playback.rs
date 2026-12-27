@@ -3,11 +3,11 @@
 use gpui::{AnyElement, ClipboardItem, ClipboardKind, Context, IntoElement, div, prelude::*, px};
 use player::Scale;
 use zen::{
-    ActiveTheme, Button, ButtonSize, ButtonVariant, Icon, IconName, Segmented, SegmentedItem,
-    TextSize, Toggle, ZenTextExt, format_duration,
+    Button, ButtonSize, ButtonVariant, Icon, IconName, Segmented, SegmentedItem, TextSize, Toggle,
+    ZenTextExt, format_duration,
 };
 
-use crate::keys;
+use crate::{keys, look::quiet};
 
 use super::{
     Watch,
@@ -39,7 +39,7 @@ impl Watch {
             1 => Some("It's the only one in this release. Another release may have more."),
             _ => None,
         };
-        rows.extend(said.map(|said| note(said, cx).into_any_element()));
+        rows.extend(said.map(|said| note(said).into_any_element()));
         let delay = self.tracks.audio_delay;
         let step = |id: &'static str, text: &'static str, by: f64, cx: &mut Context<Self>| {
             Button::new(id)
@@ -52,7 +52,7 @@ impl Watch {
                 }))
         };
         rows.push(
-            section("Timing", cx)
+            section("Timing")
                 .child(
                     div()
                         .h(px(24.0))
@@ -88,9 +88,8 @@ impl Watch {
     }
 
     pub(super) fn playback_panel(&self, cx: &mut Context<Self>) -> AnyElement {
-        let t = cx.theme().tokens;
         let this = cx.weak_entity();
-        let speed = section("Speed", cx).child(
+        let speed = section("Speed").child(
             Segmented::new(
                 "speed",
                 SPEEDS[1..]
@@ -114,7 +113,7 @@ impl Watch {
             ("stretch", "Stretch", Scale::Stretch),
         ];
         let now = scales.iter().find(|(.., scale)| *scale == self.scale);
-        let picture = section("Picture", cx).child(
+        let picture = section("Picture").child(
             Segmented::new(
                 "scale",
                 scales
@@ -138,7 +137,7 @@ impl Watch {
             .collect::<Vec<_>>()
             .join("\n");
         let link = self.asked.media.url.clone();
-        let info = section("Details", cx)
+        let info = section("Details")
             .children(facts.into_iter().map(|(name, value)| {
                 div()
                     .flex()
@@ -148,7 +147,7 @@ impl Watch {
                         div()
                             .flex_none()
                             .w(px(84.0))
-                            .text_color(t.muted_foreground.color(1.0))
+                            .text_color(quiet())
                             .child(name),
                     )
                     .child(div().flex_1().min_w_0().tabular_nums().child(value))
@@ -204,20 +203,14 @@ impl Watch {
                         cx.notify();
                     });
                 });
-            let part = section("Intros and credits", cx)
+            let part = section("Intros and credits")
                 .child(field(name, switch))
-                .child(
-                    note(
-                        "Recaps too. The next episode starts 10 s into the credits.",
-                        cx,
-                    )
-                    .px_0(),
-                );
+                .child(note("Recaps too. The next episode starts 10 s into the credits.").px_0());
             parts.push(part.into_any_element());
         }
         parts.push(info.into_any_element());
         parts.push(
-            section("Keys", cx)
+            section("Keys")
                 .gap(px(2.0))
                 .children(
                     keys::PLAYER
@@ -268,6 +261,11 @@ impl Watch {
             Some(name) => format!("graphics card, {name}"),
             None => "processor".into(),
         };
+        let drawer = told("current-vo").map(|name| {
+            let how = told("current-gpu-context").map(|how| format!(" by {how}"));
+            let glass = if state.has_glass { "" } else { ", no glass" };
+            format!("{name}{}{glass}", how.unwrap_or_default())
+        });
         let sound = self
             .sounds()
             .find(|track| track.selected)
@@ -296,6 +294,7 @@ impl Watch {
                 join(vec![short("video-codec"), mbps("video-bitrate")]),
             ),
             ("Decoded by", Some(decoder)),
+            ("Drawn by", drawer),
             ("Sound", join(vec![sound, mbps("audio-bitrate")])),
             ("Dropped", Some(dropped)),
             ("Read ahead", join(vec![Some(format_duration(ahead)), rate])),

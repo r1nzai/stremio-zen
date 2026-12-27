@@ -8,10 +8,10 @@ use player::{LOUDEST, Phase};
 use subtitles::language;
 use zen::{Button, ButtonSize, ButtonVariant, Card, Icon, IconName, SeekBar, Slider, Tooltip};
 
-use super::{BAR, Watch, side::Side, tracks::sound_in_short};
+use super::{BAR, Watch, glass::Is, light::Lit, side::Side, tracks::sound_in_short};
 use crate::{
     frame::hint,
-    look::{ink, round_card},
+    look::{ink, round_card, tint},
 };
 
 /// Between it and the window's edges.
@@ -71,7 +71,11 @@ impl Watch {
                     .label(says)
                     .child(Icon::new(icon).size(px(24.0)))
                     .on_click(cx.listener(|this, _, _, cx| this.pause(cx)));
-                hint("pause", says, button)
+                let button = hint("pause", says, button);
+                div()
+                    .relative()
+                    .child(self.gives_light(Lit::Play))
+                    .child(button)
             })
             .child(button(
                 "ahead",
@@ -116,10 +120,20 @@ impl Watch {
             .flex()
             .flex_col()
             .gap(px(10.0))
-            // Its glass is made for a page: with nothing soft behind it, it's darker.
-            .when(!state.has_glass, |card| card.bg(black().opacity(0.8)))
-            .child(self.pane(round_card(cx), true))
-            .child(seek)
+            // Zen's glass is made for a page: over a film it's clearer, or darker if there's nothing
+            // soft behind it.
+            .map(|card| match state.has_glass {
+                true => card.border_0().bg(tint()),
+                false => card.bg(black().opacity(0.8)),
+            })
+            .child(self.pane(round_card(cx), Is::TheBar))
+            .child(self.light(cx))
+            .child(
+                div()
+                    .relative()
+                    .child(self.gives_light(Lit::Timeline))
+                    .child(seek),
+            )
             .child(row)
     }
 
@@ -164,6 +178,7 @@ impl Watch {
             .relative()
             .w(px(112.0))
             .flex_none()
+            .child(self.gives_light(Lit::Volume))
             .child(mark)
             .child(slider)
     }

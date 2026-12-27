@@ -20,7 +20,7 @@ use super::{
 use crate::{
     card::{picture, progress, still_of, tick},
     frame::TOP,
-    look::{ink, round, round_card, round_inside},
+    look::{ink, quiet, round, round_card, round_inside},
     streams::{Asks, named},
 };
 
@@ -428,7 +428,7 @@ impl Watch {
                             div()
                                 .text(TextSize::Xs)
                                 .tabular_nums()
-                                .text_color(t.muted_foreground.color(1.0))
+                                .text_color(quiet())
                                 .child(when),
                         )
                         .child(
@@ -576,7 +576,7 @@ impl Watch {
                                 div()
                                     .pt(px(2.0))
                                     .text(TextSize::Xs)
-                                    .text_color(t.muted_foreground.color(1.0))
+                                    .text_color(quiet())
                                     .child(note)
                             })),
                     )

@@ -9,8 +9,10 @@ mod about;
 mod acts;
 mod awake;
 mod bar;
+mod beside;
 mod episodes;
 mod glass;
+mod light;
 mod media;
 pub mod outside;
 mod playback;
@@ -177,6 +179,8 @@ pub struct Watch {
     on_controls: bool,
     /// One of its buttons is down.
     pressed: bool,
+    /// That's the timeline.
+    drags_time: bool,
     /// The keyboard went to one of the controls.
     tabbed_to: bool,
     /// A list of choices was opened by a click. The keys are its own until it's closed.
@@ -349,6 +353,7 @@ impl Watch {
             pointer: None,
             on_controls: false,
             pressed: false,
+            drags_time: false,
             tabbed_to: false,
             choosing: false,
             hide: None,

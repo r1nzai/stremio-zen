@@ -287,7 +287,7 @@ impl Watch {
         } else {
             0.0
         };
-        self.new_glass(seen > 0.0, window, cx);
+        self.new_glass(seen > 0.0, None, window, cx);
         let button = |id: &'static str, label: &'static str, icon: Icon| {
             Button::new(id)
                 .variant(ButtonVariant::Ghost)

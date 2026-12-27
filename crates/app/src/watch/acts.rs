@@ -17,10 +17,20 @@ const TOLD: Duration = Duration::from_millis(1000);
 impl Watch {
     /// Changes something and shows it at once, without waiting to hear it back.
     pub(super) fn with(&mut self, cx: &mut Context<Self>, act: impl FnOnce(&Player, &mut State)) {
+        self.change(act);
+        self.wake(cx);
+    }
+
+    /// The same, without bringing the controls back if they're hidden.
+    fn with_quietly(&mut self, cx: &mut Context<Self>, act: impl FnOnce(&Player, &mut State)) {
+        self.change(act);
+        self.stay_awake(cx);
+    }
+
+    fn change(&mut self, act: impl FnOnce(&Player, &mut State)) {
         if let Some(player) = &self.player {
             act(player, &mut self.state);
         }
-        self.wake(cx);
     }
 
     /// Space, or the mouse on the picture: pauses when it's let go, unless it's held. Then it plays
@@ -175,7 +185,7 @@ impl Watch {
             time: to,
             asked: Instant::now(),
         });
-        self.with(cx, |player, state| {
+        self.with_quietly(cx, |player, state| {
             player.seek_to(to);
             state.time = to;
         });
@@ -231,7 +241,7 @@ impl Watch {
     }
 
     pub(super) fn volume(&mut self, to: f64, cx: &mut Context<Self>) {
-        self.with(cx, |player, state| {
+        self.with_quietly(cx, |player, state| {
             state.volume = to.clamp(0.0, LOUDEST);
             player.set_volume(state.volume);
             if state.muted {

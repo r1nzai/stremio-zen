@@ -177,6 +177,7 @@ const DETAILS: &[&str] = &[
     "audio-params/channel-count",
     "audio-bitrate",
     "current-vo",
+    "current-gpu-context",
     "current-ao",
     "file-size",
     "cache-speed",
@@ -252,6 +253,11 @@ impl Player {
         for (name, value) in DEFAULTS.iter().chain(FOR_THE_SYSTEM) {
             mpv.option(name, value);
         }
+        // Only to find out whether it can. Black is what it does without being asked.
+        let fills = mpv.option("border-background", "blur");
+        if fills {
+            mpv.option("border-background", "color");
+        }
         if let Some(window) = options.window {
             mpv.option("wid", &window.to_string());
         }
@@ -274,7 +280,14 @@ impl Player {
             // SAFETY: mpv copies the name.
             unsafe { (functions.observe_property)(handle, 0, c(name).as_ptr(), *format as i32) };
         }
-        let shared = Arc::new(Mutex::new(Shared::default()));
+        let shared = Shared {
+            state: State {
+                fills_beside: fills,
+                ..State::default()
+            },
+            ..Shared::default()
+        };
+        let shared = Arc::new(Mutex::new(shared));
         let events = std::thread::Builder::new()
             .name("mpv events".into())
             .spawn({
@@ -302,6 +315,18 @@ impl Player {
         self.mpv.set("glsl-shader-opts", &all);
     }
 
+    /// Puts the picture, enlarged and so soft, into the black beside it, if it can:
+    /// [`State::fills_beside`]. `None` makes that black again.
+    pub fn fill_beside(&self, blur: Option<f32>) {
+        if let Some(blur) = blur {
+            // What it takes is half of what CSS's `blur()` would.
+            let radius = format!("{:.2}", blur / 2.0);
+            self.mpv.set("background-blur-radius", &radius);
+        }
+        let with = if blur.is_some() { "blur" } else { "color" };
+        self.mpv.set("border-background", with);
+    }
+
     pub fn state(&self) -> State {
         self.shared.lock().expect("player").state.clone()
     }
@@ -314,6 +339,7 @@ impl Player {
                 muted,
                 speed,
                 has_glass,
+                fills_beside,
                 ..
             } = shared.state;
             shared.state = State {
@@ -322,6 +348,7 @@ impl Player {
                 muted,
                 speed,
                 has_glass,
+                fills_beside,
                 ..State::default()
             };
             shared.asked_at = Some(Instant::now());
@@ -541,7 +568,8 @@ fn id(track: Option<i64>) -> String {
 }
 
 impl Mpv {
-    fn option(&self, name: &str, value: &str) {
+    /// Whether it takes it.
+    fn option(&self, name: &str, value: &str) -> bool {
         // SAFETY: mpv copies both strings.
         let code = unsafe {
             (self.library.functions.set_option_string)(
@@ -557,6 +585,7 @@ impl Mpv {
                 self.library.error(code)
             );
         }
+        code >= 0
     }
 
     fn set(&self, name: &str, value: &str) {
@@ -728,6 +757,11 @@ impl Mpv {
                     (CStr::from_ptr(log.prefix), CStr::from_ptr(log.text))
                 };
                 let text = without_links(text.to_string_lossy().trim_end());
+                // A shader that this graphics card doesn't take. Nothing is held back under the
+                // panes then, so they have to be dark.
+                if text.starts_with("Failed executing hook") {
+                    state.has_glass = false;
+                }
                 tracing::info!("mpv {}: {text}", from.to_string_lossy());
             }
             event::PROPERTY_CHANGE => {
@@ -903,7 +937,14 @@ impl State {
                 }
             }
             "current-vo" => {
-                self.has_glass = matches!(value, Value::Text(name) if name == "gpu-next");
+                let now = match value {
+                    Value::Text(name) if !name.is_empty() => Some(name),
+                    _ => None,
+                };
+                if let Some(now) = &now {
+                    tracing::info!("mpv draws with {now}");
+                }
+                self.has_glass = now.is_some_and(|name| name == "gpu-next");
             }
             "frame-drop-count" => self.dropped_frames = value.int(),
             _ => {}

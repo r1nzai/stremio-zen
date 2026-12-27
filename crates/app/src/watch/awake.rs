@@ -14,12 +14,27 @@ use crate::frame::TOP;
 /// The controls go this long after the pointer stops.
 const LINGER: Duration = Duration::from_millis(2500);
 
+/// Whether the controls show after something was done. `quietly` is a seek or another volume,
+/// mostly by the arrow keys.
+fn shows_after(before: bool, quietly: bool) -> bool {
+    before || !quietly
+}
+
 impl Watch {
     /// Shows the controls, and has them go again.
     pub(super) fn wake(&mut self, cx: &mut Context<Self>) {
-        self.controls = true;
+        self.controls = shows_after(self.controls, false);
         self.show_pointer(true);
         self.linger(cx);
+        cx.notify();
+    }
+
+    /// After something was changed that says itself what it did, in a line of its own. Then they
+    /// only stay longer if they show, and aren't brought back if they don't.
+    pub(super) fn stay_awake(&mut self, cx: &mut Context<Self>) {
+        if shows_after(self.controls, true) {
+            self.wake(cx);
+        }
         cx.notify();
     }
 
@@ -83,10 +98,11 @@ impl Watch {
                         });
                     }
                 });
-                window.on_mouse_event(move |_: &MouseDownEvent, phase, _, cx| {
+                window.on_mouse_event(move |event: &MouseDownEvent, phase, _, cx| {
                     if phase == DispatchPhase::Capture {
                         let _ = presses.update(cx, |this, cx| {
                             this.pressed = true;
+                            this.drags_time = this.glass.lights.on_track(event.position);
                             // A press on one says so after this.
                             this.choosing = false;
                             this.wake(cx);
@@ -97,6 +113,7 @@ impl Watch {
                     if phase == DispatchPhase::Capture {
                         let _ = lets_go.update(cx, |this, cx| {
                             this.pressed = false;
+                            this.drags_time = false;
                             this.wake(cx);
                             // What was clicked doesn't keep the keys: after a click on the volume
                             // the arrows would be the slider's.
@@ -120,5 +137,17 @@ impl Watch {
         )
         .absolute()
         .size_0()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn arrow_keys_dont_bring_the_bar_back() {
+        assert!(!shows_after(false, true));
+        assert!(shows_after(true, true));
+        assert!(shows_after(false, false));
     }
 }

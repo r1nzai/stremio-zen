@@ -1,12 +1,15 @@
 //! What it is that plays, beside it: what it's about, who made it and who is in it.
 
 use bridge::Lead;
-use gpui::{AnyElement, Context, Entity, FontWeight, IntoElement, Window, div, prelude::*, px};
-use zen::{ActiveTheme, TextSize, ZenTextExt};
+use gpui::{
+    AnyElement, App, Context, Entity, FontWeight, Hsla, IntoElement, Window, div, prelude::*, px,
+};
+use zen::{TextSize, ZenTextExt};
 
 use super::{Happened, Watch, side::Side};
 use crate::{
     art::Art,
+    look::quiet,
     people::{Follows, all_of_it},
 };
 
@@ -19,6 +22,10 @@ impl Follows for Watch {
     fn follow(&mut self, lead: &Lead, window: &mut Window, cx: &mut Context<Self>) {
         self.leave(window, cx);
         cx.emit(Happened::Leads(lead.clone()));
+    }
+
+    fn quiet(_: &App) -> Hsla {
+        quiet()
     }
 }
 
@@ -36,7 +43,7 @@ impl Watch {
         cx: &mut Context<Self>,
     ) -> Option<(AnyElement, AnyElement)> {
         let details = self.series.as_ref()?;
-        let muted = cx.theme().tokens.muted_foreground.color(1.0);
+        let muted = quiet();
         let head = div()
             .truncate()
             .font_weight(FontWeight::SEMIBOLD)

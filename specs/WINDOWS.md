@@ -157,8 +157,14 @@ Each line is something only the PC can tell. Write what you see beside it, or ju
 - [ ] The account's menu has your profiles, with the official app's names and pictures. Change to another one: another library and Continue watching. The PIN is asked for where there's one.
 - [ ] Watch something in one. The other one, and its Trakt, know nothing of it.
 
-**The film in the app's window, and the sliders** (0.20.0). Nobody has seen the first yet, as only Windows can show it.
-- [ ] A film shows, with the bar, the panels and the title over it. If there's only black or the desktop, install 0.19.1 again: nothing is lost by that.
+**The clearer glass** (0.20.1)
+- [ ] The bar is clear glass: the film's colours show in it, and bend at its edge. The words can be read over a bright scene.
+- [ ] A wide film, with black above and below: the bar has the film's colours there too, and the black beside it stays black as the bar comes and goes, playing and paused.
+- [ ] *Drawn by* in Speed, picture and details says `gpu-next by d3d11`.
+- [ ] With the bar hidden, the arrows seek and change the volume with only a line at the top. The bar stays away.
+
+**The film in the app's window, and the sliders** (0.20.0)
+- [x] A film shows, with the bar over it.
 - [ ] Drag an edge of the window while it plays: the picture goes along, without the desktop showing at the edges.
 - [ ] The small player in each corner, and picture in picture there and back, more than once.
 - [ ] Close the app with its cross while a film plays: it goes at once, and *Resume* knows where.

@@ -72,20 +72,32 @@ Known risks, each to be settled on the PC:
 
 ## Glass
 
-What lies over the picture is glass ([design.md](design.md#glass-over-a-film)), and mpv makes the picture soft behind it. In code: `player/src/glass.rs` and `app/src/watch/glass.rs`. Since 0.19.1.
+What lies over the picture is glass ([design.md](design.md#glass-over-a-film)), and mpv makes the picture soft behind it. In code: `player/src/glass.rs` and `app/src/watch/glass.rs`. Since 0.19.1, clearer and bent at its edges since 0.20.1.
 
-- **A shader of ours** (`glass.glsl` in the data folder, written by the app) hooks mpv's finished picture (`OUTPUT`). Under up to four panes with round corners it's made a quarter as large, blurred both ways with Zen's 18 px, given stronger colours, and held back where it's bright. Subtitles are drawn later and stay sharp.
+- **A shader of ours** (`glass.glsl` in the data folder, written by the app) hooks mpv's finished picture (`OUTPUT`). Under up to six panes with round corners it's made a quarter as large, blurred both ways with Zen's 18 px, given stronger colours, and held back where it's bright. Near a pane's edge it's taken from further in and less soft. Subtitles are drawn later and stay sharp.
 - **Where the panes are** goes to it as numbers (`glsl-shader-opts`), only when they change, and as they fade in and out with the controls. Nothing is compiled again for that. Without a pane the shader isn't run (`//!WHEN`).
-- **Only `gpu-next`** takes such numbers. With the older `gpu`, which mpv falls back to, there's no blur and the panes are dark.
+- **Only `gpu-next`** takes such numbers. With the older `gpu`, which mpv falls back to, there's no blur and the panes are dark. *Drawn by* in the player's details says which it is, and so does the log. The same if a graphics card doesn't take the shader: mpv says so, and the panes go dark.
 - One's own shaders in `mpv.conf` stay, before ours.
-- **What it costs**, on a processor in place of a graphics card, a 720p film in 2560 x 1440: 15 ms a frame beside 84 ms for the rest of mpv's drawing, so about a fifth more, while something lies over the film and nothing otherwise. *PC:* what that is on the graphics card there.
-- *Seen* with mpv 0.37 on Linux, the app's window laid over mpv's by hand, and with the libmpv we ship under Wine in Direct3D, playing and paused. *PC:* the two together; HDR.
+- **What it costs**, on a processor in place of a graphics card, a 720p film in 2560 x 1440: 18 ms a frame beside 84 ms for the rest of mpv's drawing, where the glass of 0.20.0 took 16. For a wide film 23 ms, where it took 11, as all of the picture is made soft then, and mpv's own part on top. Only while something lies over the film, and nothing otherwise. A graphics card does all this many times faster; how fast on the PC isn't measured.
+- *Seen* with mpv 0.37 on Linux, the app's window laid over mpv's by hand, and with the libmpv we ship under Wine in Direct3D, playing and paused. On the PC the blur of 0.20.0 was seen under the bar, in the app's window. *PC:* HDR.
+
+### Over the black beside a film
+
+Since 0.20.1, in `app/src/watch/beside.rs`. The shader only has the picture, and beside a wide film in a window of 16 to 9 the bar lies on black, all of it at 2560 x 1440.
+
+- **`border-background=blur`** has mpv put its picture there, made as large as the window and soft, with `background-blur-radius`. It came after mpv 0.37; the libmpv we ship has it (*seen under Wine*). The app asks mpv for the option as it starts. Without it the glass there stays plain.
+- **Only while the bar is on it.** Then the app draws black over all of that but the bar, so nothing else looks different. The cover is there 50 ms before mpv is told, and 200 ms after it's told to stop, so that the soft picture isn't seen for a moment.
+- **No line where the picture ends**, for a film whose edge runs through the bar: there the glass over the picture shows the same enlarged one, as soft as mpv's (its radius is half of what CSS counts, *measured*), and both are darkened alike, by `BESIDE`. That's a little darker over a dark film than the glass is without black.
+- **Subtitles** go up onto the picture while the bar shows, as the cover would be over them. Those with places of their own in the black, which are few, are covered.
+- With *Fill* and *Stretch* there's no black, and none of this.
 
 ## The bar and the pointer
 
 Asked for on 2026-12-24: the bar stays while the pointer is on it, the pointer doesn't flicker as it moves, the left arrow seeks back, and the volume goes above 100%. Changed in 0.6.0.
 
 **They go together** after 2.5 seconds without a move, a click or a key, and never while the pointer is on the bar or the title bar, a mouse button is down, a menu is open, the keyboard is on one of the controls, or it's paused. `Watch::in_use` decides, and `Watch::show_pointer` is the only thing that shows or hides the pointer.
+
+**A seek or another volume doesn't bring them back** (0.20.1), by the arrows, J, L, the wheel or the media keys: a line says the new time or volume, and that's enough. If they show, they stay for as long again. In picture in picture and the small player nothing came with the keys before either.
 
 What was wrong (*confirmed in GPUI's source*): the bars keep what's under them from being clicked, and with that from hearing the pointer. So a pointer on the bar counted as gone. It was hidden there after 2.5 seconds, its moves didn't bring it back, and each time it crossed a button GPUI changed its shape and so showed it for a moment. Now its moves are heard before anything else gets them.
 

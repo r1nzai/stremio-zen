@@ -47,7 +47,7 @@ Where it still differs, and why:
 
 | What | Differs by | Because |
 | --- | --- | --- |
-| What lies over a film | Zen's glass as it comes, and mpv makes the film soft behind it ([below](#glass-over-a-film)). With an mpv that can't, 80% black with a light edge | Zen's own blur reaches what the app draws, and the film is in another window |
+| What lies over a film | A clear glass of our own: a tint of 30% where Zen's `glass` has 70 to 82%, a light line for its edge, and lighter grey words ([below](#glass-over-a-film)). With an mpv that can't blur, 80% black with a light edge | Zen's glass is made for a page. Over a film so little of that came through that it didn't look like glass. Picked on 2026-12-27 from two drawn bars |
 | Marks on posters | Badge, white on nearly black | They stand on any artwork, white included |
 | The end of a picture | Fades to black or into the page | So that the words on it can be read |
 | The window's buttons | Windows' size, square, a red cross | They're Windows' own, with its snap layouts |
@@ -56,13 +56,16 @@ Where it still differs, and why:
 
 ### Glass over a film
 
-Asked for on 2026-12-26: the player's bar more modern, of glass and with a glow, by Zen's rules. Built in 0.19.1.
+Asked for on 2026-12-26: the player's bar more modern, of glass and with a glow, by Zen's rules. Built in 0.19.1. On a real film the tint hid nearly all of it, and on a wide film there was only black behind it, so on 2026-12-27 a clearer one was picked from two drawings, and built in 0.20.1.
 
-- **The bar** was a strip along the whole foot of the window. It's a pane now, Zen's `Card` as it comes, 20 px from the edges and 1240 px wide at most: where it is along the top, and under that the volume, the ways through the film around a play button of Zen's first kind, which glows, and what's chosen. Its edge lights up near the pointer, as every card's does.
-- **The panels, *Up next*, *Skip intro*, the small player's buttons and picture in picture's** are of the same glass.
-- **What's real:** the blur is. mpv does it, in its own window and in the same step as each frame, with whatever plays, paused or not ([player.md](player.md#glass)). Tint, edges and glow are Zen's.
+- **The bar** is a pane, Zen's `Card`, 20 px from the edges and 1240 px wide at most: where it is along the top, and under that the volume, the ways through the film around a play button of Zen's first kind, and what's chosen. Its edge lights up near the pointer, as every card's does.
+- **The glass** (`look.rs`, `watch/glass.rs`): the film behind it soft by Zen's 18 px, its colours a little stronger and what's bright held back, under a grey tint of 30%. A white film becomes a grey of 35%, on which words can be read; a dark one keeps nearly all its light.
+- **It bends the film** within 14 px of its edge, as thick glass with a round edge does: there the film is taken from up to 24 px further in, and is nearly sharp and a little brighter. A line of light runs round it, brighter above.
+- **The coloured parts light it** (`watch/light.rs`): the play button, and what's filled of the timeline and the volume, each with a soft light in Zen's glow colour that moves with it, also while it's dragged. Kept faint: no neon, no coloured edge and no colour fringes, which were turned down in a drawing.
+- **Over the black beside a wide film** there's nothing to be soft. mpv puts its own picture there, enlarged to fill the window and soft, and everything but the glass is covered with black again ([player.md](player.md#over-the-black-beside-a-film)). So the bar has the film's colours there too. It bends nothing there, as only black is beside it.
+- **The panels, *Up next*, *Skip intro*, the small player's buttons and picture in picture's** are of the same glass. Where they lie on the black beside a film they're plain.
+- **Words**: Zen's grey can't be read on it over a white film, so what lies on it has a theme of its own (Zen's `Themed`) in which that grey is lighter. The app's own words there take `quiet` from `look.rs`.
 - **The sliders** are Zen 0.59.0's (0.20.0): a thin line at rest that grows under the pointer, sprung, and over the time bar a bubble with the time under the pointer. The bubble is Zen's popup, dark enough by itself over a snowy film, so the film needn't be soft behind it. The mark for the volume's 100% is below its track, which would hide it as it grows.
-- **What isn't there:** black beside the picture has nothing to shine through, so a wide film's bar is plain dark glass as far as it lies on that.
 
 ### Buttons over pictures
 

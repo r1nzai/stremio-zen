@@ -6,8 +6,8 @@ use gpui::{AnyElement, Context, IntoElement, black, div, prelude::*, px};
 use player::{Chapter, Phase};
 use zen::{Button, ButtonSize, ButtonVariant, Icon, IconName};
 
-use super::{BAR, Watch, bar::ROUND_IT, side::PANEL};
-use crate::look::round;
+use super::{BAR, Watch, bar::ROUND_IT, glass::Is, side::PANEL};
+use crate::look::{round, tint};
 
 /// The button shows by itself this long, and after that with the bar.
 const OFFERED: f64 = 15.0;
@@ -233,8 +233,12 @@ impl Watch {
                 .right(px(ROUND_IT + aside))
                 .bottom(px(BAR + 24.0))
                 .rounded(round(cx))
-                .bg(black().opacity(if self.state.has_glass { 0.45 } else { 0.8 }))
-                .child(self.pane(round(cx), false))
+                .bg(if self.state.has_glass {
+                    tint()
+                } else {
+                    black().opacity(0.8)
+                })
+                .child(self.pane(round(cx), Is::There))
                 .child(
                     Button::new("skip-part")
                         .variant(ButtonVariant::Outline)

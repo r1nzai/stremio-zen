@@ -1,7 +1,9 @@
 //! The people of a title and what else is said of it, on its page and beside the player.
 
 use bridge::{Details, Lead, Named, Person};
-use gpui::{AnyElement, Context, Entity, IntoElement, SharedString, Window, div, prelude::*, px};
+use gpui::{
+    AnyElement, App, Context, Entity, Hsla, IntoElement, SharedString, Window, div, prelude::*, px,
+};
 use url::Url;
 use zen::{
     ActiveTheme, Avatar, Button, ButtonTone, ButtonVariant, PressableExt, TextSize, ZenTextExt,
@@ -20,6 +22,11 @@ pub const FACE: f32 = 40.0;
 pub trait Follows: Sized + 'static {
     fn art(&self) -> &Entity<Art>;
     fn follow(&mut self, lead: &Lead, window: &mut Window, cx: &mut Context<Self>);
+
+    /// What's less important is written in this: a role, what a part is called.
+    fn quiet(cx: &App) -> Hsla {
+        cx.theme().tokens.muted_foreground.color(1.0)
+    }
 }
 
 /// A name that leads somewhere.
@@ -77,7 +84,7 @@ pub fn member<V: Follows>(
     window: &Window,
     cx: &mut Context<V>,
 ) -> AnyElement {
-    let t = cx.theme().tokens;
+    let (t, quiet) = (cx.theme().tokens, V::quiet(cx));
     let lead = Lead::Search(who.name.clone());
     div()
         .id(id)
@@ -115,7 +122,7 @@ pub fn member<V: Follows>(
                         .truncate()
                         .text(TextSize::Xs)
                         .line_height(px(16.0))
-                        .text_color(t.muted_foreground.color(1.0))
+                        .text_color(quiet)
                         .child(role)
                 })),
         )
@@ -132,7 +139,7 @@ pub fn all_of_it<V: Follows>(
     cx: &mut Context<V>,
 ) -> AnyElement {
     let t = cx.theme().tokens;
-    let muted = t.muted_foreground.color(1.0);
+    let muted = V::quiet(cx);
     let part = |what: String, said: AnyElement| {
         div()
             .flex()

@@ -2,8 +2,8 @@
 //! are for the rows, posters and panels that Zen doesn't have, so that they look like its own.
 //! What departs from Zen's look, and why, is listed in specs/design.md under "Zen's look".
 
-use gpui::{App, Hsla, Pixels, Styled, black, px, white};
-use zen::{ActiveTheme, GlassExt};
+use gpui::{App, Hsla, IntoElement, Pixels, Styled, black, hsla, px, white};
+use zen::{ActiveTheme, GlassExt, Oklch, Themed};
 
 /// What's pressed: a row, a poster, a button. As Zen's buttons, fields and menu items.
 pub fn round(cx: &App) -> Pixels {
@@ -34,6 +34,26 @@ pub fn ink() -> Hsla {
     white().opacity(0.9)
 }
 
+/// What clear glass over a film has of its own colour.
+pub fn tint() -> Hsla {
+    hsla(0.0, 0.0, 0.1, 0.3)
+}
+
+/// What's less important there. Zen's grey can't be read on clear glass over a white picture.
+pub fn quiet() -> Hsla {
+    QUIET.color(1.0)
+}
+
+const QUIET: Oklch = Oklch::new(0.92, 0.006, 295.0);
+
+/// `element` with Zen's own grey words in that too: the times of a timeline, a field's hint.
+pub fn on_film(element: impl IntoElement, cx: &App) -> Themed {
+    let mut theme = *cx.theme();
+    theme.tokens.muted_foreground = QUIET;
+    let element = element.into_any_element();
+    Themed::new(theme, move |_, _| element)
+}
+
 pub trait OnPicture: Styled + Sized {
     /// Under buttons that stand on a picture, one or a few together: dark enough for them where
     /// it's white, and with a light edge for where it's black.
@@ -52,9 +72,10 @@ pub trait OnPicture: Styled + Sized {
             .border_color(cx.theme().tokens.tint.color(0.14))
     }
 
-    /// Zen's glass as it comes, where mpv has the film soft behind it.
+    /// The same where mpv has the film soft behind it, and holds back what's bright: clearer than
+    /// Zen's glass, of which little would be left over a film.
     fn on_glass(self, cx: &App) -> Self {
-        self.glass(cx.theme())
+        self.glass(cx.theme()).border_0().bg(tint())
     }
 }
 
