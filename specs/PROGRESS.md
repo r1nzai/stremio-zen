@@ -280,7 +280,7 @@ General parts the app needs that Zen for GPUI v0.59.0 doesn't export. They're ma
 - `Skeleton`, `Card` and the rest have glass for a page. Over what another window draws they can't blur; here mpv does ([player.md](player.md#glass)).
 - Icons: link, a circled minus for *Mark as unwatched*, home, window minimize, maximize and restore, fullscreen, subtitles, person, a filled bookmark, a compass, a puzzle piece.
 - `Backdrop` drifts six times a second for as long as the window is open, and each step draws the whole window again. It could rest while the window isn't the active one. (Without a graphics card, as on the Linux machine, that's a whole processor core; with one it should hardly show. M12 will tell.)
-- `Carousel` slides, and can't fade; nor does it say whether it's moving. Here `spotlight.rs` goes by where its words are.
+- `Carousel` slides, and can't fade. Here `spotlight.rs` leaves its slides empty and fades what's over them.
 - `ScrollArea` keeps 10 px for its bar, which a picture across the page can't go under. Here `spotlight_edge` draws that part.
 - Its bar has a small triangle at each end, as Windows had before 11.
 - `Side` has Below and Beside; a player bar would like its menus Above by choice (they do flip up by themselves).

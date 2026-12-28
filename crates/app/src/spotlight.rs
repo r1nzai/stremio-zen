@@ -1,12 +1,16 @@
 //! The spotlight over Board's rows: a few titles with large pictures, one after another. It turns
 //! by itself, but not while its words or buttons are pointed at, has been stopped, or can't be seen.
 
-use std::{cell::Cell, rc::Rc, time::Duration};
+use std::{
+    cell::Cell,
+    rc::Rc,
+    time::{Duration, Instant},
+};
 
 use bridge::{Bridge, FROM, Highlight, Highlights, Lacks, Source};
 use gpui::{
-    AnyElement, App, Bounds, Context, Div, FocusHandle, IntoElement, Pixels, SharedString,
-    Stateful, Task, Window, canvas, div, linear_color_stop, linear_gradient, prelude::*, px, size,
+    AnyElement, App, Bounds, Context, Div, Entity, FocusHandle, IntoElement, Pixels, SharedString,
+    Task, Window, canvas, div, linear_color_stop, linear_gradient, prelude::*, px, size,
 };
 use zen::{
     ActiveTheme, Button, ButtonSize, ButtonVariant, Carousel, CarouselContent, CarouselControls,
@@ -15,9 +19,10 @@ use zen::{
 };
 
 use crate::{
+    art::{Art, Look},
     card::{look, picture},
     frame::hint,
-    look::{Lines, MARGIN, TOP, ink},
+    look::{Lines, MARGIN, ink},
     menus::What,
     people::named,
     place::{Block, part},
@@ -34,8 +39,53 @@ const TURN: Duration = Duration::from_secs(8);
 const HELD: Duration = Duration::from_secs(2);
 /// Longer isn't waited for all of its titles.
 const PATIENCE: Duration = Duration::from_secs(5);
+/// How long one takes to make way for the next.
+const FADE: Duration = Duration::from_millis(600);
+/// For the next one's picture it's waited no longer.
+const LATE: Duration = Duration::from_millis(800);
+/// Of a fade, until the words before have gone. Then come the new ones: they'd be read through
+/// each other.
+const GONE: f32 = 0.35;
+const SLIDE: f32 = 96.0;
 const NAME: f32 = 88.0;
 const WORDS: f32 = 560.0;
+
+/// From one to the next.
+#[derive(Clone, Copy)]
+struct Fade {
+    from: usize,
+    asked: Instant,
+    /// Once the next one's picture is there.
+    begun: Option<Instant>,
+}
+
+impl Fade {
+    fn new(from: usize) -> Self {
+        Self {
+            from,
+            asked: Instant::now(),
+            begun: None,
+        }
+    }
+
+    /// How far it is, 0 to 1. `there` says whether the next picture is.
+    fn step(&mut self, there: bool, now: Instant) -> f32 {
+        if self.begun.is_none() && (there || now.duration_since(self.asked) > LATE) {
+            self.begun = Some(now);
+        }
+        self.begun.map_or(0.0, |begun| {
+            (now.duration_since(begun).as_secs_f32() / FADE.as_secs_f32()).min(1.0)
+        })
+    }
+}
+
+/// How much is seen of the words before and of the new ones, so far through a fade.
+fn words_at(t: f32) -> (f32, f32) {
+    (
+        (1.0 - t / GONE).clamp(0.0, 1.0),
+        ((t - GONE) / (1.0 - GONE)).clamp(0.0, 1.0),
+    )
+}
 
 #[derive(Default)]
 pub struct Spotlight {
@@ -43,6 +93,8 @@ pub struct Spotlight {
     /// As it was drawn last.
     carousel: Option<Carousel>,
     at: usize,
+    /// The one before, until it has made way.
+    fade: Option<Fade>,
     /// It's on its way back to the first.
     back: bool,
     stopped: bool,
@@ -50,8 +102,8 @@ pub struct Spotlight {
     whole: Place,
     words: Place,
     controls: Place,
-    /// Of each one's first button.
-    plays: Vec<FocusHandle>,
+    /// Of its first button.
+    play: Option<FocusHandle>,
     turns: Option<Task<()>>,
     /// Until what's there by then has to do.
     patience: Option<Task<()>>,
@@ -60,9 +112,6 @@ pub struct Spotlight {
 }
 
 /// Where something was drawn last.
-/// How soon the edge of its picture is there.
-const SHOWS: Duration = Duration::from_millis(160);
-
 type Place = Rc<Cell<Bounds<Pixels>>>;
 
 /// Takes note of where what this is put in is.
@@ -90,22 +139,18 @@ impl Spotlight {
         pointed || focused
     }
 
-    /// What's first on it for the keyboard: the button that plays the one that shows.
+    /// What's first on it for the keyboard: the button that plays.
     pub fn main(&self) -> Option<FocusHandle> {
-        self.plays.get(self.at).cloned()
+        self.play.clone()
     }
 
-    /// Whether the keyboard is at the buttons of the one that shows, or of one that did.
-    fn has_keyboard(&self, window: &Window, cx: &App) -> bool {
-        let whole = self.whole.get();
-        window
-            .focused(cx)
-            .filter(|_| window.last_input_was_keyboard())
-            .and_then(|focused| window.focus_bounds(&focused))
-            .is_some_and(|at| {
-                let on_it = at.top() >= whole.top() + px(TOP) && at.bottom() <= whole.bottom();
-                on_it && !self.controls.get().contains(&at.center())
-            })
+    /// The one before the one that shows, while it makes way, and how far that is.
+    fn making_way(&self) -> Option<(usize, f32)> {
+        let fade = self.fade?;
+        let t = fade.begun.map_or(0.0, |begun| {
+            (begun.elapsed().as_secs_f32() / FADE.as_secs_f32()).min(1.0)
+        });
+        Some((fade.from, t))
     }
 
     pub fn read(&mut self, bridge: &Bridge) {
@@ -127,6 +172,8 @@ impl Spotlight {
                 _ => tracing::info!("no spotlight: it's switched off"),
             }
             self.shown = now;
+            // What was there isn't what's there now.
+            self.fade = None;
         }
     }
 
@@ -211,6 +258,16 @@ fn awaited(tall: Pixels) -> AnyElement {
         .into_any_element()
 }
 
+fn lettering_of(
+    art: &Entity<Art>,
+    one: &Highlight,
+    window: &Window,
+    cx: &mut Context<Root>,
+) -> AnyElement {
+    let area = size(px(380.0), px(NAME));
+    lettering(art, one.logo.as_ref(), &one.title.name, area, window, cx)
+}
+
 impl Root {
     pub fn spotlight(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         if !self.board.spotlight.is_there() {
@@ -224,28 +281,18 @@ impl Root {
         let carousel = use_carousel("spotlight", window, cx);
         let at = carousel.index().min(all.len() - 1);
         let spot = &mut self.board.spotlight;
-        spot.plays.resize_with(all.len(), || cx.focus_handle());
+        spot.play.get_or_insert_with(|| cx.focus_handle());
         if spot.at != at {
-            // However it got there, it has its whole time, and the keyboard goes with it.
-            if spot.has_keyboard(window, cx) {
-                spot.plays[at].focus(window, cx);
-            }
-            spot.at = at;
+            // However it got there, it has its whole time.
+            let was = std::mem::replace(&mut spot.at, at);
+            spot.fade = (was < all.len() && !cx.reduce_motion()).then(|| Fade::new(was));
             spot.turns = None;
         }
         spot.carousel = Some(carousel.clone());
         if spot.turns.is_none() && all.len() > 1 {
             self.turn_later(window, cx);
         }
-        let slides: Vec<_> = all
-            .iter()
-            .enumerate()
-            .map(|(n, one)| {
-                // The others' pictures aren't kept in memory for nothing.
-                let near = n.abs_diff(at) <= 1;
-                self.highlight(n, one, near, tall, window, cx)
-            })
-            .collect();
+        self.fade(&all, window, cx);
         let spot = &self.board.spotlight;
         let (stopped, whole, buttons) = (spot.stopped, spot.whole.clone(), spot.controls.clone());
         let (says, icon) = if stopped {
@@ -270,17 +317,31 @@ impl Root {
             .child(CarouselPrevious::new(&carousel))
             .child(CarouselDots::new(&carousel))
             .child(CarouselNext::new(&carousel));
+        // Zen's slides pass from right to left, so they're empty: they hear the keys and the
+        // swipes, and say which one it's at. What's seen lies over them and fades. All but the last
+        // are narrow, as it's only at the next once it's halfway there.
+        let slide = |n: usize| {
+            let slide = CarouselItem::new().h(tall);
+            match n + 1 == all.len() {
+                true => slide,
+                false => slide.w(px(SLIDE)),
+            }
+        };
         let slides = CarouselContent::new(&carousel)
             .label("Spotlight")
             .gap(px(0.0))
-            .items(slides);
+            .items((0..all.len()).map(slide));
+        let words = self.highlight(&all, window, cx);
         Some(
             div()
                 .id("spotlight")
                 .relative()
                 .h(tall)
+                .overflow_hidden()
                 .child(noted(&whole))
+                .child(self.pictures(&all, window, cx))
                 .child(slides)
+                .child(words)
                 .children((all.len() > 1).then(|| {
                     div()
                         .absolute()
@@ -349,32 +410,123 @@ impl Root {
         Some(TURN)
     }
 
+    /// Goes on with the fade from one to the next, and has the pictures beside the one that shows
+    /// ready: the others' aren't kept in memory for nothing.
+    fn fade(&mut self, all: &[Highlight], window: &mut Window, cx: &mut Context<Self>) {
+        let at = self.board.spotlight.at;
+        let area = size(window.viewport_size().width, height(window));
+        let mut there = false;
+        for (n, one) in all.iter().enumerate().filter(|(n, _)| n.abs_diff(at) <= 1) {
+            let look = look(&self.art, &one.backdrop, area, window, cx);
+            if n == at {
+                there = !matches!(look, Look::Loading);
+            }
+            lettering_of(&self.art, one, window, cx);
+        }
+        let Some(fade) = &mut self.board.spotlight.fade else {
+            return;
+        };
+        if fade.step(there, Instant::now()) < 1.0 {
+            window.request_animation_frame();
+        } else {
+            self.board.spotlight.fade = None;
+        }
+    }
+
+    /// The picture, as wide as the window, over the one before while that makes way.
+    fn pictures(&self, all: &[Highlight], window: &Window, cx: &mut Context<Self>) -> Div {
+        let spot = &self.board.spotlight;
+        let area = size(window.viewport_size().width, height(window));
+        let mut of = |n: usize, seen: f32| {
+            let look = look(&self.art, &all.get(n)?.backdrop, area, window, cx);
+            let picture = picture(look, area, px(0.0))?;
+            Some(div().absolute().inset_0().opacity(seen).child(picture))
+        };
+        let (under, over) = match spot.making_way() {
+            Some((from, t)) => (of(from, 1.0), of(spot.at, zen::ease::standard()(t))),
+            None => (None, of(spot.at, 1.0)),
+        };
+        div()
+            .absolute()
+            .top_0()
+            .w(area.width)
+            .h(area.height)
+            .children(under)
+            .children(over)
+            .child(under_the_words(area.width, cx))
+            .child(into_the_rows(cx))
+    }
+
+    /// The rest of the picture, behind the scrollbar: the page ends beside it, and a picture that
+    /// did would seem cut off.
+    pub fn spotlight_edge(&self, window: &Window, cx: &mut Context<Self>) -> Option<Div> {
+        let Highlights::Ready(all, _) = &self.board.spotlight.shown else {
+            return None;
+        };
+        let (view, page) = (window.viewport_size().width, self.board.scroll_width());
+        let edge = div()
+            .absolute()
+            .top(self.board.scroll_offset())
+            .right_0()
+            .w(view - page)
+            .h(height(window))
+            .overflow_hidden()
+            .child(self.pictures(all, window, cx).right_0());
+        (!all.is_empty() && page > px(0.0) && page < view).then_some(edge)
+    }
+
+    /// What's said of the one that shows, over buttons that stay where they are.
     fn highlight(
         &self,
-        n: usize,
-        one: &Highlight,
-        near: bool,
-        tall: Pixels,
+        all: &[Highlight],
         window: &Window,
         cx: &mut Context<Self>,
-    ) -> CarouselItem {
+    ) -> impl IntoElement + use<> {
+        let spot = &self.board.spotlight;
+        let (before, seen) = match spot.making_way() {
+            Some((from, t)) => {
+                let (before, now) = words_at(t);
+                (
+                    all.get(from).filter(|_| before > 0.0).zip(Some(before)),
+                    now,
+                )
+            }
+            None => (None, 1.0),
+        };
+        let words = self.words(&all[spot.at], true, window, cx).opacity(seen);
+        let before = before.map(|(one, seen)| self.words(one, false, window, cx).opacity(seen));
+        div()
+            .absolute()
+            .left(px(MARGIN))
+            .bottom(px(32.0))
+            .w(px(WORDS))
+            .max_w(gpui::relative(0.8))
+            .child(noted(&spot.words))
+            .child(
+                div()
+                    .relative()
+                    .child(words)
+                    .children(before.map(|words| words.absolute().left_0().right_0().bottom_0())),
+            )
+            .child(
+                div()
+                    .pt(px(16.0))
+                    .child(self.spotlight_ways(&all[spot.at], cx)),
+            )
+    }
+
+    /// The name, the facts and what it's about. While it makes way its genres lead nowhere.
+    fn words(&self, one: &Highlight, leads: bool, window: &Window, cx: &mut Context<Self>) -> Div {
         let t = cx.theme().tokens;
-        let area = size(window.viewport_size().width, tall);
-        let backdrop = near
-            .then(|| look(&self.art, &one.backdrop, area, window, cx))
-            .and_then(|look| picture(look, area, px(0.0)));
-        let muted = t.muted_foreground.color(1.0);
         let title = &one.title;
         let facts = title.year.map(|year| year.to_string()).into_iter();
         let facts = facts.chain(one.runtime.clone());
         let facts = facts.chain(title.rating.as_ref().map(|rating| format!("IMDb {rating}")));
         let facts = facts.map(|fact| div().child(fact).into_any_element());
         let mut facts: Vec<_> = facts.collect();
-        // Beside the one that shows there's nothing for the keyboard.
-        let shows = n == self.board.spotlight.at;
         for (at, genre) in one.genres.iter().take(3).enumerate() {
-            facts.push(if shows {
-                named(format!("spotlight {n} genre {at}"), genre, cx)
+            facts.push(if leads {
+                named(format!("spotlight genre {at}"), genre, cx)
             } else {
                 div().child(genre.name.clone()).into_any_element()
             });
@@ -384,51 +536,7 @@ impl Root {
             .into_iter()
             .enumerate()
             .flat_map(|(at, fact)| (at > 0).then(dot).into_iter().chain([fact]));
-        let (plays, opens) = (title.clone(), title.clone());
-        let buttons = div()
-            .flex()
-            .items_center()
-            .gap(px(8.0))
-            .child(
-                Button::new(("spotlight-plays", n))
-                    .focus_handle(&self.board.spotlight.plays[n])
-                    .focusable(shows)
-                    .size(ButtonSize::Lg)
-                    .child(Icon::new(IconName::Play).size(px(20.0)))
-                    .child("Watch")
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        this.open_and_play(plays.clone(), None, window, cx);
-                    })),
-            )
-            .child(
-                Button::new(("spotlight-opens", n))
-                    .focusable(shows)
-                    .size(ButtonSize::Lg)
-                    .variant(ButtonVariant::Outline)
-                    .child("More")
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        this.open(opens.clone(), None, window, cx);
-                    })),
-            )
-            .child(self.highlight_kept(n, one, cx))
-            .children(one.trailer.clone().map(|link| {
-                let trailer = Button::new(("spotlight-trailer", n))
-                    .focusable(shows)
-                    .variant(ButtonVariant::Ghost)
-                    .color(ink())
-                    .size(ButtonSize::Icon)
-                    .label("Trailer")
-                    .child(Icon::path("trailer.svg").size(px(20.0)))
-                    .on_click(move |_, _, cx| cx.open_url(link.as_str()));
-                hint(format!("spotlight-trailer {n}"), "Trailer", trailer)
-            }));
-        let words = div()
-            .children(shows.then(|| noted(&self.board.spotlight.words)))
-            .absolute()
-            .left(px(MARGIN))
-            .bottom(px(32.0))
-            .w(px(WORDS))
-            .max_w(gpui::relative(0.8))
+        div()
             .flex()
             .flex_col()
             .gap(px(12.0))
@@ -439,14 +547,7 @@ impl Root {
                     .flex_col()
                     .justify_end()
                     .items_start()
-                    .child(lettering(
-                        &self.art,
-                        one.logo.as_ref().filter(|_| near),
-                        &title.name,
-                        size(px(380.0), px(NAME)),
-                        window,
-                        cx,
-                    )),
+                    .child(lettering_of(&self.art, one, window, cx)),
             )
             .child(
                 div()
@@ -456,7 +557,7 @@ impl Root {
                     .overflow_hidden()
                     .gap_x(px(8.0))
                     .text(TextSize::Sm)
-                    .text_color(muted)
+                    .text_color(t.muted_foreground.color(1.0))
                     .children(facts),
             )
             .children(title.about.clone().map(|about| {
@@ -467,57 +568,48 @@ impl Root {
                     .lines(2)
                     .child(about)
             }))
-            .child(div().pt(px(4.0)).child(buttons));
-        CarouselItem::new()
-            .relative()
-            .h(tall)
-            .overflow_hidden()
-            .children(backdrop)
-            .child(under_the_words(area.width, cx))
-            .child(into_the_rows(cx))
-            .child(words)
     }
 
-    /// The rest of the picture that shows, behind the scrollbar: the page ends beside it, and a
-    /// picture that did would seem cut off.
-    pub fn spotlight_edge(&self, window: &Window, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
-        let spot = &self.board.spotlight;
-        let Highlights::Ready(all, _) = &spot.shown else {
-            return None;
-        };
-        let area = size(window.viewport_size().width, height(window));
-        let page = self.board.scroll_width();
-        let link = &all.get(spot.at)?.backdrop;
-        let picture = picture(look(&self.art, link, area, window, cx), area, px(0.0))?;
-        // Not while they turn: it would stand there alone.
-        let from = spot.whole.get().left() + px(MARGIN);
-        let rests = (spot.words.get().left() - from).abs() < px(1.0);
-        if !rests {
-            // Where they are is known a frame late, and nothing else may draw the one they rest in.
-            window.request_animation_frame();
+    fn spotlight_ways(&self, one: &Highlight, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let (plays, opens) = (one.title.clone(), one.title.clone());
+        let mut watch = Button::new("spotlight-plays")
+            .size(ButtonSize::Lg)
+            .child(Icon::new(IconName::Play).size(px(20.0)))
+            .child("Watch")
+            .on_click(cx.listener(move |this, _, window, cx| {
+                this.open_and_play(plays.clone(), None, window, cx);
+            }));
+        if let Some(focus) = &self.board.spotlight.play {
+            watch = watch.focus_handle(focus);
         }
-        let edge = div()
-            .id("spotlight-edge")
-            .transition(SHOWS, zen::ease::out())
-            .opacity(if rests { 1.0 } else { 0.0 })
-            .absolute()
-            .top(self.board.scroll_offset())
-            .right_0()
-            .w(area.width - page)
-            .h(area.height)
-            .overflow_hidden();
-        let whole = div().absolute().top_0().right_0().w(area.width).h_full();
-        let whole = whole.child(picture).child(under_the_words(area.width, cx));
-        let edge = edge.child(whole).child(into_the_rows(cx));
-        (page > px(0.0) && page < area.width).then_some(edge)
+        div()
+            .flex()
+            .items_center()
+            .gap(px(8.0))
+            .child(watch)
+            .child(
+                Button::new("spotlight-opens")
+                    .size(ButtonSize::Lg)
+                    .variant(ButtonVariant::Outline)
+                    .child("More")
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.open(opens.clone(), None, window, cx);
+                    })),
+            )
+            .child(self.highlight_kept(one, cx))
+            .children(one.trailer.clone().map(|link| {
+                let trailer = Button::new("spotlight-trailer")
+                    .variant(ButtonVariant::Ghost)
+                    .color(ink())
+                    .size(ButtonSize::Icon)
+                    .label("Trailer")
+                    .child(Icon::path("trailer.svg").size(px(20.0)))
+                    .on_click(move |_, _, cx| cx.open_url(link.as_str()));
+                hint("spotlight-trailer", "Trailer", trailer)
+            }))
     }
 
-    fn highlight_kept(
-        &self,
-        n: usize,
-        one: &Highlight,
-        cx: &mut Context<Self>,
-    ) -> impl IntoElement + use<> {
+    fn highlight_kept(&self, one: &Highlight, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let kept = self.standing(&one.title).in_library;
         let (says, icon) = if kept {
             ("Remove from library", "bookmark.svg")
@@ -527,8 +619,7 @@ impl Root {
         let tone = cx.theme().tokens.primary.color(1.0);
         let icon = Icon::path(icon).size(px(20.0));
         let title = one.title.clone();
-        let button = Button::new(("spotlight-keeps", n))
-            .focusable(n == self.board.spotlight.at)
+        let button = Button::new("spotlight-keeps")
             .variant(ButtonVariant::Ghost)
             .color(ink())
             .size(ButtonSize::Icon)
@@ -541,7 +632,7 @@ impl Root {
                     this.add_to_library(title.clone(), window, cx);
                 }
             }));
-        hint(format!("spotlight-keeps {n}"), says, button)
+        hint("spotlight-keeps", says, button)
     }
 
     /// Core has it off for everyone. Here it's there until it's turned off.
@@ -660,6 +751,32 @@ impl Root {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_fade_waits_for_the_next_picture_but_not_for_long() {
+        let mut fade = Fade::new(0);
+        let after = |ms| fade.asked + Duration::from_millis(ms);
+        let (soon, begins, half, late) = (after(100), after(300), after(600), after(950));
+        assert_eq!(fade.step(false, soon), 0.0);
+        assert_eq!(fade.step(true, begins), 0.0);
+        assert_eq!(fade.step(true, half), 0.5);
+        assert_eq!(fade.step(true, late), 1.0);
+        let mut fade = Fade {
+            begun: None,
+            ..fade
+        };
+        assert_eq!(fade.step(false, late), 0.0);
+        assert!(fade.begun.is_some());
+    }
+
+    #[test]
+    fn words_never_stand_over_each_other() {
+        for step in 0..=20 {
+            let (before, now) = words_at(step as f32 / 20.0);
+            assert!(before == 0.0 || now == 0.0);
+        }
+        assert_eq!((words_at(0.0), words_at(1.0)), ((1.0, 0.0), (0.0, 1.0)));
+    }
 
     #[test]
     fn turns_round_at_either_end() {

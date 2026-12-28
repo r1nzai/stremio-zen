@@ -24,7 +24,7 @@ Built from Zen v0.59.0 for GPUI, in Zen's own look: dark glass, hairline borders
 
 - **Left: the places**, in the order of Ctrl+1 to 4. Board, Discover, Library, Calendar. They have their names wherever those fit, so they stay in their places from page to page: from 1270 px, from 1374 px where Back stands beside them, and from 1900 px on a title's page, which has its own name to say. Narrower, only the page that shows is named, and under 840 px none (0.21.0; before, pages with Back never had them, and they moved).
 - **Middle: the search box**, on every page, and Ctrl+K. No Search among the places: a second way in was one too many.
-- **Right: the account**, its first letter in a circle, or a figure when signed out. Its menu says who is signed in and leads to Account, Addons, Settings, Updates and Speed, all on [one layout](#settings-and-the-like). A dot on the circle says there's a new version, and so does a badge on Updates in the menu.
+- **Right: the account**, its first letter in a circle, or a figure when signed out. Its menu says who is signed in, has the other profiles, and leads to Addons and Settings (0.22.0; before, it had half of Settings' own pages too). *Sign in* is in it while nobody is, and *Updates* while there's a new version. All those pages are on [one layout](#settings-and-the-like). A dot on the circle says there's a new version.
 - **Then the window's buttons**, as wide as Windows', with its snap layouts. What's empty between all these drags the window.
 - **A title's page** has Back and the name after the places, and Settings and the like have Back alone, as they say their name themselves.  Back, Esc, Alt+Left and the mouse's back button leave it for the page it was opened from: from a title to Account and back is the same title, where it was.
 - **Narrow**, under 972 px, the search box steps aside for a name, as an icon; pressing that or Ctrl+K brings it back. The smallest window, 720 px, has room for four places as icons, Back, a name, the icon and the account.
@@ -162,7 +162,9 @@ Checked on Linux: every mark, on dark, coloured and white posters; the menu, Und
 - Only the pictures of the one that shows and its neighbours are in memory.
 - Core has it off for everyone. Here it's turned on once for each profile, and from then on it's as they leave it.
 
-*Its picture goes on behind the scrollbar* (0.21.0): the page ends 10 px before the window, and the picture did too, in a hard line. What's missing is drawn under the page, and not while one makes way for the next.
+*One fades into the next* (0.22.0), in 0.6 s. Until then they slid past, with a hard edge between two pictures and one's buttons over the other's. The new picture comes over the old one. The words before go in the first third, and the new ones come after that, as they'd be read through each other. The buttons, the arrows and the dots stay where they are, and so does the keyboard. A picture that isn't there yet is waited for, 0.8 s at most. With motion reduced it's there at once. Zen's `Carousel` still hears the keys, the swipes and the dots, but its slides are empty, and 96 px wide, as it's only at the next one once it has scrolled halfway there: with slides as wide as the window that took 0.4 s after a press.
+
+*Its picture goes on behind the scrollbar* (0.21.0): the page ends 10 px before the window, and the picture did too, in a hard line. What's missing is drawn under the page.
 
 **Addons that had trouble** (0.21.0) are in one line over the rows, with *Try again*, and their rows aren't there. Before, each such row was an empty one with a sentence in it. If there's nothing else, that's what the page says. Local Files is never counted ([addons.md](addons.md)).
 

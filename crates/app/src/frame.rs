@@ -164,22 +164,18 @@ impl Root {
             .separator()
             .items(others)
             .items(apart)
-            .item(item(
-                if self.email.is_some() {
-                    "Account"
-                } else {
-                    "Sign in"
-                },
-                Icon::path("person.svg"),
-                Page::Account,
-            ))
+            // What's in Settings anyway, beside its own pages, is only here while there's a reason.
+            .items(
+                self.email
+                    .is_none()
+                    .then(|| item("Sign in", Icon::path("person.svg"), Page::Account)),
+            )
             .item(item("Addons", Icon::path("addons.svg"), Page::Addons))
             .item(item("Settings", Icon::path("settings.svg"), Page::Settings))
-            .item(
+            .items(new.then(|| {
                 item("Updates", Icon::new(IconName::ArrowPath), Page::Updates)
-                    .children(new.then(|| Badge::new().child("New version"))),
-            )
-            .item(item("Speed", Icon::path("gauge.svg"), Page::Speed))
+                    .children([Badge::new().child("New version")])
+            }))
             .items(self.quit_item())
     }
 
