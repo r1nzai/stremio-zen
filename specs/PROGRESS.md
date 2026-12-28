@@ -128,6 +128,7 @@ Of the version's own changes, before it went out ([the one of the whole app](rev
 - Right went from a card in Continue watching to the cross in its corner, which can't be seen, and Enter took the title out. The arrows leave out what's inside a card or a row.
 - Two rows of Board could both seem to have had the focus, and Back went to either.
 - What was searched for still stood in the box after going back past Search.
+- The part of the spotlight's picture behind the scrollbar could stay away after a turn, as nothing drew the window once more.
 - *Try again* in Search asked for nothing: core takes the same search as done. So it did for a title's page.
 
 ## What the review of 0.20.1 found

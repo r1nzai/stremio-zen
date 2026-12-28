@@ -492,6 +492,10 @@ impl Root {
         // Not while they turn: it would stand there alone.
         let from = spot.whole.get().left() + px(MARGIN);
         let rests = (spot.words.get().left() - from).abs() < px(1.0);
+        if !rests {
+            // Where they are is known a frame late, and nothing else may draw the one they rest in.
+            window.request_animation_frame();
+        }
         let edge = div()
             .id("spotlight-edge")
             .transition(SHOWS, zen::ease::out())
