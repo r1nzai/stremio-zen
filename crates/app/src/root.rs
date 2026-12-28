@@ -1017,7 +1017,8 @@ impl Root {
         });
         tracing::trace!("drawing {page:?}");
         // What had it may have gone, and the keys would go nowhere.
-        if window.focused(cx).is_none() && watch.is_none() {
+        let on_a_page = watch.as_ref().is_none_or(|watch| watch.read(cx).is_small());
+        if window.focused(cx).is_none() && on_a_page {
             self.focus.focus(window, cx);
         }
         let t = cx.theme().tokens;
