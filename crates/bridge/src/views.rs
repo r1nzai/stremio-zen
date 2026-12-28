@@ -296,7 +296,8 @@ impl AppModel {
         // The others that were asked may know who is in it where this one doesn't.
         let asked = self.meta_details.meta_items.iter();
         let others = asked.filter(|other| {
-            other.request.path == request.path && other.request.base != request.base
+            let (path, base) = (&other.request.path, &other.request.base);
+            *path == request.path && *base != request.base && !is_local_files(base)
         });
         let mut told = DesktopEnv::shared().told.lock().expect("told");
         let mut credits = told.with(request, std::mem::take(&mut details.credits));

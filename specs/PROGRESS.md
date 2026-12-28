@@ -126,6 +126,14 @@ Seen working on Linux, with the made-up addons of `tools/demo.py`, unless it say
 | *More* beside the cast looked out of place: it's text at the end of the names | 0.22.1 |
 | The title bar's places moved from Board to a title's page: nothing in it moves any more, whatever the page ([design.md](design.md#frame)) | 0.22.1 |
 
+## What the review of 0.22.1 found
+
+- **A name with a line break in it**, which an addon can send, made its line two high and pushed the rest out of sight, and measuring it would have stopped a debug build. Names are one line as they're read.
+- **The two sides of the search box weren't equally wide**: it stood up to 10 px off the middle, and in the smallest window an update's ring moved it by 3 px. The test found it.
+- **What's in the bar stood half a pixel higher** on pages with a line under it than on those without.
+- **Local Files** could be named among those who had trouble, when nothing should speak of it.
+- **With faces, *More* stood a face's width away from the last one** wherever not all of them fit.
+
 ## What the review of 0.22.0 found
 
 Of the version's own changes, before it went out. All of it was so before 0.22.0 too, and came to light as each page was taken apart and tried again:
