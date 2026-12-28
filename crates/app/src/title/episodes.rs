@@ -279,10 +279,13 @@ impl TitlePage {
                 cx.notify();
             }))
             .w(px(FIND));
-        let chooses = div()
-            .children(counted.then_some(choose))
-            .children(mark)
-            .children(far);
+        // A channel's videos have nothing to choose by.
+        let chooses = (counted || mark.is_some()).then(|| {
+            div()
+                .children(counted.then_some(choose))
+                .children(mark)
+                .children(far)
+        });
         head_laid(chooses, find, room)
     }
 
@@ -473,11 +476,11 @@ fn laid(head: Div, lines: Div) -> Div {
 }
 
 /// What chooses a season, and at the end what finds an episode.
-fn head_laid(chooses: Div, find: impl IntoElement, room: Pixels) -> Div {
+fn head_laid(chooses: Option<Div>, find: impl IntoElement, room: Pixels) -> Div {
     let wide = room > px(820.0);
     let one = |of: Div| of.flex().flex_wrap().items_center().gap(px(8.0));
     one(div())
-        .child(one(chooses))
+        .children(chooses.map(one))
         .child(div().when(wide, |last| last.ml_auto()).child(find))
 }
 
@@ -511,7 +514,7 @@ fn head_waits(season: u32, room: Pixels, window: &Window) -> Div {
             .h(px(CONTROL))
             .px(px(16.0)),
     );
-    head_laid(chooses, control("find-waits", FIND), room)
+    head_laid(Some(chooses), control("find-waits", FIND), room)
 }
 
 /// In place of the episode `at`.

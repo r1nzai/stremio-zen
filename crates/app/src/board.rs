@@ -661,7 +661,7 @@ mod tests {
                     page.shapes.learn(&ready);
                     page.board.rows = ready;
                 });
-                let there = stage.places(&["0-0", "0-1", "0-2"][..2]);
+                let there = stage.places(&["0-0", "0-1"]);
                 let (one, next) = (there[0], there[1]);
                 stage.change(|page, _, _| page.board.rows = vec![row(RowState::Loading)]);
                 assert_eq!(stage.places(&["wait-0-0", "wait-0-1"]), there, "{shape:?}");

@@ -131,6 +131,12 @@ Seen working on Linux, with the made-up addons of `tools/demo.py`, unless it say
 | A square behind the update's ring: fixed in Zen 0.59.1, which this version has | 0.22.2 |
 | What stands in while something loads didn't match what came: every page, compared and measured, with one source for the sizes ([design.md](design.md#while-it-loads)) | 0.22.3 |
 
+## What the review of 0.22.3 found
+
+- **A face's initial showed for a moment** before the photo came, which is the same fault as the ones this version is about. What stands in is a face without a letter now, and the initial is only for those without a photo.
+- **A channel's videos** had 8 px of nothing before *Find an episode* in a narrow window.
+- **The backdrop went dark** when an addon told of a picture of its own, until that was there. The one before stays under it.
+
 ## What the review of 0.22.2 found
 
 - **The window's buttons did nothing for a screen reader on Windows**, though they had names by then: the mouse is Windows' own business there, and GPUI presses for a screen reader as if by mouse, so both were left alone. They listen to a screen reader by itself now.

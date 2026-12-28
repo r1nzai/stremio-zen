@@ -626,11 +626,10 @@ fn laid(logo: impl IntoElement, name: Div, says: Div, foot: Div) -> Card {
         .flex()
         .flex_col()
         .gap(px(14.0))
-        .child(head.debug_selector(|| "addon-head".into()))
+        .child(head)
         .child(div().flex_1().min_h_0().child(says))
         .child(
-            foot.debug_selector(|| "addon-foot".into())
-                .h(px(32.0))
+            foot.h(px(32.0))
                 .flex()
                 .flex_none()
                 .items_center()

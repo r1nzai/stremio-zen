@@ -52,7 +52,7 @@ pub fn named<V: Follows>(id: String, named: &Named, cx: &mut Context<V>) -> AnyE
     }
 }
 
-/// Somebody's photo over their initial, once it's there.
+/// Somebody's photo, or their initial where there's none.
 pub fn face<V: 'static>(
     art: &Entity<Art>,
     name: &str,
@@ -62,20 +62,22 @@ pub fn face<V: 'static>(
     cx: &mut Context<V>,
 ) -> impl IntoElement + use<V> {
     let area = gpui::size(px(size), px(size));
-    // Without one its initial stays: it isn't put over something else first.
     let photo = photo
         .map(|link| look(art, link, area, window, cx))
         .filter(|look| !matches!(look, Look::Missing))
         .map(|look| waits::picture("face", look, area, px(size / 2.0), cx));
+    // Not the initial for a moment and then the photo.
+    let initial = photo.is_none().then(|| {
+        Avatar::new(name.to_owned())
+            .size(px(size))
+            // As Zen has them to each other.
+            .text_size(px(size * 14.0 / 36.0))
+    });
     div()
         .relative()
         .flex_none()
-        .child(
-            Avatar::new(name.to_owned())
-                .size(px(size))
-                // As Zen has them to each other.
-                .text_size(px(size * 14.0 / 36.0)),
-        )
+        .size(px(size))
+        .children(initial)
         .children(photo)
 }
 
