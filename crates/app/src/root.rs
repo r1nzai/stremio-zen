@@ -345,7 +345,10 @@ impl Root {
             }
             Wants::Instead(title) => {
                 self.title = None;
-                self.open(title.clone(), None, window, cx);
+                // They may have gone on to something else by now.
+                if self.page() == Page::Title {
+                    self.open(title.clone(), None, window, cx);
+                }
             }
             Wants::Follow(lead) => self.follow(lead.clone(), window, cx),
             Wants::LookAt(place) => {
@@ -448,9 +451,12 @@ impl Root {
         }
     }
 
-    /// Board and the title's page, wherever they are.
+    /// Board and the title's page, wherever they are, and Library while it shows.
     pub fn read_titles(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.read_board(cx);
+        if self.page() == Page::Library {
+            self.read_page(cx);
+        }
         self.read_title(window, cx);
     }
 

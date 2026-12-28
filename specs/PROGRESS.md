@@ -122,7 +122,15 @@ Seen working on Linux, with the made-up addons of `tools/demo.py`, unless it say
 | A review of the design, the use and the architecture of the whole app, as none had been done: [review-whole.md](review-whole.md). The clear faults are fixed: 9 of 12 in the design, 10 of 13 in the use, and what was small in the code. Every version is reviewed for design and use from now on ([review.md](review.md)) | 0.21.0 |
 | Found by it, the largest: the arrow keys work on every page ([browse.md](browse.md#with-the-keyboard)); offline the app says so and has *Try again* everywhere, where Search said that nothing had that name | 0.21.0 |
 | The four things that review left as a choice: the spotlight fades and its buttons stay in place ([design.md](design.md#board)), the account's menu is shorter, another release can be chosen over the film ([player.md](player.md#other-releases)), and in the code every page stands alone ([architecture.md](architecture.md#the-apps-own-crate)) | 0.22.0 |
-| Found on the way: with the small player open, the keys did nothing after *Start caching* was pressed, and *Try again* on a film that hadn't loaded began it at its start | 0.22.0 |
+
+## What the review of 0.22.0 found
+
+Of the version's own changes, before it went out. All of it was so before 0.22.0 too, and came to light as each page was taken apart and tried again:
+
+- A title that was removed from the library stayed on the Library page, beside the notice that it's gone, for as long as it could be undone. It goes at once now, and is back with *Undo*.
+- With the small player open the keys did nothing once the button that had them was gone, as after *Start caching*.
+- *Try again*, and another release for a film that hadn't loaded, began at its start and not where it had been left.
+- A link of which only the id is known, and which turned out to be a series, opened its page also when somebody had gone on to another one by then.
 
 ## What the review of 0.21.0 found
 

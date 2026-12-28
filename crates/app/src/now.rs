@@ -85,7 +85,7 @@ pub enum Wants {
     LookAt(Place),
     /// The player, on this release.
     Watch(Box<Asked>),
-    /// What Board and the title's page are drawn from has changed.
+    /// What titles are drawn from has changed.
     Read,
     /// Something was typed into the search box, and its page answers it.
     Search,
