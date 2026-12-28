@@ -167,6 +167,16 @@ fn runs_core_and_shows_what_it_kept() {
     // Every request was timed, and what core wrote is on disk.
     let timing = &bridge.timings()[0];
     assert!(timing.requests >= 6 && timing.failed == 0 && timing.from_disk >= 4);
+
+    // What was searched for can be cleared and brought back, until the app closes.
+    assert_eq!(bridge.searched(), ["film"]);
+    bridge.hide_searches(true);
+    assert!(bridge.searched().is_empty());
+    bridge.hide_searches(false);
+    assert_eq!(bridge.searched(), ["film"]);
+    bridge.hide_searches(true);
     bridge.finish();
-    assert!(folder.path().join("core/search_history.json").exists());
+    let kept = fs::read(folder.path().join("core/search_history.json")).unwrap();
+    let kept: serde_json::Value = serde_json::from_slice(&kept).unwrap();
+    assert_eq!(kept["items"], json!({}));
 }

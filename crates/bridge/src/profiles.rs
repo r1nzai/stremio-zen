@@ -171,6 +171,7 @@ impl Bridge {
     ///
     /// Whatever plays has to have been let go of before: it would be kept as the other's.
     pub fn change_to(&self, member: &Member, pin: Option<String>) {
+        self.forget_searches();
         // As the official app has it: the account's own is asked for by no name.
         let by_name = pin.is_some() || !member.is_main;
         self.act(ActionCtx::SwitchProfile {

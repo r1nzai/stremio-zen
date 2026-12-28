@@ -245,6 +245,28 @@ impl SourcesPage {
         cx.notify();
     }
 
+    /// By hand, so there's a way back.
+    fn forget_password(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let mine = self.sources.mine.clone();
+        self.forget(cx);
+        let (this, since) = (cx.entity(), self.shared.now.since());
+        Toast::new("Password forgotten")
+            .description("Nothing at AIOStreams has changed.")
+            .action("Undo", move |window, cx| {
+                this.update(cx, |this, cx| {
+                    // Not for somebody else, nor over one that was typed since.
+                    if this.shared.now.since() == since && this.sources.mine.is_none() {
+                        this.sources.mine = mine.clone();
+                        this.sources.keep();
+                        this.rate_posters(cx);
+                        this.read(window, cx);
+                        cx.notify();
+                    }
+                });
+            })
+            .show(window, cx);
+    }
+
     /// Every poster there is follows.
     pub fn rate_posters(&mut self, cx: &mut Context<Self>) {
         let posters = self.sources.posters();
@@ -280,7 +302,7 @@ impl SourcesPage {
         let forget = Button::new("forget-sources")
             .variant(ButtonVariant::Ghost)
             .child("Forget")
-            .on_click(cx.listener(|this, _, _, cx| this.forget(cx)));
+            .on_click(cx.listener(|this, _, window, cx| this.forget_password(window, cx)));
         let opens = Button::new("sources-page")
             .variant(ButtonVariant::Outline)
             .child("Open in browser")

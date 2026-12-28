@@ -3,7 +3,7 @@
 use std::{
     ops::Range,
     path::Path,
-    sync::{Arc, Mutex},
+    sync::{Arc, Mutex, atomic::AtomicBool},
     time::Duration,
 };
 
@@ -85,6 +85,8 @@ pub struct Bridge {
     runtime: Runtime<DesktopEnv, AppModel>,
     pub(crate) choices: choices::Shared,
     pub(crate) looks: crate::spotlight::Shared,
+    /// Whether what was searched for is out of sight, and to be forgotten.
+    pub(crate) searches_hidden: Arc<AtomicBool>,
 }
 
 impl Bridge {
@@ -110,6 +112,7 @@ impl Bridge {
             runtime,
             choices,
             looks: crate::spotlight::Shared::default(),
+            searches_hidden: Arc::default(),
         };
         this.follow_account();
         Ok((this, changes))
@@ -129,6 +132,7 @@ impl Bridge {
     }
 
     pub fn sign_out(&self) {
+        self.forget_searches();
         self.act(ActionCtx::Logout);
     }
 
@@ -149,13 +153,17 @@ impl Bridge {
     pub fn search(&self, query: &str) {
         match query.trim() {
             "" => self.dispatch(Some(Field::Search), Action::Unload),
-            query => self.load(
-                Field::Search,
-                vec![ExtraValue {
-                    name: "search".into(),
-                    value: query.into(),
-                }],
-            ),
+            query => {
+                // Before this one is kept, or it would go with the others.
+                self.forget_searches();
+                self.load(
+                    Field::Search,
+                    vec![ExtraValue {
+                        name: "search".into(),
+                        value: query.into(),
+                    }],
+                );
+            }
         }
     }
 
@@ -256,6 +264,7 @@ impl Bridge {
 
     /// Before the app quits: what core wants written gets written, and what it's sending gets sent.
     pub fn finish(&self) {
+        self.forget_searches();
         DesktopEnv::finish(Duration::from_secs(2));
     }
 

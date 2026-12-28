@@ -135,7 +135,7 @@ dependencies = [
 
 [[package]]
 name = "aiostreams"
-version = "0.22.1"
+version = "0.22.2"
 dependencies = [
  "reqwest",
  "serde",
@@ -229,7 +229,7 @@ version = "1.1.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "76a5cf9d05ffa9c878c447b33b069605e890ebcd36d2761f86367873c2ecaa7f"
 dependencies = [
- "windows-sys 0.61.2",
+ "windows-sys 0.101.0",
 ]
 
 [[package]]
@@ -240,7 +240,7 @@ checksum = "2c2d00c1b2d84cef823d89d4da02ad8ff1e76c969e029da990b40f16dc834221"
 dependencies = [
  "anstyle",
  "once_cell_polyfill",
- "windows-sys 0.61.2",
+ "windows-sys 0.101.0",
 ]
 
 [[package]]
@@ -735,7 +735,7 @@ dependencies = [
 
 [[package]]
 name = "bridge"
-version = "0.22.1"
+version = "0.22.2"
 dependencies = [
  "chrono",
  "futures",
@@ -4621,7 +4621,7 @@ checksum = "f6b464fbc74e149a392436b17d523f769e057cb6877f6a5c4618bc6f11800548"
 
 [[package]]
 name = "player"
-version = "0.22.1"
+version = "0.22.2"
 dependencies = [
  "libloading",
  "serde",
@@ -5244,8 +5244,8 @@ dependencies = [
 
 [[package]]
 name = "rinzai-zen"
-version = "0.59.0"
-source = "git+https://github.com/r1nzai/Zen?tag=v0.59.0#01508d3028d9d424f3819e1331ddb8f3af7f478b"
+version = "0.59.1"
+source = "git+https://github.com/r1nzai/Zen?tag=v0.59.1#e2e863970dc2ab81173487720deb4e1d8b19c918"
 dependencies = [
  "gpui",
 ]
@@ -5881,7 +5881,7 @@ dependencies = [
 
 [[package]]
 name = "stremio-zen"
-version = "0.22.1"
+version = "0.22.2"
 dependencies = [
  "aiostreams",
  "anyhow",
@@ -5949,7 +5949,7 @@ dependencies = [
 
 [[package]]
 name = "subtitles"
-version = "0.22.1"
+version = "0.22.2"
 
 [[package]]
 name = "subtle"
@@ -5973,7 +5973,7 @@ version = "0.2.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e6f621388fa1ef631c2d6e6349da3c850ef3a06df6b8c883b4ae7073046cde8e"
 dependencies = [
- "skrifa 0.50.0",
+ "skrifa 0.40.0",
  "yazi",
  "zeno",
 ]
@@ -6506,7 +6506,7 @@ dependencies = [
 
 [[package]]
 name = "trakt"
-version = "0.22.1"
+version = "0.22.2"
 dependencies = [
  "base64 0.23.1",
  "chrono",

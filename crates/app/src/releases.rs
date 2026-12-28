@@ -453,8 +453,8 @@ fn release_menu(
             entries.push(
                 MenuItem::new("Forget the release I chose")
                     .icon(icon(IconName::XMark))
-                    .on_select(move |_, cx| {
-                        let _ = forget.update(cx, |this, cx| this.forget_played(cx));
+                    .on_select(move |window, cx| {
+                        let _ = forget.update(cx, |this, cx| this.forget_played(window, cx));
                     })
                     .into(),
             );

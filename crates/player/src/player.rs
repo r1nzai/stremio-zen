@@ -479,6 +479,16 @@ impl Player {
         }
     }
 
+    /// How much of the picture's height so many `lines` of text take, `size` times as large as they
+    /// come, with the space under them.
+    pub fn lines_take(&self, lines: u32, size: f64) -> f64 {
+        // As they're told: in a picture this high.
+        const HIGH: f64 = 720.0;
+        let of = |name, usual| self.mpv.number(name).unwrap_or(usual);
+        let line = of("sub-font-size", 38.0) * size * 1.05;
+        (of("sub-margin-y", 34.0) + f64::from(lines) * line) / HIGH
+    }
+
     pub fn set_scale(&self, scale: Scale) {
         let (keep, cut) = match scale {
             Scale::Fit => ("yes", "0"),

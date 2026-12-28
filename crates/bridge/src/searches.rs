@@ -1,6 +1,8 @@
 //! What was searched for, which core keeps; and what a text in the search box can be besides
 //! words: the link of a title or of an addon.
 
+use std::sync::atomic::Ordering;
+
 use percent_encoding::percent_decode_str;
 use stremio_core::{runtime::msg::ActionCtx, types::addon::Descriptor};
 use url::Url;
@@ -46,7 +48,7 @@ fn imdb_id(text: &str) -> Option<String> {
 impl AppModel {
     /// The latest first. What was only on the way to the next one isn't there: every pause in
     /// typing searches.
-    pub fn searched(&self) -> Vec<String> {
+    fn searched(&self) -> Vec<String> {
         let items = &self.ctx.search_history.items;
         let mut all: Vec<_> = items.iter().filter(|(text, _)| !text.is_empty()).collect();
         all.sort_by(|(_, one), (_, other)| other.cmp(one));
@@ -130,8 +132,25 @@ fn called(link: &str, addons: &[Descriptor]) -> Option<Called> {
 }
 
 impl Bridge {
+    /// What was searched for before, the latest first.
+    pub fn searched(&self) -> Vec<String> {
+        if self.searches_hidden.load(Ordering::SeqCst) {
+            return vec![];
+        }
+        self.read(AppModel::searched)
+    }
+
+    /// Takes them out of sight, or puts them back. Core can't bring back what it has forgotten.
+    pub fn hide_searches(&self, hide: bool) {
+        self.searches_hidden.store(hide, Ordering::SeqCst);
+    }
+
+    /// Forgets those that are out of sight, if they are. The next search does it too, and so does
+    /// whoever leaves: another profile's aren't touched.
     pub fn forget_searches(&self) {
-        self.act(ActionCtx::ClearSearchHistory);
+        if self.searches_hidden.swap(false, Ordering::SeqCst) {
+            self.act(ActionCtx::ClearSearchHistory);
+        }
     }
 }
 

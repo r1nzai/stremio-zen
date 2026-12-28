@@ -1,6 +1,6 @@
 # Design
 
-Built from Zen v0.59.0 for GPUI, in Zen's own look: dark glass, hairline borders that catch the pointer's light, one accent. The artwork brings the colour; the interface stays quiet around it.
+Built from Zen v0.59.1 for GPUI, in Zen's own look: dark glass, hairline borders that catch the pointer's light, one accent. The artwork brings the colour; the interface stays quiet around it.
 
 ## Principles
 
@@ -25,7 +25,7 @@ Built from Zen v0.59.0 for GPUI, in Zen's own look: dark glass, hairline borders
 - **Left: the places**, in the order of Ctrl+1 to 4. Board, Discover, Library, Calendar. From 1320 px wide they have their names, and narrower they're icons, on every page alike (0.22.1). Which page is shown, whether Back stands beside them and whether a title says its name there changes nothing: how wide they are is up to the window alone, so nothing in the bar moves from page to page. A test goes through all the pages at eight widths and compares where everything is. Before, their names came and went with the page, and the row stood 4 px further in beside Back.
 - **Middle: the search box**, on every page, and Ctrl+K. No Search among the places: a second way in was one too many.
 - **Right: the account**, its first letter in a circle, or a figure when signed out. Its menu says who is signed in, has the other profiles, and leads to Addons and Settings (0.22.0; before, it had half of Settings' own pages too). *Sign in* is in it while nobody is, and *Updates* while there's a new version. All those pages are on [one layout](#settings-and-the-like). A dot on the circle says there's a new version.
-- **Then the window's buttons**, as wide as Windows', with its snap layouts. What's empty between all these drags the window. The spinner and an update's ring stand to the left of the account, one at a time, and move nothing.
+- **Then the window's buttons**, as wide as Windows', with its snap layouts. What's empty between all these drags the window. The spinner and an update's ring stand to the left of the account, one at a time, and move nothing. A screen reader has their names and can press them (0.22.2): they're drawn here, so nothing else told it what they are.
 - **A title's page** has Back and the name after the places, and Settings and the like have Back alone, as they say their name themselves.  Back, Esc, Alt+Left and the mouse's back button leave it for the page it was opened from: from a title to Account and back is the same title, where it was.
 - **Where a title's name has no room**, under 972 px and from 1320 to 1900 px, the search box steps aside for it, as an icon, once the page is scrolled; pressing that or Ctrl+K brings it back. The smallest window, 720 px, has room for four places as icons, Back, a name, the icon and the account.
 - The account's menu opens over the small player, wherever that is.
@@ -34,6 +34,7 @@ Built from Zen v0.59.0 for GPUI, in Zen's own look: dark glass, hairline borders
 Checked on Linux at 720, 960 and 1320 px, on every page, signed in and out. *PC:* dragging, double click, snap layouts ([WINDOWS.md](WINDOWS.md)).
 
 - **Size of everything** (0.18.0): 75 to 175%, by Ctrl with + and -, or in Settings, on top of what Windows scales. The whole window is laid out in as much less room and drawn larger (`app/src/zoom.rs`), so a large size is a small window's layout, and all of it moves together: menus, tooltips, dialogs and the player's bars.
+- **What a button without words does** is said by Zen's tooltip once it's pointed at (`hint` in `buttons.rs`), with its key where it has one. Since 0.22.2 on every such button: until then not on those of the small player and picture in picture, the calendar's and the rows' arrows, Back, the cross on a card, or the spotlight's arrows.
 - **Keys without Ctrl** as the official app has them, while nothing is typed into: 1 to 4 for the places, 5 for addons, 6 for settings, 0 for the search, F for fullscreen, Backspace for back.
 - `Backdrop` behind everything, without its contour lines unless they're asked for in Settings: they ran behind words. On Details, the title's backdrop replaces it.
 - `Toaster` at the bottom for results of actions, never for errors that need a decision.
@@ -230,7 +231,7 @@ Under 700 px the sound and the languages go in the last line, before the source.
 
 ## Search
 
-`Input` in the header; results fill the page while typing. *Best matches* on top as posters, films and series together, repeats merged by id. Then a row per addon. What was searched before, while nothing is typed (0.18.0): core's own list, which the official apps have too, with *Clear*.
+`Input` in the header; results fill the page while typing. *Best matches* on top as posters, films and series together, repeats merged by id. Then a row per addon. What was searched before, while nothing is typed (0.18.0): core's own list, which the official apps have too, with *Clear*. *Clear* offers Undo (0.22.2): core can't put a list back, so the bridge only hides it, and forgets it with the next search or after half a minute.
 
 **When addons fail** (0.21.0): if some do, it's beside the number of titles, with *Try again*. If all do, the page says that none could search. *Nothing called …* is only there when somebody answered.
 
@@ -284,7 +285,7 @@ If the display that the window was on is gone, it opens in the middle of the mai
 | State | Shows |
 | --- | --- |
 | Loading | `Skeleton` in the final shape, after 150 ms |
-| Empty | `EmptyState` with the one thing to do next |
+| Empty | `EmptyState` with the one thing to do next, which is what's really missing. On Board (0.22.2): an account, an addon with catalogs, a row that isn't hidden, or titles from the addons there are. Before, it said *Sign in* to whoever was signed in too, and Discover led to the account |
 | One part failed | What failed and why in that part's place, with *Try again*; the rest works. On a title's page one press asks for all that's missing (0.21.0) |
 | AIOStreams down | A slim banner naming it, and playback that says why |
 | Offline | A slim banner; Library and Continue Watching stay |
@@ -292,7 +293,7 @@ If the display that the window was on is gone, it opens in the middle of the mai
 
 ## From Zen, and from us
 
-In Zen v0.59.0 (*confirmed* in its exports): Header, Toolbar, Carousel, Card, Badge, Pills, Segmented, Select, Menu, ContextMenu, Popover, Tooltip, Dialog, ConfirmDialog, Alert, Toaster, Skeleton, EmptyState, VirtualList and `virtual_rows`, PlayerBar, SeekBar, Slider, ProgressRing, Spinner, Kbd, CommandPalette, Input, Toggle, ThemeSettings, PageTransition, Motion, ImageViewer.
+In Zen v0.59.1 (*confirmed* in its exports): Header, Toolbar, Carousel, Card, Badge, Pills, Segmented, Select, Menu, ContextMenu, Popover, Tooltip, Dialog, ConfirmDialog, Alert, Toaster, Skeleton, EmptyState, VirtualList and `virtual_rows`, PlayerBar, SeekBar, Slider, ProgressRing, Spinner, Kbd, CommandPalette, Input, Toggle, ThemeSettings, PageTransition, Motion, ImageViewer.
 
 Ours, app-specific: poster card, continue-watching card, stream row, episode row, details hero, player overlay.
 

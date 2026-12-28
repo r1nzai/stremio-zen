@@ -14,6 +14,7 @@ use zen::{ActiveTheme, Badge, Icon, IconName, PressableExt, TextSize, ZenTextExt
 
 use crate::{
     art::{Art, Look},
+    buttons::hint,
     look::{Lines, round, round_inside},
 };
 
@@ -117,12 +118,9 @@ impl<'a> Card<'a> {
         let always = self.named || chosen;
         let group = SharedString::from(format!("{}-card", self.id));
         let remove = self.remove.map(|remove| {
-            div()
+            let button = div()
                 .id(SharedString::from(format!("{}-remove", self.id)))
                 .pressable(format!("Remove {name}"), cx)
-                .absolute()
-                .top(px(8.0))
-                .right(px(8.0))
                 .size(px(28.0))
                 .flex()
                 .items_center()
@@ -140,7 +138,12 @@ impl<'a> Card<'a> {
                 .on_click(move |_, window, cx| {
                     cx.stop_propagation();
                     remove(window, cx);
-                })
+                });
+            div().absolute().top(px(8.0)).right(px(8.0)).child(hint(
+                format!("{}-remove", self.id),
+                "Remove",
+                button,
+            ))
         });
         div()
             .id(self.id)

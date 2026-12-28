@@ -2,7 +2,7 @@
 
 use std::{collections::HashMap, ops::Range};
 
-use bridge::{Field, Lead, Resume, Row, RowState, Shape, Title, keep_ready};
+use bridge::{Field, Lead, Resume, Row, RowState, Rows, Shape, Title, keep_ready};
 use gpui::{
     AnyElement, App, Context, Entity, EventEmitter, FontWeight, IntoElement, Pixels, ScrollHandle,
     SharedString, Window, div, prelude::*, px,
@@ -19,7 +19,7 @@ use crate::{
     look::{MARGIN, TOP, round},
     menus::What,
     people::Follows,
-    shared::{Drawn, Page, Shared, Wants},
+    shared::{Drawn, Page, Section, Shared, Wants},
     shelf::{GAP, Shelf},
     spotlight::{Spotlight, height},
 };
@@ -110,6 +110,29 @@ impl Board {
             })
             .filter(|&at| self.repeats || !self.spotlight.is_from(&self.rows[at].key))
             .collect()
+    }
+}
+
+/// What an empty Board is without.
+#[derive(Debug, PartialEq)]
+enum Lacks {
+    Account,
+    /// Of any addon.
+    Catalogs,
+    /// All of them are hidden.
+    Rows,
+    Titles,
+}
+
+impl Lacks {
+    /// By whether each catalog that could have a row is hidden.
+    fn of(hidden: &[bool], signed_in: bool) -> Self {
+        match hidden {
+            [] if signed_in => Self::Catalogs,
+            [] => Self::Account,
+            _ if hidden.iter().all(|hidden| *hidden) => Self::Rows,
+            _ => Self::Titles,
+        }
     }
 }
 
@@ -204,6 +227,42 @@ impl BoardPage {
             Which::Trakt(at) => &self.trakts[at].key,
             Which::Addon(at) => &self.board.rows[at].key,
         }
+    }
+
+    /// What's missing where nothing is, and the way to it.
+    fn nothing(&self, cx: &mut Context<Self>) -> AnyElement {
+        let catalogs = self.shared.bridge.read(|model| model.arranged(Rows::Board));
+        let hidden: Vec<bool> = catalogs.iter().map(|row| row.hidden).collect();
+        let lacks = Lacks::of(&hidden, self.shared.now.is_signed_in());
+        let to = |name: &'static str, wants: Wants, cx: &mut Context<Self>| {
+            Button::new("board-lacks")
+                .child(name)
+                .on_click(cx.listener(move |_, _, _, cx| cx.emit(wants.clone())))
+        };
+        let (title, about, button) = match lacks {
+            Lacks::Account => (
+                "Nothing on Board yet",
+                "Sign in to bring your addons and library here.",
+                to("Sign in", Wants::Go(Page::Account), cx),
+            ),
+            Lacks::Catalogs => (
+                "Nothing on Board yet",
+                "Its rows come from addons with catalogs, and you have none of those.",
+                to("Open Addons", Wants::Go(Page::Addons), cx),
+            ),
+            Lacks::Rows => (
+                "Every row is off",
+                "Your addons have catalogs, and none of them is to be on Board.",
+                to("Choose rows", Wants::Settings(Section::Rows), cx),
+            ),
+            Lacks::Titles => (
+                "Your addons sent no titles",
+                "All of their catalogs came back empty.",
+                self.board_again(cx),
+            ),
+        };
+        let empty = EmptyState::new(title).icon(Icon::path("home.svg"));
+        alone(empty.description(about).child(button))
     }
 
     fn board_again(&self, cx: &mut Context<Self>) -> Button {
@@ -349,15 +408,7 @@ impl Drawn for BoardPage {
                         .child(self.board_again(cx)),
                 );
             }
-            let sign_in = Button::new("sign-in")
-                .child("Sign in")
-                .on_click(cx.listener(|_, _, _, cx| cx.emit(Wants::Go(Page::Account))));
-            return alone(
-                EmptyState::new("Nothing on Board yet")
-                    .icon(Icon::path("home.svg"))
-                    .description("Sign in to bring your addons and library here.")
-                    .child(sign_in),
-            );
+            return self.nothing(cx);
         }
         let resumes = self.resume_row(window, cx);
         let silent = self.board.silent().map(|(names, why)| {
@@ -527,6 +578,31 @@ pub fn head(
 #[cfg(test)]
 mod tests {
     use bridge::Resume;
+    use gpui::TestAppContext;
+
+    use super::{BoardPage, Lacks};
+    use crate::{
+        shared::{Page, Wants},
+        stage::Stage,
+    };
+
+    #[test]
+    fn an_empty_board_says_what_is_missing() {
+        assert_eq!(Lacks::of(&[], false), Lacks::Account);
+        assert_eq!(Lacks::of(&[], true), Lacks::Catalogs);
+        // Addons can be there without an account too.
+        for signed_in in [true, false] {
+            assert_eq!(Lacks::of(&[true, true], signed_in), Lacks::Rows);
+            assert_eq!(Lacks::of(&[true, false], signed_in), Lacks::Titles);
+        }
+    }
+
+    #[gpui::test]
+    fn an_empty_board_leads_to_what_is_missing(cx: &mut TestAppContext) {
+        let mut stage = Stage::new(cx, |shared, _, _| BoardPage::new(shared));
+        let wants = stage.press("board-lacks");
+        assert!(matches!(wants[..], [Wants::Go(Page::Account)]));
+    }
 
     #[test]
     fn says_only_what_is_known_of_where_it_was_left() {

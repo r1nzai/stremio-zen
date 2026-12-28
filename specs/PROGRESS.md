@@ -1,6 +1,6 @@
 # Progress
 
-**Phase 1, the spike.** Version 0.22.1. Last updated 2026-12-28.
+**Phase 1, the spike.** Version 0.22.2. Last updated 2026-12-28.
 
 The spike runs on the PC. Seen there in screenshots on 2026-12-24: the window with its own title bar, Board with real addons and posters, Continue Watching, a series with its episodes, and releases from a real AIOStreams. Films have been played there since: the controls, the audio and subtitle menus and the volume work. **Not told yet: how the picture itself behaves**, and everything else in [WINDOWS.md](WINDOWS.md).
 
@@ -125,6 +125,10 @@ Seen working on Linux, with the made-up addons of `tools/demo.py`, unless it say
 | The cast that some titles' pages lacked. No version took it out: 0.20.3, 0.21.0 and 0.22.0 show the same on the same titles. It comes from whichever addon sent it now, and where none did the page says so ([design.md](design.md#cast-and-crew)) | 0.22.1 |
 | *More* beside the cast looked out of place: it's text at the end of the names | 0.22.1 |
 | The title bar's places moved from Board to a title's page: nothing in it moves any more, whatever the page ([design.md](design.md#frame)) | 0.22.1 |
+| A new version that was found stays on offer while the hourly look runs or fails ([updates.md](updates.md)) | 0.22.2 |
+| Undo for *Clear* on what was searched before, and for what else was forgotten or reset without a question: AIOStreams' password, the release that was chosen, the timing of subtitles and sound | 0.22.2 |
+| Tooltips on every button without words, an empty Board that says what's really missing, names for the window's own buttons, and panels that end above the subtitles ([design.md](design.md), [player.md](player.md#subtitles-and-audio)) | 0.22.2 |
+| A square behind the update's ring: fixed in Zen 0.59.1, which this version has | 0.22.2 |
 
 ## What the review of 0.22.1 found
 
@@ -292,7 +296,7 @@ After playing, Linux's allocator keeps what mpv gave back, so the figure stays u
 
 ## Zen gaps
 
-General parts the app needs that Zen for GPUI v0.59.0 doesn't export. They're made here for now.
+General parts the app needs that Zen for GPUI v0.59.1 doesn't export. They're made here for now.
 
 - A remote image with a disk cache, a placeholder and a fallback (the Compose library has one). Here: `art.rs`.
 - A row that scrolls sideways with arrows, draws only what's in view and doesn't snap. `Carousel` draws every slide. Here: `shelf.rs`.
@@ -306,6 +310,7 @@ General parts the app needs that Zen for GPUI v0.59.0 doesn't export. They're ma
 - Icons: link, a circled minus for *Mark as unwatched*, home, window minimize, maximize and restore, fullscreen, subtitles, person, a filled bookmark, a compass, a puzzle piece.
 - `Backdrop` drifts six times a second for as long as the window is open, and each step draws the whole window again. It could rest while the window isn't the active one. (Without a graphics card, as on the Linux machine, that's a whole processor core; with one it should hardly show. M12 will tell.)
 - `Carousel` slides, and can't fade. Here `spotlight.rs` leaves its slides empty and fades what's over them.
+- `CarouselPrevious` and `CarouselNext` have a name for screen readers and no tooltip. Here `spotlight.rs` puts one round them.
 - `ScrollArea` keeps 10 px for its bar, which a picture across the page can't go under. Here `spotlight_edge` draws that part.
 - Its bar has a small triangle at each end, as Windows had before 11.
 - `Side` has Below and Beside; a player bar would like its menus Above by choice (they do flip up by themselves).
@@ -316,7 +321,7 @@ In GPUI too: no way to hide the pointer until it moves, and none to keep a windo
 
 ## Changes since the feasibility study
 
-- Zen went from 0.30.1 to 0.59.0, and its GPUI pin from `fc82fa25` to `f9747ed7`.
+- Zen went from 0.30.1 to 0.59.1, and its GPUI pin from `fc82fa25` to `f9747ed7`.
 - stremio-core went to 0.72.0, which keeps a new optional `badges` list on streams. AIOStreams' own parsed data is still dropped, and AIOStreams doesn't send badges.
 - stremio-shell-ng now has a GPL-3.0 licence.
 - AIOStreams' `requiredFields` drops results; the study described it as choosing fields.

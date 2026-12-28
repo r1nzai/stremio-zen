@@ -10,14 +10,14 @@ use gpui::{
 };
 use player::Phase;
 use serde::{Deserialize, Serialize};
-use zen::{Button, ButtonSize, ButtonVariant, Icon, IconName, TextSize, Toast, Tone, ZenTextExt};
+use zen::{Icon, IconName, TextSize, Toast, Tone, ZenTextExt};
 
 use super::{
     FADE, Happened, PATIENCE, Watch,
-    small::{shade, waiting},
+    small::{shade, small_button, waiting},
 };
 use crate::{
-    look::{ink, round, words},
+    look::{round, words},
     remembered::change,
 };
 
@@ -288,15 +288,6 @@ impl Watch {
             0.0
         };
         self.new_glass(seen > 0.0, window, cx);
-        let button = |id: &'static str, label: &'static str, icon: Icon| {
-            Button::new(id)
-                .variant(ButtonVariant::Ghost)
-                .color(ink())
-                .size(ButtonSize::IconSm)
-                .focusable(false)
-                .label(label)
-                .child(icon.size(px(18.0)))
-        };
         // Its buttons are pressed without taking hold of the window.
         let apart = || div().on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation());
         let step = f64::from(self.playback.step);
@@ -326,20 +317,21 @@ impl Watch {
                 apart()
                     .flex()
                     .map(|under| self.on_film(under, round(cx), true, cx))
-                    .child(
-                        button("inside", "Back to the app", Icon::path("fullscreen.svg"))
-                            .on_click(cx.listener(|this, _, _, cx| this.come_inside(cx))),
-                    )
-                    .child(
-                        button("stop", "Stop", Icon::new(IconName::XMark))
-                            .on_click(cx.listener(|this, _, _, cx| this.stop(cx))),
-                    ),
+                    .child(small_button(
+                        "inside",
+                        "Back to the app",
+                        Icon::path("fullscreen.svg"),
+                        false,
+                        cx.listener(|this, _, _, cx| this.come_inside(cx)),
+                    ))
+                    .child(small_button(
+                        "stop",
+                        "Stop",
+                        Icon::new(IconName::XMark),
+                        false,
+                        cx.listener(|this, _, _, cx| this.stop(cx)),
+                    )),
             );
-        let (says, icon) = if playing {
-            ("Pause", IconName::Pause)
-        } else {
-            ("Play", IconName::Play)
-        };
         let middle = div()
             .absolute()
             .inset_0()
@@ -353,24 +345,23 @@ impl Watch {
                     .gap(px(6.0))
                     .p(px(4.0))
                     .map(|under| self.on_film(under, round(cx), true, cx))
-                    .children(self.episode_button(false, ButtonSize::IconSm, cx))
-                    .child(
-                        button("behind", "Back a little", Icon::new(IconName::Backward))
-                            .on_click(cx.listener(move |this, _, _, cx| this.seek(-step, cx))),
-                    )
-                    .child(
-                        Button::new("small-pause")
-                            .size(ButtonSize::IconLg)
-                            .focusable(false)
-                            .label(says)
-                            .child(Icon::new(icon).size(px(22.0)))
-                            .on_click(cx.listener(|this, _, _, cx| this.pause(cx))),
-                    )
-                    .child(
-                        button("ahead", "On a little", Icon::new(IconName::Forward))
-                            .on_click(cx.listener(move |this, _, _, cx| this.seek(step, cx))),
-                    )
-                    .children(self.episode_button(true, ButtonSize::IconSm, cx)),
+                    .children(self.small_episode_button(false, cx))
+                    .child(small_button(
+                        "behind",
+                        "Back a little",
+                        Icon::new(IconName::Backward),
+                        false,
+                        cx.listener(move |this, _, _, cx| this.seek(-step, cx)),
+                    ))
+                    .child(self.small_pause(playing, false, cx))
+                    .child(small_button(
+                        "ahead",
+                        "On a little",
+                        Icon::new(IconName::Forward),
+                        false,
+                        cx.listener(move |this, _, _, cx| this.seek(step, cx)),
+                    ))
+                    .children(self.small_episode_button(true, cx)),
             );
         words(div())
             .id("outside")

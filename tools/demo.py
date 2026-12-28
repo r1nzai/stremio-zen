@@ -25,9 +25,12 @@ With ADDONS=FILE the account has the addons in FILE too. Nobody answers for thos
 
 The same address is a made-up Trakt, for any client ID; put `made-up-app` in Settings. It has no
 sign-in page: open the redirect address yourself, with any `code` and the `state` from the address the
-app opened. What the app tells it is printed. While there's a file called
-`trakt-is-gone` in FOLDER it can't be reached. The Windows build looks for the certificate in the
-machine's own store, so under Wine it has to be put there first.
+app opened. What the app tells it is printed. While there's a file called `trakt-is-gone` in FOLDER it
+can't be reached. The Windows build looks for the certificate in the machine's own store, so under Wine
+it has to be put there first.
+
+It's a made-up GitHub too, with three new versions of the app. While there's a file called
+`github-is-gone` in FOLDER it only answers with an error.
 
 Once there's a file called `something-new` in FOLDER, every other series in the library has a new
 episode. The app asks for those every six hours.
@@ -40,6 +43,8 @@ With PICTURES=white, black or busy all posters and stills are that.
 With BARE="one trakt" the catalogs of those addons have no large pictures (`trakt` is Stremio's own, for
 an account that's linked to it), and with `meta` among them no title has one. With MANY=30 AIOStreams has
 that many catalogs, of which some have the same name, and that many sources more.
+
+With LACKS=catalogs none of the addons has a catalog, and nothing was ever watched.
 
 With SILENT=yes Second Reel describes titles too. It stands first and never says who is in them, as some
 addons don't; what Cinema One says of that has to show all the same.
@@ -84,6 +89,7 @@ PINS = {"made-up-kid": "1234"}
 # Whose catalogs have no large pictures.
 BARE = os.environ.get("BARE", "").split()
 SILENT = os.environ.get("SILENT")
+LACKS = os.environ.get("LACKS")
 # In each season of a series that's opened.
 EPISODES = int(os.environ.get("EPISODES", 8))
 UUID = "11111111-2222-4333-8444-555555555555"
@@ -606,6 +612,8 @@ class Stremio(BaseHTTPRequestHandler):
             _, kind, _, imdb, _ = self.path.split("/")
             size = (300, 450) if kind == "poster" else (1280, 720)
             return self.picture(picture(int(imdb[2:]) - 9000000, *size))
+        if self.host == "api.github.com" and os.path.exists(os.path.join(sys.argv[1], "github-is-gone")):
+            return self.answer(503, {})
         if self.host == "api.github.com":
             # Three new versions, for the Updates page.
             commits = [{"commit": {"message": f"0.99.{n}: something new"}} for n in range(3)]
@@ -915,6 +923,9 @@ def profile():
         "addonCatalogs": [{"type": "all", "id": f"a1.{i}", "name": i.capitalize()} for i in ("official", "community")]}})
     addons.append({"transportUrl": f"{BASE}/captions/manifest.json", "flags": {"official": bool(STREMIO), "protected": False},
                    "manifest": manifest("org.stremio.opensubtitlesv3" if STREMIO else "captions", "Open Captions", [], ["subtitles"])})
+    if LACKS == "catalogs":
+        for addon in addons:
+            addon["manifest"]["catalogs"] = []
     return addons
 
 
@@ -945,6 +956,8 @@ def seen(id, episodes):
 def library():
     """Six titles left halfway, and some of every other kind."""
     items = {}
+    if LACKS:
+        return {"uid": "made-up" if STREMIO else None, "items": items}
     for i, n in enumerate((3, 0, 7, 2, 11, 5)):
         about = film(n)
         day = f"2026-12-{20 - i}T20:00:00Z"

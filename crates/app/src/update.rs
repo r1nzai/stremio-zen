@@ -160,13 +160,20 @@ impl Default for Kept {
     }
 }
 
+/// What GitHub said the last time it said something.
 #[derive(Clone, Debug, PartialEq)]
 enum News {
     NotLooked,
-    Looking,
     None,
     /// How many commits, and what the newest of them say.
     Some(usize, Vec<String>),
+}
+
+/// How asking it goes now. It never takes back what's known.
+#[derive(Clone, Debug, PartialEq)]
+enum Look {
+    None,
+    Looking,
     Failed(String),
 }
 
@@ -188,7 +195,9 @@ pub struct Updates {
     /// The checkout it would be built in now, as it was when the page was opened.
     source: Option<PathBuf>,
     news: News,
+    /// When that was.
     looked: Option<Instant>,
+    now: Look,
     work: Work,
     /// Ends the one that runs.
     stop: Option<Stop>,
@@ -219,6 +228,7 @@ impl Updates {
             kept,
             news: News::NotLooked,
             looked: None,
+            now: Look::None,
             work: Work::None,
             told: 0,
             look: None,
@@ -254,6 +264,53 @@ impl Updates {
         let exe = EXE.get().cloned().unwrap_or_default();
         let home = dirs::home_dir();
         self.source = source(self.kept.source.as_deref(), &exe, home.as_deref());
+    }
+
+    fn answered(&mut self, answer: Result<News, String>) {
+        self.now = match answer {
+            Ok(news) => {
+                self.news = news;
+                self.looked = Some(Instant::now());
+                Look::None
+            }
+            Err(why) => Look::Failed(why),
+        };
+    }
+
+    /// What's known of new versions, and what's to be said of it.
+    fn says(&self) -> (String, String) {
+        let known = ago(self.looked);
+        let (title, about) = match (&self.news, &self.now) {
+            (News::Some(count, _), _) => (
+                on_github(*count),
+                "Built on this PC from your source folder. Nothing runs until you press Update."
+                    .into(),
+            ),
+            (_, Look::Failed(_)) => ("Couldn't check for a new version".into(), String::new()),
+            (News::None, _) => (
+                "Stremio Zen is up to date".into(),
+                format!("Checked {known}."),
+            ),
+            (News::NotLooked, Look::Looking) => {
+                ("Checking for a new version".into(), String::new())
+            }
+            (News::NotLooked, _) if COMMIT.is_empty() => (
+                "This build doesn't know its commit".into(),
+                "Build it in a git checkout to see what's new.".into(),
+            ),
+            (News::NotLooked, _) => ("Not checked yet".into(), String::new()),
+        };
+        let Look::Failed(why) = &self.now else {
+            return (title, about);
+        };
+        let still = match self.news {
+            News::Some(..) => {
+                format!("Couldn't check for more: {why} The last check that worked was {known}.")
+            }
+            News::None => format!("{why} It was up to date {known}."),
+            News::NotLooked => why.clone(),
+        };
+        (title, format!("{about} {still}").trim().to_owned())
     }
 
     fn keep(&self) {
@@ -412,10 +469,10 @@ impl UpdatesPage {
     }
 
     fn look_for_updates(&mut self, window: &Window, cx: &mut Context<Self>) {
-        if self.updates.news == News::Looking || COMMIT.is_empty() {
+        if self.updates.now == Look::Looking || COMMIT.is_empty() {
             return;
         }
-        self.updates.news = News::Looking;
+        self.updates.now = Look::Looking;
         cx.notify();
         let answer = self.shared.bridge.tokio().spawn(compare(COMMIT.to_owned()));
         self.updates.look = Some(cx.spawn_in(window, async move |this, cx| {
@@ -423,8 +480,7 @@ impl UpdatesPage {
                 .await
                 .unwrap_or_else(|_| Err("Looking stopped.".into()));
             let _ = this.update_in(cx, |this, window, cx| {
-                this.updates.looked = Some(Instant::now());
-                this.updates.news = answer.unwrap_or_else(News::Failed);
+                this.updates.answered(answer);
                 this.tell_of_updates(window, cx);
                 cx.notify();
             });
@@ -524,8 +580,7 @@ impl UpdatesPage {
             Outcome::Updated => Work::Done,
             Outcome::Stopped => Work::None,
             Outcome::Nothing => {
-                self.updates.news = News::None;
-                self.updates.looked = Some(Instant::now());
+                self.updates.answered(Ok(News::None));
                 Work::None
             }
             Outcome::Failed(why) => Work::Failed(why),
@@ -654,8 +709,8 @@ impl HasSheet for UpdatesPage {
         let muted = t.muted_foreground.color(1.0);
         let updates = &self.updates;
         let quiet = |text: String| div().text(TextSize::Sm).text_color(muted).child(text);
-        let (says, about) = match (&updates.work, &updates.news) {
-            (Work::Running(_), _) => (
+        let (says, about) = match &updates.work {
+            Work::Running(_) => (
                 "Updating Stremio Zen".into(),
                 if tray::stays(&looks(&self.shared.bridge)) {
                     "You can go on using it, and watch something. It goes on if you close the \
@@ -665,25 +720,21 @@ impl HasSheet for UpdatesPage {
                 }
                 .into(),
             ),
-            (Work::Stopping, _) => ("Cancelling the update".into(), String::new()),
-            (Work::Done, _) => (
+            Work::Stopping => ("Cancelling the update".into(), String::new()),
+            Work::Done => (
                 "The new version is ready".into(),
                 "It's there from the next start, or now if you restart.".into(),
             ),
-            (_, News::Some(count, _)) => (
-                on_github(*count),
-                "Built on this PC from your source folder. Nothing runs until you press Update."
-                    .into(),
-            ),
-            (_, News::None) => ("Stremio Zen is up to date".into(), ago(updates.looked)),
-            (_, News::Looking) => ("Checking for a new version".into(), String::new()),
-            (_, News::Failed(why)) => ("Couldn't check for a new version".into(), why.clone()),
-            (_, News::NotLooked) if COMMIT.is_empty() => (
-                "This build doesn't know its commit".into(),
-                "Build it in a git checkout to see what's new.".into(),
-            ),
-            (_, News::NotLooked) => ("Not checked yet".into(), String::new()),
+            Work::None | Work::Failed(_) => updates.says(),
         };
+        let look = || {
+            Button::new("look")
+                .variant(ButtonVariant::Outline)
+                .loading(updates.now == Look::Looking)
+                .child("Check now")
+                .on_click(cx.listener(|this, _, window, cx| this.look_for_updates(window, cx)))
+        };
+        let mut again = None;
         let button = if updates.runs() {
             // The swap takes a moment, and is finished once it's begun.
             let placing = matches!(updates.work, Work::Running(now) if now.step == Step::Placing);
@@ -698,15 +749,12 @@ impl HasSheet for UpdatesPage {
                 .child("Restart now")
                 .on_click(cx.listener(|this, _, _, cx| this.start_new_version(cx)))
         } else if matches!(updates.news, News::Some(..)) || COMMIT.is_empty() {
+            again = (!COMMIT.is_empty()).then(look);
             Button::new("update")
                 .child("Update from source")
                 .on_click(cx.listener(|this, _, window, cx| this.update_from_source(window, cx)))
         } else {
-            Button::new("look")
-                .variant(ButtonVariant::Outline)
-                .loading(updates.news == News::Looking)
-                .child("Check now")
-                .on_click(cx.listener(|this, _, window, cx| this.look_for_updates(window, cx)))
+            look()
         };
         let meter = match updates.work {
             Work::Running(now) => {
@@ -751,7 +799,14 @@ impl HasSheet for UpdatesPage {
                 .children(meter)
                 .children((!about.is_empty()).then(|| quiet(about)))
                 .children(failed)
-                .child(div().flex().gap(px(8.0)).child(button).children(open_log)),
+                .child(
+                    div()
+                        .flex()
+                        .gap(px(8.0))
+                        .child(button)
+                        .children(again)
+                        .children(open_log),
+                ),
         );
         let new = match &updates.news {
             News::Some(count, names) if updates.work != Work::Done => {
@@ -818,9 +873,11 @@ fn on_github(count: usize) -> String {
 fn ago(looked: Option<Instant>) -> String {
     match looked.map(|at| at.elapsed().as_secs() / 60) {
         None => String::new(),
-        Some(0) => "Checked just now.".into(),
-        Some(1) => "Checked a minute ago.".into(),
-        Some(minutes) => format!("Checked {minutes} minutes ago."),
+        Some(0) => "just now".into(),
+        Some(1) => "a minute ago".into(),
+        Some(minutes @ ..60) => format!("{minutes} minutes ago"),
+        Some(..120) => "an hour ago".into(),
+        Some(minutes) => format!("{} hours ago", minutes / 60),
     }
 }
 
@@ -876,6 +933,42 @@ mod tests {
             read(two),
             News::Some(2, vec!["Second".into(), "First".into()])
         );
+    }
+
+    #[test]
+    fn a_version_that_was_found_stays_whatever_the_next_check_does() {
+        let place = tempfile::tempdir().unwrap();
+        let mut updates = Updates::new(place.path());
+        assert!(!updates.waiting());
+        updates.answered(Err("GitHub can't be reached.".into()));
+        assert!(updates.looked.is_none());
+        let (title, about) = updates.says();
+        assert_eq!(title, "Couldn't check for a new version");
+        assert_eq!(about, "GitHub can't be reached.");
+
+        updates.answered(Ok(News::Some(2, vec!["Second".into(), "First".into()])));
+        let found = updates.says();
+        updates.now = Look::Looking;
+        assert!(updates.waiting());
+        assert_eq!(updates.says(), found);
+        let looked = updates.looked;
+        updates.answered(Err("GitHub can't be reached.".into()));
+        assert!(updates.waiting());
+        assert_eq!(updates.looked, looked);
+        let (title, about) = updates.says();
+        assert_eq!(title, found.0);
+        let why = "GitHub can't be reached. The last check that worked was just now.";
+        assert!(about.ends_with(why), "{about}");
+
+        // Nothing new is known in the same way.
+        updates.answered(Ok(News::None));
+        assert!(!updates.waiting());
+        updates.now = Look::Looking;
+        assert_eq!(updates.says().0, "Stremio Zen is up to date");
+        updates.answered(Err("GitHub can't be reached.".into()));
+        let (title, about) = updates.says();
+        assert_eq!(title, "Couldn't check for a new version");
+        assert!(about.ends_with("It was up to date just now."), "{about}");
     }
 
     #[test]

@@ -4,7 +4,7 @@ The app updates from source, by a pattern that other desktop apps built on Zen a
 
 ## What it does
 
-- **Looks** 15 seconds after the start and then once an hour, by asking GitHub's public API to compare the commit the app was built from (`build.rs`) with the newest on `main`. It sends nothing else. *Look by itself* turns it off.
+- **Looks** 15 seconds after the start and then once an hour, by asking GitHub's public API to compare the commit the app was built from (`build.rs`) with the newest on `main`. It sends nothing else. *Look by itself* turns it off. A version that was found stays on show while the next look runs and when it fails (0.22.2): the dot, the page and its button. Beside it the page says that it couldn't look for more, why, and when it last could. Before, both took it away until the next look that worked, an hour or more later.
 - **Says so** with a dot on the account's button in the title bar, a badge on Updates in its menu, and one toast, never over a film. The Updates page shows the count and what the newest commits say.
 - **Nothing is fetched or built until *Update from source* is pressed.** Then the app does it itself (`crates/app/src/update/`), with no console anywhere: see [In the app](#in-the-app-without-a-terminal).
 - **Builds before replacing.** The `update` profile has its own folder, `target\update`, so the running copy isn't in the linker's way. A build that fails leaves the copy there was, and stays on offer.

@@ -231,9 +231,10 @@ impl CalendarPage {
         let month = self.calendar.month;
         let name = format_month(month, &cx.locale().locale, NameStyle::Long);
         let to = |id: &'static str, label: &'static str, icon: IconName, by: i32| {
-            icon_button(id, label, Icon::new(icon)).on_click(
+            let button = icon_button(id, label, Icon::new(icon)).on_click(
                 cx.listener(move |this, _, _, cx| this.show_month(month.add(by), None, cx)),
-            )
+            );
+            hint(id, label, button)
         };
         let link = self.shared.bridge.read(|model| model.calendar_link());
         let now = today().month_of();

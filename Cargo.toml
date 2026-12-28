@@ -4,7 +4,7 @@ resolver = "3"
 
 [workspace.package]
 # Bumped with every feature or bug fix.
-version = "0.22.1"
+version = "0.22.2"
 edition = "2024"
 publish = false
 
@@ -16,7 +16,7 @@ subtitles = { path = "crates/subtitles" }
 trakt = { path = "crates/trakt" }
 
 # Zen, and exactly the GPUI rev that Zen's tag pins. Another rev is another library: move them together.
-zen = { package = "rinzai-zen", git = "https://github.com/r1nzai/Zen", tag = "v0.59.0" }
+zen = { package = "rinzai-zen", git = "https://github.com/r1nzai/Zen", tag = "v0.59.1" }
 gpui = { git = "https://github.com/r1nzai/gpui", rev = "f9747ed7efbf0a647ed98ddd0221f723656ef8e0" }
 gpui_platform = { git = "https://github.com/r1nzai/gpui", rev = "f9747ed7efbf0a647ed98ddd0221f723656ef8e0", features = ["font-kit", "wayland", "x11"] }
 

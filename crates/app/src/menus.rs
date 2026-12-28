@@ -18,7 +18,7 @@ use crate::{
 };
 
 /// The toast stays 10 seconds, and longer while it's pointed at.
-const WAITS: Duration = Duration::from_secs(30);
+pub const WAITS: Duration = Duration::from_secs(30);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum What {

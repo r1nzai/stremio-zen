@@ -1,8 +1,9 @@
 //! Small things that the title bar, the pages and the player's controls all have.
 
 use gpui::{
-    AnyElement, App, ClipboardItem, ClipboardKind, CursorStyle, Hsla, IntoElement, MouseButton,
-    SharedString, Window, WindowControlArea, div, prelude::*, px, rgb, white,
+    AccessibleAction, AnyElement, App, ClipboardItem, ClipboardKind, CursorStyle, Hsla,
+    IntoElement, MouseButton, Role, SharedString, Window, WindowControlArea, div, prelude::*, px,
+    rgb, white,
 };
 use url::Url;
 use zen::{Button, ButtonSize, ButtonVariant, Icon, IconName, Toast, Tooltip};
@@ -52,10 +53,12 @@ pub fn window_buttons(color: Hsla, window: &Window) -> AnyElement {
     if window.is_fullscreen() {
         return div().w(px(16.0)).into_any_element();
     }
-    let button = |id: &'static str, icon: Icon, area: WindowControlArea| {
+    let button = |id: &'static str, name: &'static str, icon: Icon, area: WindowControlArea| {
         let closes = area == WindowControlArea::Close;
         let button = div()
             .id(id)
+            .role(Role::Button)
+            .aria_label(name)
             .w(px(46.0))
             .h_full()
             .flex()
@@ -72,17 +75,21 @@ pub fn window_buttons(color: Hsla, window: &Window) -> AnyElement {
             .active(move |s| s.opacity(0.7))
             .window_control_area(area)
             .child(icon.size(px(18.0)));
-        if cfg!(windows) {
-            return button;
-        }
+        let press = move |window: &mut Window| match area {
+            WindowControlArea::Min => window.minimize_window(),
+            WindowControlArea::Max => window.zoom_window(),
+            _ => window.remove_window(),
+        };
         button
-            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .on_click(move |_, window, _| match area {
-                WindowControlArea::Min => window.minimize_window(),
-                WindowControlArea::Max => window.zoom_window(),
-                _ => window.remove_window(),
+            .on_a11y_action(AccessibleAction::Click, move |_, window, _| press(window))
+            // Windows itself does what the mouse asks for.
+            .when(!cfg!(windows), |button| {
+                button
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .on_click(move |_, window, _| press(window))
             })
     };
+    let large = window.is_maximized();
     div()
         .h_full()
         .flex()
@@ -90,20 +97,19 @@ pub fn window_buttons(color: Hsla, window: &Window) -> AnyElement {
         .text_color(color)
         .child(button(
             "minimize",
+            "Minimize",
             Icon::path("minimize.svg"),
             WindowControlArea::Min,
         ))
         .child(button(
             "maximize",
-            if window.is_maximized() {
-                Icon::path("restore.svg")
-            } else {
-                Icon::path("maximize.svg")
-            },
+            if large { "Restore" } else { "Maximize" },
+            Icon::path(if large { "restore.svg" } else { "maximize.svg" }),
             WindowControlArea::Max,
         ))
         .child(button(
             "close",
+            "Close",
             Icon::new(IconName::XMark),
             WindowControlArea::Close,
         ))

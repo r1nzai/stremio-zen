@@ -41,6 +41,12 @@ impl Watch {
         };
         rows.extend(said.map(|said| note(said).into_any_element()));
         let delay = self.tracks.audio_delay;
+        // The same button, so that whoever pressed it by a key still has it.
+        let resets = match self.tracks.audio_was {
+            _ if delay != 0.0 => Some(("Reset", None)),
+            Some(was) => Some(("Undo", Some(was))),
+            None => None,
+        };
         let step = |id: &'static str, text: &'static str, by: f64, cx: &mut Context<Self>| {
             Button::new(id)
                 .variant(ButtonVariant::Secondary)
@@ -64,12 +70,15 @@ impl Watch {
                         } else {
                             in_words(delay)
                         })
-                        .children((delay != 0.0).then(|| {
+                        .children(resets.map(|(says, was)| {
                             Button::new("reset-sound")
                                 .variant(ButtonVariant::Ghost)
                                 .size(ButtonSize::Xs)
-                                .child("Reset")
-                                .on_click(cx.listener(|this, _, _, cx| this.move_sound(0.0, cx)))
+                                .child(says)
+                                .on_click(cx.listener(move |this, _, _, cx| match was {
+                                    Some(was) => this.move_sound(was, cx),
+                                    None => this.reset_sound(cx),
+                                }))
                         })),
                 )
                 .child(

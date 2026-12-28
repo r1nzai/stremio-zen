@@ -143,6 +143,8 @@ pub struct Tracks {
     pub trouble: Option<String>,
     pub timing: Timing,
     pub audio_delay: f64,
+    /// What it was before it was reset, until it's moved again.
+    pub audio_was: Option<f64>,
     pub fitting: Fitting,
     _fitting: Option<Task<()>>,
     pub said: Option<Said>,
@@ -161,6 +163,7 @@ impl Tracks {
         Self {
             title: bridge.chosen_for(title),
             audio_delay: kept.audio_delay,
+            audio_was: None,
             release: kept,
             release_key: release,
             tastes: bridge.read(|model| model.tastes()),
@@ -569,6 +572,7 @@ impl Watch {
             }
         }
         self.tracks.shown = Some(key);
+        self.make_room();
     }
 
     /// The track mpv made of a file it was given.
@@ -762,6 +766,7 @@ impl Watch {
 
     pub(super) fn move_sound(&mut self, to: f64, cx: &mut Context<Self>) {
         let to = (to * 100.0).round() / 100.0;
+        self.tracks.audio_was = None;
         self.tracks.audio_delay = to;
         self.tracks.release.audio_delay = to;
         let release = self.tracks.release.clone();
@@ -770,6 +775,12 @@ impl Watch {
             player.set_audio_delay(to);
         }
         self.wake(cx);
+    }
+
+    pub(super) fn reset_sound(&mut self, cx: &mut Context<Self>) {
+        let was = self.tracks.audio_delay;
+        self.move_sound(0.0, cx);
+        self.tracks.audio_was = Some(was);
     }
 
     /// The line that begins at `start` in the file is heard now.
@@ -981,6 +992,14 @@ impl Watch {
                 cx,
             );
         }
+    }
+
+    /// It may have been found by ear, line by line.
+    pub(super) fn reset_timing(&mut self, cx: &mut Context<Self>) {
+        self.stop_fitting();
+        let was = self.tracks.timing;
+        self.set_timing(Timing::default(), cx);
+        self.said("They're timed as they came.", Some(was));
     }
 
     pub(super) fn undo_timing(&mut self, cx: &mut Context<Self>) {

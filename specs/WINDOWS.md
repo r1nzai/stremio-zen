@@ -206,6 +206,13 @@ Each line is something only the PC can tell. Write what you see beside it, or ju
 - [ ] The title's own lettering stands where the name was.
 - [ ] The trailer opens in the browser. Like and love are the same in the official app.
 
+**Smaller things** (0.22.2)
+- [ ] While an update is on offer it stays so, also after an hour offline.
+- [ ] *Clear* on what was searched before, then *Undo*: they're back.
+- [ ] With *Releases* or *Subtitles* open over a film, two lines of subtitles can be read to their end.
+- [ ] Minimize, maximize and close work by the mouse as before, with snap layouts on maximize. With Narrator on, each says its name.
+- [ ] During an update, the ring in the title bar has a round glow and no square.
+
 **Windows' media panel** (0.18.0)
 - [ ] While something plays, the panel over the volume shows the title, the episode and the poster. The keyboard's media keys pause, play and change the episode, also from another program.
 - [ ] With an NVIDIA RTX card: Settings, Playback, *Upscale with NVIDIA RTX*, then a 1080p film. `log.txt` has no complaint about `d3d11vpp`, and the picture is as smooth as before.

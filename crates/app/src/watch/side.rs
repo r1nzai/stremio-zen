@@ -5,7 +5,7 @@ use std::path::Path;
 
 use bridge::{Tastes, Timing};
 use gpui::{
-    AnyElement, AnyView, Context, FontWeight, IntoElement, PathPromptOptions, ScrollHandle,
+    AnyElement, AnyView, Context, FontWeight, IntoElement, PathPromptOptions, Pixels, ScrollHandle,
     SharedString, Window, div, prelude::*, px, white,
 };
 use player::Look;
@@ -22,8 +22,11 @@ use super::{
     episodes::Panel,
     tracks::{Fitting, Key, Variant, in_words},
 };
-use crate::look::{Lines, TOP, on_film, quiet, round, round_card};
-use crate::tastes::{self, HasTastes};
+use crate::{
+    buttons::hint,
+    look::{Lines, TOP, on_film, quiet, round, round_card},
+    tastes::{self, HasTastes},
+};
 
 /// With the space beside it.
 pub const PANEL: f32 = 420.0;
@@ -31,6 +34,23 @@ pub const PANEL: f32 = 420.0;
 const FIRST: usize = 6;
 /// Lines listed around the one that should be heard, in seconds each way.
 const AROUND: f64 = 75.0;
+
+/// Room for subtitles, in shares of the picture's height.
+pub struct Clear {
+    /// From its foot.
+    up: f32,
+    high: f32,
+}
+
+impl Clear {
+    /// How far from the foot of a picture `view` high something over them can come. The bar is
+    /// under them while anything is open.
+    fn over(&self, view: f32, bar: f32) -> f32 {
+        let clear = bar.max(view * self.up) + view * self.high;
+        // Or too little would be left to choose from.
+        clear.min(view * 0.45).max(bar)
+    }
+}
 
 pub enum Side {
     About,
@@ -85,6 +105,7 @@ impl Watch {
             .is_some_and(|open| open.tab() == side.tab());
         self.tracks.by_ear = None;
         self.side = (!same).then_some(side);
+        self.clear = self.for_subtitles();
         self.ask_for_details();
         self.scroll = ScrollHandle::new();
         self.wake(cx);
@@ -132,6 +153,40 @@ impl Watch {
         }
     }
 
+    /// What the subtitles take, for what opens now. It stays so while that's open: their size and
+    /// place are changed there too.
+    fn for_subtitles(&self) -> Option<Clear> {
+        let has_them = self.tracks.shown.is_some();
+        let may = matches!(
+            self.side,
+            Some(Side::Subtitles | Side::Sound | Side::Playback)
+        );
+        let player = self.player.as_ref().filter(|_| has_them || may)?;
+        let tastes = &self.tracks.tastes;
+        Some(Clear {
+            up: tastes.up as f32 / 100.0,
+            high: player.lines_take(2, f64::from(tastes.size) / 100.0) as f32,
+        })
+    }
+
+    /// Subtitles came to show with something open already.
+    pub(super) fn make_room(&mut self) {
+        if self.side.is_some() && self.clear.is_none() {
+            self.clear = self.for_subtitles();
+        }
+    }
+
+    /// Where what's open at the right ends: over the bar, and over two lines of subtitles, which
+    /// are as wide as the picture.
+    fn under_side(&self, window: &Window) -> Pixels {
+        let over_bar = BAR + 12.0;
+        let view = window.viewport_size().height.as_f32();
+        px(match &self.clear {
+            Some(clear) => clear.over(view, over_bar),
+            None => over_bar,
+        })
+    }
+
     pub(super) fn side_panel(
         &self,
         window: &mut Window,
@@ -158,7 +213,7 @@ impl Watch {
                 .absolute()
                 .top(px(TOP + 8.0))
                 .right(px(ROUND_IT))
-                .bottom(px(BAR + 12.0))
+                .bottom(self.under_side(window))
                 .w(px(self.aside() - ROUND_IT))
                 .max_w(window.viewport_size().width - px(2.0 * ROUND_IT))
                 .flex()
@@ -173,14 +228,16 @@ impl Watch {
                         .items_center()
                         .gap(px(8.0))
                         .child(div().flex_1().min_w_0().child(head))
-                        .child(
+                        .child(hint(
+                            "close-side",
+                            "Close (Esc)",
                             Button::new("close-side")
                                 .variant(ButtonVariant::Ghost)
                                 .size(ButtonSize::IconSm)
                                 .label("Close")
                                 .child(Icon::new(IconName::XMark).size(px(18.0)))
                                 .on_click(cx.listener(|this, _, _, cx| this.close_side(cx))),
-                        ),
+                        )),
                 )
                 .child(body)
                 .map(|panel| self.on_film(panel, round_card(cx), false, cx))
@@ -517,11 +574,7 @@ impl Watch {
                                 .variant(ButtonVariant::Ghost)
                                 .size(ButtonSize::Xs)
                                 .child("Reset")
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.stop_fitting();
-                                    this.tracks.said = None;
-                                    this.set_timing(Timing::default(), cx);
-                                }))
+                                .on_click(cx.listener(|this, _, _, cx| this.reset_timing(cx)))
                         })),
                 )
                 .child(
@@ -952,4 +1005,21 @@ fn variant_row(
         move |this, cx| this.pick(Some(key.clone()), cx),
     );
     div().pl(px(24.0)).child(row).into_any_element()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn whats_open_ends_over_the_subtitles() {
+        let clear = |up, high| Clear { up, high }.over(1000.0, 130.0);
+        // Over the bar, which is over where they'd be.
+        assert_eq!(clear(0.05, 0.16), 290.0);
+        // Moved up by hand.
+        assert_eq!(clear(0.2, 0.16), 360.0);
+        // Never so far that nothing's left of it, nor under the bar.
+        assert_eq!(clear(0.6, 0.3), 450.0);
+        assert_eq!(Clear { up: 0.0, high: 0.2 }.over(200.0, 130.0), 130.0);
+    }
 }

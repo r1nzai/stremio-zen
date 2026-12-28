@@ -4,12 +4,12 @@ use std::time::Duration;
 
 use bridge::{Field, Merged, Pasted, Row, RowState, Title, kind_of_one, merge};
 use gpui::{
-    AnyElement, App, Context, EventEmitter, FocusHandle, IntoElement, Task, Window, div,
-    prelude::*, px,
+    AnyElement, AnyWindowHandle, App, Context, EventEmitter, FocusHandle, IntoElement, Task,
+    Window, div, prelude::*, px,
 };
 use zen::{
     ActiveTheme, Button, ButtonSize, ButtonVariant, EmptyState, Icon, IconName, ScrollArea,
-    TextSize, ZenTextExt,
+    TextSize, Toast, ToastId, ZenTextExt,
 };
 
 use crate::{
@@ -17,6 +17,7 @@ use crate::{
     buttons::alone,
     grid::Grid,
     look::{MARGIN, TOP},
+    menus::WAITS,
     shared::{Drawn, Shared, Wants},
 };
 
@@ -38,6 +39,15 @@ pub struct Search {
     results: Vec<Merged>,
     pub grid: Grid,
     typing: Option<Task<()>>,
+    /// Those searched for before are out of sight, and forgotten when this ends.
+    clearing: Option<Clearing>,
+}
+
+struct Clearing {
+    /// Which offers to undo it, and where.
+    toast: ToastId,
+    window: AnyWindowHandle,
+    _ends: Task<()>,
 }
 
 impl Search {
@@ -52,6 +62,7 @@ impl Search {
             results: vec![],
             grid: Grid::default(),
             typing: None,
+            clearing: None,
         }
     }
 
@@ -135,6 +146,14 @@ impl SearchPage {
             return;
         }
         search.asked = search.typed.clone();
+        if !search.asked.is_empty()
+            && let Some(Clearing { toast, window, .. }) = search.clearing.take()
+        {
+            // The others are forgotten with this one, and nothing brings them back.
+            cx.defer(move |cx| {
+                let _ = window.update(cx, |_, window, cx| Toast::dismiss(toast, window, cx));
+            });
+        }
         self.shared.bridge.search(&search.asked);
         if search.asked.is_empty() {
             search.rows.clear();
@@ -172,6 +191,34 @@ impl SearchPage {
             };
             search.results = in_place(&shown, found);
         }
+    }
+
+    fn clear_searches(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let bridge = self.shared.bridge.clone();
+        bridge.hide_searches(true);
+        let this = cx.entity();
+        let toast = Toast::new("Searches cleared")
+            .action("Undo", move |_, cx| {
+                this.update(cx, |this, cx| this.show_searches_again(cx));
+            })
+            .show(window, cx);
+        self.search.clearing = Some(Clearing {
+            toast,
+            window: window.window_handle(),
+            _ends: cx.spawn(async move |_, cx| {
+                cx.background_executor().timer(WAITS).await;
+                bridge.forget_searches();
+            }),
+        });
+        // The button that had them is gone.
+        cx.emit(Wants::Keys);
+        cx.notify();
+    }
+
+    fn show_searches_again(&mut self, cx: &mut Context<Self>) {
+        self.search.clearing = None;
+        self.shared.bridge.hide_searches(false);
+        cx.notify();
     }
 
     /// What was searched for before, to search for again.
@@ -213,9 +260,8 @@ impl SearchPage {
                                     .variant(ButtonVariant::Ghost)
                                     .size(ButtonSize::Sm)
                                     .child("Clear")
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.shared.bridge.forget_searches();
-                                        cx.notify();
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        this.clear_searches(window, cx);
                                     })),
                             ),
                     )
@@ -249,7 +295,7 @@ impl Drawn for SearchPage {
             )
         };
         if search.typed.is_empty() {
-            let before = self.shared.bridge.read(|model| model.searched());
+            let before = self.shared.bridge.searched();
             if before.is_empty() {
                 return empty(
                     "Search every addon at once".into(),
@@ -336,6 +382,8 @@ fn kind_and_year(title: &Title) -> String {
 
 #[cfg(test)]
 mod tests {
+    use std::{cell::RefCell, rc::Rc};
+
     use super::*;
     use crate::stage::Stage;
 
@@ -378,5 +426,39 @@ mod tests {
         let link = "stremio:///detail/movie/tt0000001";
         assert!(matches!(types(link)[..], [Wants::Pasted(_)]));
         stage.change(|page, _, _| assert_eq!(page.search.typed(), ""));
+    }
+
+    #[gpui::test]
+    fn cleared_searches_come_back_until_the_next_one(cx: &mut gpui::TestAppContext) {
+        let mut stage = Stage::new(cx, |shared, _, cx| SearchPage::new(shared, cx));
+        let mut searched = |text: &str| {
+            let text = text.to_owned();
+            stage.change(move |page, _, cx| {
+                page.fill(&text, cx);
+                page.fill("", cx);
+            });
+        };
+        searched("velvet");
+        searched("amber");
+        let before = |stage: &mut Stage<SearchPage>| {
+            let all = Rc::new(RefCell::new(vec![]));
+            let told = all.clone();
+            stage.change(move |page, _, _| *told.borrow_mut() = page.shared.bridge.searched());
+            all.take()
+        };
+        assert_eq!(before(&mut stage), ["amber", "velvet"]);
+        stage.press("forget-searches");
+        assert!(before(&mut stage).is_empty());
+        // As Undo does.
+        stage.change(|page, _, cx| page.show_searches_again(cx));
+        assert_eq!(before(&mut stage), ["amber", "velvet"]);
+
+        stage.press("forget-searches");
+        stage.change(|page, _, cx| {
+            page.fill("silent", cx);
+            assert!(page.search.clearing.is_none(), "it still offers to undo it");
+            page.fill("", cx);
+        });
+        assert_eq!(before(&mut stage), ["silent"]);
     }
 }

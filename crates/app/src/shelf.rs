@@ -13,7 +13,10 @@ use gpui::{
 };
 use zen::{Button, ButtonSize, ButtonVariant, Icon, IconName, ease, virtual_columns};
 
-use crate::look::{OnPicture, ink};
+use crate::{
+    buttons::hint,
+    look::{OnPicture, ink},
+};
 
 const GLIDE: Duration = Duration::from_millis(420);
 pub const GAP: f32 = 16.0;
@@ -158,11 +161,12 @@ impl Shelf {
             shown.then(|| {
                 let (shelf, group) = (self.clone(), group.clone());
                 let pressed = self.pressed.clone();
+                let says = if ahead { "Further" } else { "Back" };
                 let button = Button::new(ElementId::from((id.clone(), usize::from(ahead))))
                     .variant(ButtonVariant::Ghost)
                     .color(ink())
                     .size(ButtonSize::Icon)
-                    .label(if ahead { "Further" } else { "Back" })
+                    .label(says)
                     .focusable(false)
                     .disabled(!leads)
                     .child(
@@ -174,6 +178,7 @@ impl Shelf {
                         .size(px(20.0)),
                     )
                     .on_click(move |_, window, _| shelf.page(ahead, item, window));
+                let button = hint(format!("{group}-{says}"), says, button);
                 let place = div()
                     .id(ElementId::from((id.clone(), 2 + usize::from(ahead))))
                     .absolute()

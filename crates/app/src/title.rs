@@ -578,10 +578,28 @@ impl TitlePage {
     }
 
     /// From now on Play takes the best one again.
-    pub fn forget_played(&mut self, cx: &mut Context<Self>) {
-        let none: Option<&Played> = None;
-        self.shared.bridge.set_played(self.page.title.key(), none);
-        self.page.played = None;
+    pub fn forget_played(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(was) = self.page.played.take() else {
+            return;
+        };
+        let key = self.page.title.key();
+        self.shared.bridge.set_played(key, None::<&Played>);
+        let (this, since) = (cx.entity(), self.shared.now.since());
+        Toast::new("The release you chose is forgotten")
+            .description("Play takes the best one again.")
+            .action("Undo", move |_, cx| {
+                this.update(cx, |this, cx| {
+                    this.read_played();
+                    // Not for somebody else, nor over one that was chosen since.
+                    if this.shared.now.since() == since && !this.page.has_chosen() {
+                        let key = this.page.title.key();
+                        this.shared.bridge.set_played(key, Some(&was));
+                        this.read_played();
+                        cx.notify();
+                    }
+                });
+            })
+            .show(window, cx);
         cx.notify();
     }
 

@@ -40,7 +40,13 @@ use url::Url;
 use zen::Icon;
 
 pub use self::tracks::audio_languages;
-use self::{glass::Glass, outside::Outside, side::Side, skip::Skips, tracks::Tracks};
+use self::{
+    glass::Glass,
+    outside::Outside,
+    side::{Clear, Side},
+    skip::Skips,
+    tracks::Tracks,
+};
 use crate::{
     art::Art,
     mini::{Mini, Place},
@@ -173,6 +179,8 @@ pub struct Watch {
     held: Option<Held>,
     /// What's open at the right.
     side: Option<Side>,
+    /// What's left free under it.
+    clear: Option<Clear>,
     scroll: ScrollHandle,
     /// How far up subtitles are at least, in percent: clear of the bar.
     lifted: f64,
@@ -358,6 +366,7 @@ impl Watch {
             scale: Scale::default(),
             held: None,
             side: None,
+            clear: None,
             scroll: ScrollHandle::new(),
             lifted: 0.0,
             glass: Rc::default(),

@@ -309,11 +309,28 @@ impl BoardPage {
                 spot.turns = None;
                 cx.notify();
             }));
+        // Zen's arrows go out of sight at the ends and stay there for the focus: nothing is said of
+        // one that the pointer finds nothing at.
+        let arrow = |says: &'static str, seen: bool, arrow: AnyElement| {
+            let hint = hint(format!("spotlight-{says}"), says, arrow);
+            match seen {
+                true => hint,
+                false => hint.open_delay_ms(u32::MAX),
+            }
+        };
         let controls = CarouselControls::new()
             .child(hint("spotlight-stops", says, stops))
-            .child(CarouselPrevious::new(&carousel))
+            .child(arrow(
+                "Previous",
+                at > 0,
+                CarouselPrevious::new(&carousel).into_any_element(),
+            ))
             .child(CarouselDots::new(&carousel))
-            .child(CarouselNext::new(&carousel));
+            .child(arrow(
+                "Next",
+                at + 1 < all.len(),
+                CarouselNext::new(&carousel).into_any_element(),
+            ));
         // Zen's slides pass from right to left, so they're empty: they hear the keys and the
         // swipes, and say which one it's at. What's seen lies over them and fades. All but the last
         // are narrow, as it's only at the next once it's halfway there.

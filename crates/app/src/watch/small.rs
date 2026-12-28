@@ -2,20 +2,42 @@
 //! and how it's dragged is in `mini.rs`.
 
 use gpui::{
-    AnyElement, Background, Bounds, Context, CursorStyle, DispatchPhase, Div, FontWeight,
-    IntoElement, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Role, Window,
-    black, canvas, div, linear_color_stop, linear_gradient, prelude::*, px, relative, rgb, white,
+    AnyElement, App, Background, Bounds, ClickEvent, Context, CursorStyle, DispatchPhase, Div,
+    FontWeight, IntoElement, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels,
+    Role, Window, black, canvas, div, linear_color_stop, linear_gradient, prelude::*, px, relative,
+    rgb, white,
 };
 use player::Phase;
 use zen::{
-    ActiveTheme, Button, ButtonSize, ButtonVariant, Icon, IconName, Spinner, TextSize, ZenTextExt,
+    ActiveTheme, Button, ButtonSize, ButtonVariant, Icon, IconName, Spinner, TextSize, Tooltip,
+    ZenTextExt,
 };
 
 use super::{FADE, Happened, PATIENCE, Watch};
 use crate::{
+    buttons::hint,
     look::{ink, round, round_card},
     mini::Mini,
 };
+
+/// A button over a small picture, in the app's window or in one of its own. It says what it does.
+pub(super) fn small_button(
+    id: &'static str,
+    says: &'static str,
+    icon: Icon,
+    focusable: bool,
+    press: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+) -> Tooltip {
+    let button = Button::new(id)
+        .variant(ButtonVariant::Ghost)
+        .color(ink())
+        .size(ButtonSize::IconSm)
+        .focusable(focusable)
+        .label(says)
+        .child(icon.size(px(18.0)))
+        .on_click(press);
+    hint(id, says, button)
+}
 
 impl Watch {
     /// How much of the bottom of a page the small one covers.
@@ -92,6 +114,40 @@ impl Watch {
         Some(at)
     }
 
+    pub(super) fn small_episode_button(
+        &self,
+        next: bool,
+        cx: &mut Context<Self>,
+    ) -> Option<Tooltip> {
+        let (id, says) = if next {
+            ("next-episode", "Next episode")
+        } else {
+            ("previous-episode", "Previous episode")
+        };
+        let button = self.episode_button(next, ButtonSize::IconSm, cx)?;
+        Some(hint(id, says, button))
+    }
+
+    pub(super) fn small_pause(
+        &self,
+        playing: bool,
+        focusable: bool,
+        cx: &mut Context<Self>,
+    ) -> Tooltip {
+        let (says, icon) = if playing {
+            ("Pause", IconName::Pause)
+        } else {
+            ("Play", IconName::Play)
+        };
+        let button = Button::new("small-pause")
+            .size(ButtonSize::IconLg)
+            .focusable(focusable)
+            .label(says)
+            .child(Icon::new(icon).size(px(22.0)))
+            .on_click(cx.listener(|this, _, _, cx| this.pause(cx)));
+        hint("small-pause", says, button)
+    }
+
     /// In its corner: the picture, and over it a few buttons while it's pointed at.
     pub(super) fn small(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let (Some(at), Some(mini)) = (self.hole(window), &self.mini) else {
@@ -110,14 +166,6 @@ impl Watch {
             0.0
         };
         self.new_glass(seen > 0.0, window, cx);
-        let button = |id: &'static str, label: &'static str, icon: Icon| {
-            Button::new(id)
-                .variant(ButtonVariant::Ghost)
-                .color(ink())
-                .size(ButtonSize::IconSm)
-                .label(label)
-                .child(icon.size(px(18.0)))
-        };
         // Its buttons are pressed without taking hold of it.
         let apart = || div().on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation());
         let (grip_right, grip_bottom) = mini.place.grip();
@@ -205,36 +253,27 @@ impl Watch {
                                 apart()
                                     .flex()
                                     .map(|under| self.on_film(under, round(cx), true, cx))
-                                    .child(
-                                        button(
-                                            "outside",
-                                            "Picture in picture",
-                                            Icon::path("outside.svg"),
-                                        )
-                                        .on_click(
-                                            cx.listener(|this, _, _, cx| {
-                                                this.go_outside(cx);
-                                            }),
-                                        ),
-                                    )
-                                    .child(
-                                        button(
-                                            "grow",
-                                            "Back to the player",
-                                            Icon::path("fullscreen.svg"),
-                                        )
-                                        .on_click(
-                                            cx.listener(|this, _, window, cx| {
-                                                this.grow(window, cx);
-                                            }),
-                                        ),
-                                    )
-                                    .child(
-                                        button("stop", "Stop", Icon::new(IconName::XMark))
-                                            .on_click(cx.listener(|this, _, window, cx| {
-                                                this.close(window, cx);
-                                            })),
-                                    ),
+                                    .child(small_button(
+                                        "outside",
+                                        "Picture in picture",
+                                        Icon::path("outside.svg"),
+                                        true,
+                                        cx.listener(|this, _, _, cx| this.go_outside(cx)),
+                                    ))
+                                    .child(small_button(
+                                        "grow",
+                                        "Back to the player",
+                                        Icon::path("fullscreen.svg"),
+                                        true,
+                                        cx.listener(|this, _, window, cx| this.grow(window, cx)),
+                                    ))
+                                    .child(small_button(
+                                        "stop",
+                                        "Stop",
+                                        Icon::new(IconName::XMark),
+                                        true,
+                                        cx.listener(|this, _, window, cx| this.close(window, cx)),
+                                    )),
                             ),
                     )
                     .when(!failed && !waits, |over| {
@@ -252,32 +291,9 @@ impl Watch {
                                         .gap(px(6.0))
                                         .p(px(4.0))
                                         .map(|under| self.on_film(under, round(cx), true, cx))
-                                        .children(self.episode_button(
-                                            false,
-                                            ButtonSize::IconSm,
-                                            cx,
-                                        ))
-                                        .child(
-                                            Button::new("small-pause")
-                                                .size(ButtonSize::IconLg)
-                                                .label(if playing { "Pause" } else { "Play" })
-                                                .child(
-                                                    Icon::new(if playing {
-                                                        IconName::Pause
-                                                    } else {
-                                                        IconName::Play
-                                                    })
-                                                    .size(px(22.0)),
-                                                )
-                                                .on_click(
-                                                    cx.listener(|this, _, _, cx| this.pause(cx)),
-                                                ),
-                                        )
-                                        .children(self.episode_button(
-                                            true,
-                                            ButtonSize::IconSm,
-                                            cx,
-                                        )),
+                                        .children(self.small_episode_button(false, cx))
+                                        .child(self.small_pause(playing, true, cx))
+                                        .children(self.small_episode_button(true, cx)),
                                 ),
                         )
                     }),

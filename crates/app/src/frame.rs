@@ -199,8 +199,9 @@ impl Root {
     /// While it's asked who's watching there's nowhere to go, but back if it wasn't locked.
     fn bar_of_who(&self, window: &Window, cx: &mut Context<Self>) -> gpui::Div {
         let back = (!self.who.read(cx).is_locked()).then(|| {
-            icon_button("back", "Back", Icon::new(IconName::ArrowLeft))
-                .on_click(cx.listener(|this, _, window, cx| this.back_from_who(window, cx)))
+            let button = icon_button("back", "Back", Icon::new(IconName::ArrowLeft))
+                .on_click(cx.listener(|this, _, window, cx| this.back_from_who(window, cx)));
+            hint("back", "Back (Esc)", button)
         });
         div()
             .absolute()
@@ -264,9 +265,10 @@ impl Root {
         let crowded = room < px(TIGHT) || (px(ROOMY)..px(WIDE)).contains(&room);
         let small = crowded && says && !search.focus.is_focused(window);
         let back = self.has_a_way_back().then(|| {
-            icon_button("back", "Back", Icon::new(IconName::ArrowLeft))
+            let button = icon_button("back", "Back", Icon::new(IconName::ArrowLeft))
                 .when(bare, |button| button.color(ink()))
-                .on_click(cx.listener(|this, _, window, cx| this.back(window, cx)))
+                .on_click(cx.listener(|this, _, window, cx| this.back(window, cx)));
+            hint("back", "Back (Esc)", button)
         });
         // In the middle, and out of the way of the pages' names.
         let across = if room < px(ROOMY) {
@@ -354,12 +356,13 @@ impl Root {
                     ),
             )
             .child(if small {
-                icon_button("find", "Search", Icon::new(IconName::Search))
-                    .on_click(cx.listener(|this, _, window, cx| {
+                let button = icon_button("find", "Search", Icon::new(IconName::Search)).on_click(
+                    cx.listener(|this, _, window, cx| {
                         this.search.read(cx).search.focus.clone().focus(window, cx);
                         cx.notify();
-                    }))
-                    .into_any_element()
+                    }),
+                );
+                hint("find", "Search (Ctrl+K)", button).into_any_element()
             } else {
                 div()
                     .debug_selector(|| "search-box".into())
@@ -397,6 +400,29 @@ mod tests {
 
     use super::*;
     use crate::{remembered::LEAST, stage};
+
+    /// They're drawn by the app, so nothing else tells a screen reader what they are.
+    #[gpui::test]
+    fn the_windows_own_buttons_have_names(cx: &mut TestAppContext) {
+        let shared = stage::shared(cx);
+        let make = |window: &mut Window, cx: &mut Context<Root>| {
+            Root::of(shared, Instant::now(), window, cx)
+        };
+        let (_, mut cx) = cx.add_window_view(make);
+        cx.simulate_accessibility_activation();
+        cx.update(|window, _| window.refresh());
+        cx.run_until_parked_with_frame();
+        let tree = cx.update(|window, _| window.debug_a11y_tree_json());
+        let tree: serde_json::Value = serde_json::from_str(&tree.unwrap()).unwrap();
+        for name in ["Minimize", "Maximize", "Close"] {
+            let mut nodes = tree["nodes"].as_object().unwrap().values();
+            let is_it = |node: &serde_json::Value| {
+                let aria = &node["aria"];
+                aria["label"] == name && aria["on_action"][0] == "Click"
+            };
+            assert!(nodes.any(is_it), "nothing called {name} to press");
+        }
+    }
 
     /// Where everything in the bar is, in windows from the smallest up.
     #[gpui::test]

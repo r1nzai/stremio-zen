@@ -157,11 +157,12 @@ impl Render for Watch {
                     .items_center()
                     .gap(px(12.0))
                     .window_control_area(WindowControlArea::Drag)
-                    .child(
-                        icon_button("leave", "Back", Icon::new(IconName::ArrowLeft))
+                    .child({
+                        let button = icon_button("leave", "Back", Icon::new(IconName::ArrowLeft))
                             .color(ink())
-                            .on_click(cx.listener(|this, _, window, cx| this.leave(window, cx))),
-                    )
+                            .on_click(cx.listener(|this, _, window, cx| this.leave(window, cx)));
+                        hint("leave", "Back", button)
+                    })
                     .child(
                         div()
                             .flex_1()
@@ -225,6 +226,8 @@ impl Render for Watch {
                     .id("picture")
                     .absolute()
                     .inset_0()
+                    // What's said stands in the middle of what isn't covered.
+                    .pr(px(self.aside()))
                     .flex()
                     .items_center()
                     .justify_center()
