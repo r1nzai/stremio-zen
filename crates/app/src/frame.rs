@@ -13,20 +13,21 @@ use zen::{
 };
 
 use crate::{
-    look::{ink, round},
+    look::{MARGIN, TOP, ink, round},
     people::face,
     remembered::looks,
     root::{Page, Root},
     tray,
 };
 
-pub const TOP: f32 = 56.0;
-/// From a page's edges to what's in it.
-pub const MARGIN: f32 = 32.0;
 /// Narrower than this, a page's name and the search box take turns.
 const TIGHT: f32 = 972.0;
 /// Narrower than this, only the page that's shown has its name beside its icon.
 const ROOMY: f32 = 1270.0;
+/// As wide as this, a title's name and facts fit beside the names of the pages.
+const WIDE: f32 = 1900.0;
+/// Narrower than this, no page has its name there.
+const NARROW: f32 = 840.0;
 type Place = (Page, &'static str, fn() -> Icon);
 /// The pages the title bar leads to, each with its key: Ctrl and its place in the row.
 const PLACES: [Place; 4] = [
@@ -43,14 +44,20 @@ pub fn place(key: &str) -> Option<Page> {
 }
 
 impl Root {
-    /// Where to go, at the left. With their names on the pages they lead to; on one that has a
-    /// name of its own to say, the icons alone, in the same place.
+    /// Where to go, at the left: with their names wherever there's room, so they stay where they
+    /// are from page to page.
     fn places(&self, room: Pixels, bare: bool, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let full = room >= px(ROOMY);
+        // A way back stands beside them, and on a title's page its name.
+        let wants = match self.page {
+            Page::Title => WIDE,
+            _ if self.has_a_way_back() => ROOMY + 104.0,
+            _ => ROOMY,
+        };
+        let full = room >= px(wants);
         let mut row = div().flex_none().flex().items_center().gap(px(4.0));
         for (at, (page, name, icon)) in PLACES.into_iter().enumerate() {
             let here = self.page == page;
-            let named = here || full && !self.page.has_a_way_back();
+            let named = full || here && room >= px(NARROW);
             let button = Button::new(name)
                 .variant(if here {
                     ButtonVariant::Secondary
@@ -306,7 +313,8 @@ impl Root {
                         .top_0()
                         .left_0()
                         .right_0()
-                        .h(px(TOP * 3.0))
+                        // Clear of the spotlight's name, which is close under it in a low window.
+                        .h(px(TOP * 3.0).min(window.viewport_size().height * 0.2))
                         .bg(linear_gradient(180.0, dark(0.85, 0.0), dark(0.0, 1.0))),
                 )
             })

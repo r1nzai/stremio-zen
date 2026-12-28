@@ -30,7 +30,7 @@ Decide at the end: keep the two-window player, or go for `NativeView` in the for
 
 - [x] Board, Discover, Details, Search, Library, Addons, Settings. *Seen on Linux and under Wine; the PC has seen Board, Details and Search.*
 - [ ] Board painted from the last snapshot: M1, M2, M3.
-- [ ] Everything reachable by keyboard; position kept on going back.
+- [x] Everything reachable by keyboard; position kept on going back. *Seen on Linux in 0.21.0, on every page ([browse.md](browse.md#with-the-keyboard)).*
 - [ ] Library changes show up in the official app on another device.
 
 ## 4. AIOStreams core (about 1.5 weeks)

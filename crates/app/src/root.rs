@@ -1,7 +1,7 @@
 //! The window: which page shows, and what the pages know.
 
 use std::{
-    cell::RefCell,
+    cell::{Cell, RefCell},
     collections::HashMap,
     path::PathBuf,
     time::{Duration, Instant},
@@ -19,15 +19,16 @@ use zen::{ActiveTheme, Backdrop, PageTransition, Toast, Toaster, Tone};
 use crate::{
     account::AccountForm,
     addons::Addons,
+    arrows::{self, Way},
     art::Art,
     board::Board,
     caching::Cachings,
     calendar::CalendarPage,
     discover::Discover,
     door::{Behind, Door},
-    frame::{MARGIN, place},
+    frame::place,
     library::Library,
-    look::words,
+    look::{MARGIN, words},
     menus::Later,
     mini::with_hole,
     people::Follows,
@@ -38,7 +39,7 @@ use crate::{
     settings::{Section, Settings},
     sources::Sources,
     speed::Speed,
-    streams::Found,
+    streams::{Found, Streams},
     title::TitlePage,
     trakt::{SETTLES, Trakt},
     tray,
@@ -129,6 +130,8 @@ pub struct Root {
     pub speed: Speed,
     /// So many times as large as the system has it.
     pub zoom: f32,
+    /// Whether a dialog is open, of those drawn so far.
+    asks: Cell<bool>,
     pub settings: Settings,
     pub looking: Looking,
     pub addon_page: Addons,
@@ -195,6 +198,7 @@ impl Root {
             account: AccountForm::default(),
             speed: Speed::new(started),
             zoom: zoom::of(&bridge),
+            asks: Cell::default(),
             settings: Settings::new(&bridge, &folder),
             looking: Looking::default(),
             addon_page: Addons::default(),
@@ -427,6 +431,10 @@ impl Root {
             // What was pressed has gone with its page, and the keys would go nowhere.
             self.focus.focus(window, cx);
         }
+        // The words stay with the page that answers them.
+        if !matches!(page, Page::Search | Page::Title) && !self.search.typed().is_empty() {
+            self.fill_search("", cx);
+        }
         self.page = page;
         self.read_page();
         if page == Page::Account {
@@ -485,6 +493,7 @@ impl Root {
         self.focus.focus(window, cx);
         // To the poster it was opened from.
         match page {
+            Page::Board => self.board.come_back(window, cx),
             Page::Discover => self.discover.grid.come_back(window, cx),
             Page::Library => self.library.grid.come_back(window, cx),
             Page::Search => self.search.grid.come_back(window, cx),
@@ -516,7 +525,8 @@ impl Root {
             .then_some(id)
             .or(from)
             .or_else(|| halfway.map(|left| left.video.clone()));
-        let page = TitlePage::new(title, video.clone(), left, played, showing);
+        let mut page = TitlePage::new(title, video.clone(), left, played, showing);
+        page.play = Some(cx.focus_handle());
         if let Some(last) = self.title.replace(page)
             && self.page == Page::Title
         {
@@ -527,6 +537,22 @@ impl Root {
             self.find_streams(video, window, cx);
         }
         self.read_title(window, cx);
+    }
+
+    /// Asks once more for whatever of the title's page didn't come.
+    pub fn title_again(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(page) = &self.title else {
+            return;
+        };
+        if page.is_untold() {
+            let title = &page.title;
+            self.bridge.open_title_again(&title.kind, title.key());
+        }
+        let failed = matches!(page.streams, Streams::Failed(_));
+        if let Some(video) = page.video().filter(|_| failed).cloned() {
+            self.find_streams(video, window, cx);
+        }
+        cx.notify();
     }
 
     /// A title's page as it was left.
@@ -704,17 +730,46 @@ impl Root {
         self.search.focus.focus(window, cx);
     }
 
-    /// To the first of the posters, if the page has them.
-    fn enter_grid(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let grid = match self.page {
-            Page::Discover => &self.discover.grid,
-            Page::Library => &self.library.grid,
-            Page::Search => &self.search.grid,
-            _ => return,
+    /// Where an arrow leads that nothing on the page had a use for: from what's chosen to what's
+    /// nearest that way, and from nothing to what the page is for.
+    fn arrow(&mut self, way: Way, window: &mut Window, cx: &mut Context<Self>) {
+        // Neither from a dialog nor from a field to what's beside it.
+        let typing = self.search.focus.is_focused(window);
+        if self.asks.get() || typing && way != Way::Down {
+            return;
+        }
+        let went = if self.focus.is_focused(window) || typing {
+            way != Way::Up && self.enter(window, cx)
+        } else {
+            arrows::go(way, window, cx)
         };
-        if grid.enter(window, cx) {
+        if went {
             cx.stop_propagation();
         }
+    }
+
+    /// To the first of the posters, the button that plays, or whatever is first.
+    fn enter(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let main = match self.page {
+            Page::Discover if self.discover.grid.enter(window, cx) => return true,
+            Page::Library if self.library.grid.enter(window, cx) => return true,
+            Page::Search if self.search.grid.enter(window, cx) => return true,
+            Page::Board => self.board.spotlight.main(),
+            Page::Title => self.title.as_ref().and_then(|page| page.play.clone()),
+            _ => None,
+        };
+        // It may not be there, or can't be pressed yet.
+        if let Some(main) = main.filter(|main| main.is_rendered(window)) {
+            main.focus(window, cx);
+            return true;
+        }
+        arrows::enter(window, cx)
+    }
+
+    /// `open`, of a dialog: the page under it leaves the keys alone while it is.
+    pub fn asks(&self, open: bool) -> bool {
+        self.asks.set(self.asks.get() || open);
+        open
     }
 
     fn key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
@@ -761,14 +816,19 @@ impl Root {
                     "6" => self.open_settings(None, window, cx),
                     "f" => window.toggle_fullscreen(),
                     "backspace" => self.back(window, cx),
-                    "down" => return self.enter_grid(window, cx),
-                    digit => match place(digit) {
-                        Some(page) => self.go(page, window, cx),
-                        None => return,
+                    other => match (place(other), Way::of(other)) {
+                        (Some(page), _) => self.go(page, window, cx),
+                        (_, Some(way)) => return self.arrow(way, window, cx),
+                        _ => return,
                     },
                 }
             }
-            "down" if !key.modifiers.modified() => return self.enter_grid(window, cx),
+            other if !key.modifiers.modified() => {
+                if let Some(way) = Way::of(other) {
+                    self.arrow(way, window, cx);
+                }
+                return;
+            }
             _ => return,
         }
         cx.stop_propagation();
@@ -794,6 +854,7 @@ impl Render for Root {
 impl Root {
     fn whole(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         self.speed.drawn(&self.board);
+        self.asks.set(false);
         tracing::trace!("drawing {:?}", self.page);
         // What had it may have gone, and the keys would go nowhere.
         if window.focused(cx).is_none() && self.watch.is_none() {

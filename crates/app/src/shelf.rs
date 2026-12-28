@@ -1,14 +1,15 @@
 //! A row that scrolls sideways, drawing only what's in view.
 
 use std::{
-    cell::Cell,
+    cell::{Cell, RefCell},
+    collections::HashMap,
     rc::Rc,
     time::{Duration, Instant},
 };
 
 use gpui::{
-    AnyElement, App, Div, ElementId, IntoElement, Pixels, ScrollHandle, SharedString, Window, div,
-    point, prelude::*, px,
+    AnyElement, App, Div, ElementId, FocusHandle, IntoElement, Pixels, ScrollHandle, SharedString,
+    Window, div, point, prelude::*, px,
 };
 use zen::{Button, ButtonSize, ButtonVariant, Icon, IconName, ease, virtual_columns};
 
@@ -25,6 +26,10 @@ pub struct Shelf {
     /// The arrow that was pressed, until the pointer leaves it. It stays there at the row's end, or
     /// the next press would be on the poster under it.
     pressed: Rc<Cell<Option<bool>>>,
+    /// Of the items that are drawn, by their place.
+    focus: Rc<RefCell<HashMap<usize, FocusHandle>>>,
+    /// The one that had the focus as it was drawn last.
+    had: Rc<Cell<Option<usize>>>,
 }
 
 #[derive(Clone, Copy)]
@@ -42,6 +47,31 @@ impl Shelf {
         // One that all fits has nowhere to scroll to.
         let moved = at < px(0.0) || most <= px(0.0);
         wide > px(0.0) && moved && most + at < wide * 2.0
+    }
+
+    /// In place of the whole row while it's far from view: what has the focus there still hears
+    /// the keys, for itself and for the window.
+    pub fn away(&self, window: &Window) -> Option<Div> {
+        let all = self.focus.borrow();
+        let focused = all.values().find(|focus| focus.is_focused(window));
+        focused.map(|focus| div().track_focus(focus))
+    }
+
+    fn handle(&self, at: usize, cx: &App) -> FocusHandle {
+        let mut all = self.focus.borrow_mut();
+        all.entry(at)
+            .or_insert_with(|| cx.focus_handle().tab_stop(true))
+            .clone()
+    }
+
+    /// Gives the focus back to what had it when the page was left. Whether anything had.
+    pub fn come_back(&self, window: &mut Window, cx: &mut App) -> bool {
+        let all = self.focus.borrow();
+        let had = self.had.get().and_then(|at| all.get(&at));
+        if let Some(focus) = had {
+            focus.focus(window, cx);
+        }
+        had.is_some()
     }
 
     /// A screenful further, `ahead` or back, ending on a whole item.
@@ -78,8 +108,8 @@ impl Shelf {
         }
     }
 
-    /// `count` items `width` wide and `height` tall, `draw` making those in view, `margin` in from
-    /// the left. Arrows show at its ends while the pointer is over it.
+    /// `count` items `width` wide and `height` tall, `draw` making those in view with the focus
+    /// each is to take, `margin` in from the left. Arrows show at its ends while the pointer is over it.
     #[allow(clippy::too_many_arguments)]
     pub fn draw(
         &self,
@@ -87,7 +117,7 @@ impl Shelf {
         count: usize,
         (width, height): (f32, f32),
         margin: f32,
-        draw: impl FnMut(usize, &mut Window, &mut App) -> AnyElement,
+        draw: impl FnMut(usize, FocusHandle, &mut Window, &mut App) -> AnyElement,
         window: &mut Window,
         cx: &mut App,
     ) -> Div {
@@ -96,6 +126,17 @@ impl Shelf {
         let mut draw = draw;
         let item = px(width + GAP);
         let shown = virtual_columns(&self.scroll, count, item, window);
+        self.focus
+            .borrow_mut()
+            .retain(|at, focus| shown.range.contains(at) || focus.is_focused(window));
+        let focused = |all: &HashMap<usize, FocusHandle>| {
+            let mut all = all.iter();
+            all.find(|(_, focus)| focus.is_focused(window))
+                .map(|(at, _)| *at)
+        };
+        self.had.set(focused(&self.focus.borrow()));
+        let far = self.had.get().filter(|at| !shown.range.contains(at));
+        let away = far.and_then(|_| self.away(window));
         let items: Vec<_> = shown
             .range
             .clone()
@@ -103,7 +144,7 @@ impl Shelf {
                 div()
                     .flex_none()
                     .w(item)
-                    .child(draw(at, window, cx))
+                    .child(draw(at, self.handle(at, cx), window, cx))
                     .into_any_element()
             })
             .collect();
@@ -179,6 +220,7 @@ impl Shelf {
                             glide.set(None);
                         }
                     })
+                    .children(away)
                     .child(div().flex_none().w(px(margin) + shown.before))
                     .children(items)
                     .child(div().flex_none().w(px(margin - GAP) + shown.after)),

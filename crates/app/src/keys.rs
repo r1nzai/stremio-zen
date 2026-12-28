@@ -13,7 +13,7 @@ pub const APP: &Keys = &[(
         ("Search", &["Ctrl", "K"]),
         ("Board, Discover, Library, Calendar", &["Ctrl", "1 2 3 4"]),
         ("Search, addons, settings", &["0", "5", "6"]),
-        ("Move between posters", &["Arrows"]),
+        ("Move around", &["Arrows"]),
         ("Open", &["Enter"]),
         ("Menu of a poster or a release", &["Shift", "F10"]),
         ("Back", &["Esc", "Backspace"]),

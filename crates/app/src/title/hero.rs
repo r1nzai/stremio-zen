@@ -171,6 +171,7 @@ impl Root {
                 ("Starts as soon as a release is found".into(), false)
             }
             Streams::Waiting => ("Finding releases".into(), true),
+            Streams::Nobody => ("None of your addons has releases".into(), false),
             Streams::Failed(why) => (why.clone(), false),
             Streams::Ready(data) => match page.takes(data) {
                 Some((at, takes)) => {
@@ -202,19 +203,21 @@ impl Root {
                 None => ("No release that plays was found".into(), false),
             },
         };
+        let mut play = Button::new("play")
+            .size(ButtonSize::Lg)
+            .disabled(!able && !page.play_soon)
+            .loading(page.play_soon)
+            .child(Icon::new(IconName::Play).size(px(20.0)))
+            .child(label)
+            .on_click(cx.listener(|this, _, window, cx| this.play(None, window, cx)));
+        if let Some(focus) = &page.play {
+            play = play.focus_handle(focus);
+        }
         let buttons = div()
             .flex()
             .items_center()
             .gap(px(12.0))
-            .child(
-                Button::new("play")
-                    .size(ButtonSize::Lg)
-                    .disabled(!able && !page.play_soon)
-                    .loading(page.play_soon)
-                    .child(Icon::new(IconName::Play).size(px(20.0)))
-                    .child(label)
-                    .on_click(cx.listener(|this, _, window, cx| this.play(None, window, cx))),
-            )
+            .child(play)
             .child(self.keeps(page, cx))
             .children(page.one_pane.then(|| {
                 Button::new("releases")

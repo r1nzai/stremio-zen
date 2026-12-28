@@ -14,7 +14,7 @@ use gpui::{
 use serde::{Deserialize, Serialize};
 use zen::ease;
 
-use crate::frame::TOP;
+use crate::look::TOP;
 use crate::look::round_card;
 
 /// From the window's edges, and from the bars.

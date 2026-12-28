@@ -51,6 +51,13 @@ Rules from core's own AGENTS.md that matter here: an effect must never return an
 
 GPUI has its own executor. Work from tokio reaches it through a channel that a GPUI task awaits.
 
+## The app's own crate
+
+- **`Root`** (`root.rs`) is the window: which page shows, how it was reached, and every page's state. Each page's file adds what draws and changes it to `Root`. That's simple and has its price ([review-whole.md](review-whole.md#architecture), A1).
+- **`Watch`** (`watch.rs`, `watch/`) is what plays, a view of its own. It tells `Root` what happened with events.
+- **What needs neither**: `look.rs` (measures, corners, colours), `card.rs`, `grid.rs`, `shelf.rs` (posters, and rows and grids of them), `arrows.rs` (the arrow keys), `art.rs` (pictures).
+- **The keys** go from what has the focus outwards: a list, a slider or a grid takes its arrows first, then `Root::key` does the app's, and what's left of the arrows goes to the nearest thing that way ([browse.md](browse.md#with-the-keyboard)).
+
 ## Windows
 
 - **Main window**: normal GPUI window with Zen's custom title bar.
@@ -81,8 +88,8 @@ GPUI has its own executor. Work from tokio reaches it through a channel that a G
 
 ## Credentials
 
-- AIOStreams needs nothing of its own to search: the installed addon's link holds the user id and an encrypted password, and the API takes both as they are. The link is in core's `profile`, with the account's other addons. Changing its settings takes the password itself, which is asked for then and kept like Trakt's tokens, in `aiostreams.key`.
-- Trakt tokens: `trakt.key`, encrypted for the Windows account ([trakt.md](trakt.md#signing-in)). On Linux, where the app is only developed, a file that only its owner can read.
+- AIOStreams needs nothing of its own to search: the installed addon's link holds the user id and an encrypted password, and the API takes both as they are. The link is in core's `profile`, with the account's other addons. Changing its settings takes the password itself, which is asked for then and kept like Trakt's tokens, in `aiostreams-ID.key`.
+- Trakt tokens: `trakt-ID.key`, encrypted for the Windows account ([trakt.md](trakt.md#signing-in)). On Linux, where the app is only developed, a file that only its owner can read.
 - The Stremio session key lives in core's `profile` key. The official web app keeps it in browser storage the same way. Moving it to Credential Manager is phase 4 work.
 - `STREMIO_ZEN_AIOSTREAMS` gives an addon link for one session, for testing; nothing is saved.
 - Links that contain credentials (manifest URLs, debrid links) are treated as secrets: redacted in logs, in `Debug` output and in errors.

@@ -5,6 +5,11 @@
 use gpui::{App, Hsla, IntoElement, Pixels, Styled, black, hsla, px, white};
 use zen::{ActiveTheme, GlassExt, Oklch, Themed};
 
+/// How high the title bar is.
+pub const TOP: f32 = 56.0;
+/// From a page's edges to what's in it.
+pub const MARGIN: f32 = 32.0;
+
 /// What's pressed: a row, a poster, a button. As Zen's buttons, fields and menu items.
 pub fn round(cx: &App) -> Pixels {
     px(cx.theme().tokens.radius)

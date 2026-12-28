@@ -6,6 +6,7 @@
 mod account;
 mod addons;
 mod arrange;
+mod arrows;
 mod art;
 mod board;
 mod caching;

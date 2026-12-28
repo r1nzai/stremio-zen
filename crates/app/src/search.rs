@@ -10,9 +10,10 @@ use zen::{
 };
 
 use crate::{
-    board::waiting,
-    frame::{MARGIN, TOP, alone},
+    board::silence,
+    frame::alone,
     grid::Grid,
+    look::{MARGIN, TOP},
     people::Follows,
     root::{Page, Root},
 };
@@ -54,6 +55,23 @@ impl Search {
 
     pub fn typed(&self) -> &str {
         &self.typed
+    }
+
+    /// The addons that said nothing at all, each once.
+    fn silent(&self) -> Vec<&str> {
+        let mut names: Vec<&str> = vec![];
+        for row in &self.rows {
+            if matches!(row.state, RowState::Failed(_)) && !names.contains(&&*row.addon) {
+                names.push(&row.addon);
+            }
+        }
+        names
+    }
+
+    /// Whether anyone had an answer, if only that there's nothing.
+    fn answered(&self) -> bool {
+        let mut rows = self.rows.iter();
+        rows.any(|row| matches!(row.state, RowState::Ready(_)))
     }
 
     /// How many addons haven't answered.
@@ -220,6 +238,19 @@ impl Root {
             .into_any_element()
     }
 
+    fn search_again(&self, size: ButtonSize, cx: &mut Context<Self>) -> Button {
+        Button::new("search-again")
+            .variant(ButtonVariant::Outline)
+            .size(size)
+            .child("Try again")
+            .on_click(cx.listener(|this, _, _, cx| {
+                // Core takes the same search as done, whatever came of it.
+                this.bridge.search("");
+                this.search.asked.clear();
+                this.search_now(cx);
+            }))
+    }
+
     pub fn search_page(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let search = &self.search;
         let empty = |title: String, about: &'static str| {
@@ -240,18 +271,38 @@ impl Root {
             }
             return self.searched(before, window, cx);
         }
+        let muted = cx.theme().tokens.muted_foreground.color(1.0);
+        let head = |says: String| {
+            let name = div()
+                .text(TextSize::Lg)
+                .font_weight(gpui::FontWeight::SEMIBOLD)
+                .child("Best matches");
+            let says = div().text(TextSize::Xs).text_color(muted).child(says);
+            let row = div().flex().items_baseline().gap(px(10.0));
+            row.child(name).child(says)
+        };
         if search.results.is_empty() {
             let answered = search.typed == search.asked && search.waiting() == 0;
+            let silent = search.silent();
+            if answered && !silent.is_empty() && !search.answered() {
+                return alone(
+                    EmptyState::new("None of your addons could search")
+                        .icon(Icon::new(IconName::Search))
+                        .description(format!(
+                            "{}. Check your connection, then try again.",
+                            silence(&silent)
+                        ))
+                        .child(self.search_again(ButtonSize::Default, cx)),
+                );
+            }
             if answered && !search.rows.is_empty() {
                 return empty(
                     format!("Nothing called “{}”", search.asked),
                     "Try fewer letters, or its original name.",
                 );
             }
-            return div()
-                .pt(px(TOP + 24.0 + 44.0))
-                .child(waiting("search-wait", cx))
-                .into_any_element();
+            let head = head("Searching".into());
+            return search.grid.waiting("search-page", (head, 44.0), window, cx);
         }
         let count = match (search.results.len(), search.waiting()) {
             (1, 0) => "1 title".to_owned(),
@@ -259,22 +310,13 @@ impl Root {
             (n, 1) => format!("{n} so far, 1 catalog still answering"),
             (n, more) => format!("{n} so far, {more} catalogs still answering"),
         };
-        let head = div()
-            .flex()
-            .items_baseline()
-            .gap(px(10.0))
-            .child(
-                div()
-                    .text(TextSize::Lg)
-                    .font_weight(gpui::FontWeight::SEMIBOLD)
-                    .child("Best matches"),
-            )
-            .child(
-                div()
-                    .text(TextSize::Xs)
-                    .text_color(cx.theme().tokens.muted_foreground.color(1.0))
-                    .child(count),
-            );
+        let silent = search.silent();
+        let count = match &silent[..] {
+            [] => count,
+            names => format!("{count}. {}", silence(names)),
+        };
+        let head = head(count)
+            .children((!silent.is_empty()).then(|| self.search_again(ButtonSize::Xs, cx)));
         let foot = self.foot(window, cx);
         let (page, _) = search.grid.draw(
             "search-page",

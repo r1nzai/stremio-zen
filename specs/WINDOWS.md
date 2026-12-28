@@ -51,6 +51,13 @@ Each line is something only the PC can tell. Write what you see beside it, or ju
 - [ ] Rest the pointer on the maximize button: Windows 11's layouts show.
 - [ ] Maximized, no edge is cut off.
 
+**All of it by keyboard, and without a connection** (0.21.0)
+- [ ] On Board: Down goes to *Watch*, Down again to Continue watching, and the arrows go on from there. It's always easy to see where the keyboard is.
+- [ ] On a series: Down to *Resume*, on to the episodes, and Right to the releases.
+- [ ] The spotlight's picture reaches the window's right edge, behind the scrollbar, and nothing flickers there as it turns.
+- [ ] Turn the network off. Search, Board and a title's page say so, and *Try again* works once it's back on.
+- [ ] If a line over Board's rows says that an addon had trouble: which one, and how often it's there.
+
 **In the taskbar, Alt+Tab and a dock** (0.16.0). For each: one Stremio Zen, with its name and icon, and a small picture that isn't empty.
 - [ ] On Board, with nothing playing.
 - [ ] While a film plays: the small picture is of the film with its controls, and moves. Also in fullscreen.

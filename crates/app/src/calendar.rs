@@ -18,8 +18,8 @@ use zen::{
 use crate::{
     card::{look, picture, tick},
     desktop::time_of_day,
-    frame::{MARGIN, TOP, alone, copy_link, hint, icon_button},
-    look::{round, round_inside},
+    frame::{alone, copy_link, hint, icon_button},
+    look::{MARGIN, TOP, round, round_inside},
     menus::{title_menu, with_menu},
     root::{Page, Root},
 };

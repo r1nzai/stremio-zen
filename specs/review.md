@@ -1,4 +1,4 @@
-# Reviewing the code
+# Reviewing a version
 
 The code is reviewed thoroughly, for structure, correctness, cleanliness and speed (asked for on 2026-12-25). Every version's changes are reviewed before they go to `main`: the whole difference from the last version, read line by line, and not only the parts that were worked on last. What's found is fixed in the same version, in commits apart from the features. What's too large for that is listed in [PROGRESS.md](PROGRESS.md) with the reason.
 
@@ -22,12 +22,25 @@ The code is reviewed thoroughly, for structure, correctness, cleanliness and spe
 - No unused field, parameter or option. Comments are true, and stand over what they're about.
 - Specs say what the code does.
 
+**Design** (since 0.21.0; the first of the whole app is in [review-whole.md](review-whole.md))
+- Every page and panel the version touches is captured again, and beside the pages it didn't touch: 2560 x 1440, 1600 x 1000 and 760 x 640.
+- In each of its states: loading, empty, failed, offline, signed out, one entry, 30 of them, a name of 200 characters, no picture, a white picture, over a film.
+- What's the same on two pages is in the same place and has the same size, weight and words. What loads has the shape of what comes.
+- Nothing is cut off, touches, or ends in a line that isn't an edge. What's said to be glass shows what's behind it, and what's said to move is watched moving, with the pointer left where it would lie.
+
+**Use**
+- The journeys the version touches are gone through from Board to their end, with the mouse and then with the keyboard alone, and the presses counted. None gets longer without a reason that's written down.
+- The same with the addons stopped halfway, and started again: the app says what's the matter, says nothing untrue, and there's a way on from there without leaving the page.
+- Where the keyboard is can be seen at every step, and Back returns it to where it was.
+- Every new word is read by itself: does it say what happens to somebody who has read none of this?
+
 ## How
 
 1. `git diff` against the last version on `main`, all of it.
 2. `cargo fmt`, `cargo test --workspace`, and clippy for Linux and for Windows, without a warning.
 3. The app itself on what changed, with real shapes of data, and random clicks and keys on Linux and on the Windows build under Wine.
-4. When drawing, loading or memory was touched: the figures in [PROGRESS.md](PROGRESS.md#measurements) again, with a finished build, before and after.
+4. The app's captures and journeys, as above, on what a user would notice. What's a matter of taste goes to the owner as a choice, with pictures.
+5. When drawing, loading or memory was touched: the figures in [PROGRESS.md](PROGRESS.md#measurements) again, with a finished build, before and after.
 
 ## The first one, of all the code
 

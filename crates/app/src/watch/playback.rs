@@ -60,7 +60,7 @@ impl Watch {
                         .items_center()
                         .justify_between()
                         .child(if delay == 0.0 {
-                            "As it comes".to_owned()
+                            "On time".to_owned()
                         } else {
                             in_words(delay)
                         })

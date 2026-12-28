@@ -57,6 +57,20 @@ Asked for on 2026-12-24, with a way to take something out of Continue Watching. 
 - [x] Marks on an episode, a season, a series and a film, undone and taken back, seen on the page and on Board; the record itself in `bridge/tests/watching.rs` (0.17.0).
 - [ ] *PC:* the official app and Trakt show what's expected.
 
+## With the keyboard
+
+Since 0.21.0 the arrows work on every page. *Seen on Linux on all of them.* In `app/src/arrows.rs`.
+
+- **From what has the focus to the nearest thing that way.** What lies beside the way counts three times what lies along it, so Down in a row of posters goes to the one below, and Right leaves the episodes for the releases beside them. What's scrolled out of view comes into it.
+- **From nothing**, Down goes to what the page is for: *Watch* in the spotlight, *Play* on a title's page, the first poster in Discover, Library and Search, and else to what's first.
+- **What has its own use for them** has them first: a grid, a list, a slider, a text field, a menu. In the search box only Down leaves it.
+- **Not to a button inside a card or a row** (the cross on Continue watching, *Mark as watched*, *Start caching*): somebody on their way along a row would press it. Tab reaches those, and Shift+F10 the menu that has the same.
+- **Not out of a dialog**, and to the title bar only when nothing on the page is left above.
+- Tab goes to the buttons of the spotlight's title that shows and not to the other five's.
+- **Back** returns the focus to the poster that was opened, on Board too.
+
+GPUI has no list of what can have the focus, so it's gone through once per press, with `focus_next` until it comes round, and the focus put back.
+
 ## Discover
 
 Any catalog of any addon: the kind, the catalog under its addon's name, and what the addon lets it be narrowed by (genre, year). Posters in the same grid as the library's, page after page: the next one is asked for some lines before the end is in view. **See all** at a row of Board goes there. Changing the kind keeps the catalog and the genre where the addon has them for that kind too.

@@ -14,7 +14,7 @@ use zen::{
 };
 
 use crate::{
-    frame::{MARGIN, TOP},
+    look::{MARGIN, TOP},
     root::{Page, Root},
     settings::Section,
     tastes::Setting,

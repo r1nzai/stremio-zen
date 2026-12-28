@@ -463,7 +463,7 @@ impl Root {
         let this = cx.weak_entity();
         let name = who.asked.as_ref().map(|member| member.name.clone());
         let name = name.unwrap_or_default();
-        let dialog = Dialog::new("pin", who.asks, format!("{name}'s PIN"))
+        let dialog = Dialog::new("pin", self.asks(who.asks), format!("{name}'s PIN"))
             .w(px(360.0))
             .initial_focus(&who.focus)
             .on_open_change(move |open, _, cx| {

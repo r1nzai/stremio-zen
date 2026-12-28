@@ -5,8 +5,8 @@ use std::{cell::Cell, rc::Rc, time::Duration};
 
 use bridge::{Bridge, FROM, Highlight, Highlights, Lacks, Source};
 use gpui::{
-    AnyElement, App, Bounds, Context, IntoElement, Pixels, SharedString, Task, Window, canvas, div,
-    linear_color_stop, linear_gradient, prelude::*, px, size,
+    AnyElement, App, Bounds, Context, Div, FocusHandle, IntoElement, Pixels, SharedString,
+    Stateful, Task, Window, canvas, div, linear_color_stop, linear_gradient, prelude::*, px, size,
 };
 use zen::{
     ActiveTheme, Button, ButtonSize, ButtonVariant, Carousel, CarouselContent, CarouselControls,
@@ -16,8 +16,8 @@ use zen::{
 
 use crate::{
     card::{look, picture},
-    frame::{MARGIN, hint},
-    look::{Lines, ink},
+    frame::hint,
+    look::{Lines, MARGIN, TOP, ink},
     menus::What,
     people::named,
     place::{Block, part},
@@ -50,6 +50,8 @@ pub struct Spotlight {
     whole: Place,
     words: Place,
     controls: Place,
+    /// Of each one's first button.
+    plays: Vec<FocusHandle>,
     turns: Option<Task<()>>,
     /// Until what's there by then has to do.
     patience: Option<Task<()>>,
@@ -58,6 +60,9 @@ pub struct Spotlight {
 }
 
 /// Where something was drawn last.
+/// How soon the edge of its picture is there.
+const SHOWS: Duration = Duration::from_millis(160);
+
 type Place = Rc<Cell<Bounds<Pixels>>>;
 
 /// Takes note of where what this is put in is.
@@ -83,6 +88,24 @@ impl Spotlight {
             .and_then(|focused| window.focus_bounds(&focused))
             .is_some_and(|at| at.is_contained_within(&self.whole.get()));
         pointed || focused
+    }
+
+    /// What's first on it for the keyboard: the button that plays the one that shows.
+    pub fn main(&self) -> Option<FocusHandle> {
+        self.plays.get(self.at).cloned()
+    }
+
+    /// Whether the keyboard is at the buttons of the one that shows, or of one that did.
+    fn has_keyboard(&self, window: &Window, cx: &App) -> bool {
+        let whole = self.whole.get();
+        window
+            .focused(cx)
+            .filter(|_| window.last_input_was_keyboard())
+            .and_then(|focused| window.focus_bounds(&focused))
+            .is_some_and(|at| {
+                let on_it = at.top() >= whole.top() + px(TOP) && at.bottom() <= whole.bottom();
+                on_it && !self.controls.get().contains(&at.center())
+            })
     }
 
     pub fn read(&mut self, bridge: &Bridge) {
@@ -145,6 +168,27 @@ fn next(at: usize, count: usize, back: bool) -> (usize, bool) {
     (if back { at.saturating_sub(1) } else { at + 1 }, back)
 }
 
+/// Dark enough as far as the words go, also where they fill most of a small window.
+fn under_the_words(width: Pixels, cx: &App) -> Div {
+    let base = cx.theme().tokens.background;
+    let end = (px(MARGIN + WORDS * 1.9) / width).max(0.7);
+    div().absolute().inset_0().bg(linear_gradient(
+        90.0,
+        linear_color_stop(base.color(0.9), 0.0),
+        linear_color_stop(base.color(0.0), end),
+    ))
+}
+
+/// What lets the picture end in the dark, where the rows begin.
+fn into_the_rows(cx: &App) -> Div {
+    let base = cx.theme().tokens.background;
+    div().absolute().inset_0().bg(linear_gradient(
+        180.0,
+        linear_color_stop(base.color(0.0), 0.3),
+        linear_color_stop(base.color(1.0), 1.0),
+    ))
+}
+
 /// Its place while addons are asked, so that the rows don't jump once it's here.
 fn awaited(tall: Pixels) -> AnyElement {
     let line = |n: usize, wide: f32, high: f32| {
@@ -180,8 +224,12 @@ impl Root {
         let carousel = use_carousel("spotlight", window, cx);
         let at = carousel.index().min(all.len() - 1);
         let spot = &mut self.board.spotlight;
+        spot.plays.resize_with(all.len(), || cx.focus_handle());
         if spot.at != at {
-            // However it got there, it has its whole time.
+            // However it got there, it has its whole time, and the keyboard goes with it.
+            if spot.has_keyboard(window, cx) {
+                spot.plays[at].focus(window, cx);
+            }
             spot.at = at;
             spot.turns = None;
         }
@@ -315,9 +363,6 @@ impl Root {
         let backdrop = near
             .then(|| look(&self.art, &one.backdrop, area, window, cx))
             .and_then(|look| picture(look, area, px(0.0)));
-        let base = |amount| t.background.color(amount);
-        // Dark enough as far as the words go, also where they fill most of a small window.
-        let words_end = (px(MARGIN + WORDS * 1.9) / area.width).max(0.7);
         let muted = t.muted_foreground.color(1.0);
         let title = &one.title;
         let facts = title.year.map(|year| year.to_string()).into_iter();
@@ -325,8 +370,14 @@ impl Root {
         let facts = facts.chain(title.rating.as_ref().map(|rating| format!("IMDb {rating}")));
         let facts = facts.map(|fact| div().child(fact).into_any_element());
         let mut facts: Vec<_> = facts.collect();
+        // Beside the one that shows there's nothing for the keyboard.
+        let shows = n == self.board.spotlight.at;
         for (at, genre) in one.genres.iter().take(3).enumerate() {
-            facts.push(named(format!("spotlight {n} genre {at}"), genre, cx));
+            facts.push(if shows {
+                named(format!("spotlight {n} genre {at}"), genre, cx)
+            } else {
+                div().child(genre.name.clone()).into_any_element()
+            });
         }
         let dot = || div().child("·").into_any_element();
         let facts = facts
@@ -340,6 +391,8 @@ impl Root {
             .gap(px(8.0))
             .child(
                 Button::new(("spotlight-plays", n))
+                    .focus_handle(&self.board.spotlight.plays[n])
+                    .focusable(shows)
                     .size(ButtonSize::Lg)
                     .child(Icon::new(IconName::Play).size(px(20.0)))
                     .child("Watch")
@@ -349,6 +402,7 @@ impl Root {
             )
             .child(
                 Button::new(("spotlight-opens", n))
+                    .focusable(shows)
                     .size(ButtonSize::Lg)
                     .variant(ButtonVariant::Outline)
                     .child("More")
@@ -359,6 +413,7 @@ impl Root {
             .child(self.highlight_kept(n, one, cx))
             .children(one.trailer.clone().map(|link| {
                 let trailer = Button::new(("spotlight-trailer", n))
+                    .focusable(shows)
                     .variant(ButtonVariant::Ghost)
                     .color(ink())
                     .size(ButtonSize::Icon)
@@ -368,7 +423,7 @@ impl Root {
                 hint(format!("spotlight-trailer {n}"), "Trailer", trailer)
             }));
         let words = div()
-            .children((n == self.board.spotlight.at).then(|| noted(&self.board.spotlight.words)))
+            .children(shows.then(|| noted(&self.board.spotlight.words)))
             .absolute()
             .left(px(MARGIN))
             .bottom(px(32.0))
@@ -418,18 +473,39 @@ impl Root {
             .h(tall)
             .overflow_hidden()
             .children(backdrop)
-            // In from the left under the words, and down into the rows.
-            .child(div().absolute().inset_0().bg(linear_gradient(
-                90.0,
-                linear_color_stop(base(0.9), 0.0),
-                linear_color_stop(base(0.0), words_end),
-            )))
-            .child(div().absolute().inset_0().bg(linear_gradient(
-                180.0,
-                linear_color_stop(base(0.0), 0.3),
-                linear_color_stop(base(1.0), 1.0),
-            )))
+            .child(under_the_words(area.width, cx))
+            .child(into_the_rows(cx))
             .child(words)
+    }
+
+    /// The rest of the picture that shows, behind the scrollbar: the page ends beside it, and a
+    /// picture that did would seem cut off.
+    pub fn spotlight_edge(&self, window: &Window, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
+        let spot = &self.board.spotlight;
+        let Highlights::Ready(all, _) = &spot.shown else {
+            return None;
+        };
+        let area = size(window.viewport_size().width, height(window));
+        let page = self.board.scroll_width();
+        let link = &all.get(spot.at)?.backdrop;
+        let picture = picture(look(&self.art, link, area, window, cx), area, px(0.0))?;
+        // Not while they turn: it would stand there alone.
+        let from = spot.whole.get().left() + px(MARGIN);
+        let rests = (spot.words.get().left() - from).abs() < px(1.0);
+        let edge = div()
+            .id("spotlight-edge")
+            .transition(SHOWS, zen::ease::out())
+            .opacity(if rests { 1.0 } else { 0.0 })
+            .absolute()
+            .top(self.board.scroll_offset())
+            .right_0()
+            .w(area.width - page)
+            .h(area.height)
+            .overflow_hidden();
+        let whole = div().absolute().top_0().right_0().w(area.width).h_full();
+        let whole = whole.child(picture).child(under_the_words(area.width, cx));
+        let edge = edge.child(whole).child(into_the_rows(cx));
+        (page > px(0.0) && page < area.width).then_some(edge)
     }
 
     fn highlight_kept(
@@ -448,6 +524,7 @@ impl Root {
         let icon = Icon::path(icon).size(px(20.0));
         let title = one.title.clone();
         let button = Button::new(("spotlight-keeps", n))
+            .focusable(n == self.board.spotlight.at)
             .variant(ButtonVariant::Ghost)
             .color(ink())
             .size(ButtonSize::Icon)

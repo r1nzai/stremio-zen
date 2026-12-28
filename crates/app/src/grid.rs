@@ -17,8 +17,7 @@ use zen::{ScrollArea, Skeleton, VirtualList, virtual_rows};
 
 use crate::{
     card,
-    frame::{MARGIN, TOP},
-    look::round,
+    look::{MARGIN, TOP, round},
     shelf::GAP,
 };
 

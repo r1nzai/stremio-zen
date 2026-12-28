@@ -70,6 +70,10 @@ pub struct StartError(pub String);
 pub fn error_text(error: &CtxError) -> String {
     match error {
         CtxError::API(error) => error.message.clone(),
+        // What's asked for the account is asked of nobody else.
+        CtxError::Env(EnvError::Fetch(why)) => {
+            format!("Stremio's own server had trouble. {why}.")
+        }
         CtxError::Env(error) => error.message(),
         CtxError::Other(error) => error.message(),
     }
@@ -189,6 +193,12 @@ impl Bridge {
                 guess_stream: false,
             })),
         );
+    }
+
+    /// Asks them once more, also those that had trouble.
+    pub fn open_title_again(&self, kind: &str, id: &str) {
+        self.dispatch(Some(Field::MetaDetails), Action::Unload);
+        self.open_title(kind, id);
     }
 
     /// How long each addon takes, the slowest first.

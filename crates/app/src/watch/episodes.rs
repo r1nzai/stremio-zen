@@ -19,8 +19,7 @@ use super::{
 };
 use crate::{
     card::{picture, progress, still_of, tick},
-    frame::TOP,
-    look::{Lines, ink, quiet, round, round_card, round_inside},
+    look::{Lines, TOP, ink, quiet, round, round_card, round_inside},
     streams::{Asks, named},
 };
 

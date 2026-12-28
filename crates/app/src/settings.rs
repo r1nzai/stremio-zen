@@ -581,9 +581,12 @@ impl Root {
         });
         let all: Vec<_> = all.collect();
         div()
-            .pt(px(GAP))
+            .mt(px(GAP))
+            .h(area.height)
             .overflow_hidden()
             .flex()
+            // As many as are whole: the others are on lines below, out of view.
+            .flex_wrap()
             .gap(px(16.0))
             .children(all)
     }

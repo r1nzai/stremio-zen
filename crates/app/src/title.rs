@@ -11,12 +11,12 @@ use serde::{Deserialize, Serialize};
 
 use bridge::{Details, Episode, Left, Title};
 use gpui::{
-    AnyElement, Context, FontWeight, IntoElement, Pixels, Point, ScrollHandle, SharedString, Size,
-    Window, div, linear_color_stop, linear_gradient, prelude::*, px, size,
+    AnyElement, Context, FocusHandle, FontWeight, IntoElement, Pixels, Point, ScrollHandle,
+    SharedString, Size, Window, div, linear_color_stop, linear_gradient, prelude::*, px, size,
 };
 use zen::{
-    ActiveTheme, Alert, Button, ButtonSize, ButtonVariant, GlassExt, Icon, IconName, PressableExt,
-    ScrollArea, Select, SelectItem, Skeleton, TextSize, Toast, Tone, ZenTextExt,
+    ActiveTheme, Button, ButtonSize, ButtonVariant, EmptyState, GlassExt, Icon, IconName,
+    PressableExt, ScrollArea, Select, SelectItem, Skeleton, TextSize, Toast, Tone, ZenTextExt,
 };
 
 use episodes::Finding;
@@ -24,9 +24,9 @@ pub use hero::lettering;
 
 use crate::{
     card::{episode, look, picture, progress, still, still_of, tick},
-    frame::{MARGIN, TOP, hint},
+    frame::hint,
     grid::rows_below,
-    look::{round, round_card, round_inside},
+    look::{MARGIN, TOP, round, round_card, round_inside},
     menus::{What, episode_menu, has_episodes, mark_words, season_name, with_menu},
     root::Root,
     streams::{Asks, Streams, named},
@@ -74,6 +74,8 @@ pub struct TitlePage {
     list_top: Rc<Cell<Pixels>>,
     /// The season and the episode asked for, where no list of them is known.
     by_number: (u32, u32),
+    /// Of the button that plays, which is where the keyboard starts.
+    pub play: Option<FocusHandle>,
 }
 
 /// The release of a film or a series that was played last.
@@ -151,12 +153,18 @@ impl TitlePage {
             finding: Finding::default(),
             list_top: Rc::default(),
             by_number: (season, number),
+            play: None,
         }
     }
 
     /// What Play takes of `data`.
     pub fn takes(&self, data: &SearchData) -> Option<(usize, Takes)> {
         Played::next(self.played.as_ref(), self.start() > 0.0, data)
+    }
+
+    /// Whether none of the addons said what it is.
+    pub fn is_untold(&self) -> bool {
+        matches!(self.details, Some(Err(_)))
     }
 
     /// Whether there's a choice of theirs to forget.
@@ -417,7 +425,7 @@ impl Root {
                 page.play_soon = true;
                 return cx.notify();
             }
-            Streams::Failed(_) => return,
+            Streams::Nobody | Streams::Failed(_) => return,
         };
         let Some(page) = &self.title else {
             return;

@@ -64,7 +64,7 @@ Trakt changed this in the autumn of 2026 (*confirmed* in its documentation): new
 3. *Connect* opens Trakt in the browser. The app listens on that port, on this PC alone and only until the answer comes, and takes only the answer to its own question (`state`, and PKCE's proof).
 
 - Tokens last a week and are changed a day before that. Each refresh token works once, so the new ones are written down before they're used.
-- They're in `trakt.key`, encrypted for the Windows account (DPAPI). Not in Credential Manager, which holds 2,560 bytes at most: two tokens may be longer.
+- They're in `trakt-ID.key`, encrypted for the Windows account (DPAPI). Not in Credential Manager, which holds 2,560 bytes at most: two tokens may be longer.
 - *Disconnect* revokes them and forgets all that came from Trakt.
 - Trakt deletes apps that nobody used for 30 days. Then it's *Trakt doesn't accept this client ID*, and a new one is made.
 - Trakt's terms want this sentence shown, and it is: "Stremio Zen uses Trakt but is not endorsed or certified by Trakt."

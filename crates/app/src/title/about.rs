@@ -161,7 +161,7 @@ impl Root {
         let open = self.page == Page::Title && page.is_some_and(|page| page.tells_all);
         let name = page.map_or(String::new(), |page| page.title.name.clone());
         let this = cx.weak_entity();
-        let dialog = Dialog::new("about", open, name)
+        let dialog = Dialog::new("about", self.asks(open), name)
             .w(px(680.0))
             .on_open_change(move |open, _, cx| {
                 let _ = this.update(cx, |this, cx| {

@@ -14,8 +14,8 @@ use zen::{
 
 use crate::{
     card::{self, Card, episode, still},
-    frame::{MARGIN, TOP, alone},
-    look::round,
+    frame::alone,
+    look::{MARGIN, TOP, round},
     menus::{What, title_menu, with_menu},
     root::{Page, Root},
     shelf::{GAP, Shelf},
@@ -23,6 +23,8 @@ use crate::{
 };
 
 const HEAD: f32 = 44.0;
+/// How high it stands, that some of the addons had trouble.
+const NOTE: f32 = 56.0;
 
 fn row_height() -> f32 {
     HEAD + card::height() + 32.0
@@ -44,6 +46,8 @@ pub struct Board {
     pub spotlight: Spotlight,
     /// The catalogs that the spotlight is from have their row too.
     repeats: bool,
+    /// It says over the rows that some didn't come.
+    noted: bool,
 }
 
 /// A row of Board: one of Trakt's, which come first, or an addon's.
@@ -68,6 +72,10 @@ impl Board {
         self.scroll.offset().y
     }
 
+    pub fn scroll_width(&self) -> Pixels {
+        self.scroll.bounds().size.width
+    }
+
     /// Whether the title bar is over the spotlight's picture alone.
     pub fn is_bare(&self) -> bool {
         self.spotlight.is_there() && self.scroll_offset() > px(-8.0)
@@ -79,10 +87,35 @@ impl Board {
             .any(|row| matches!(row.state, RowState::Loading))
     }
 
-    /// Rows with something to show or to say, by their place in `rows`.
+    /// Gives the focus back to the poster that something was opened from.
+    pub fn come_back(&self, window: &mut Window, cx: &mut gpui::App) {
+        let mut shelves = self.shelves.values();
+        shelves.any(|shelf| shelf.come_back(window, cx));
+    }
+
+    /// The addons whose rows didn't come, each once, and what the first said.
+    fn silent(&self) -> Option<(Vec<&str>, &str)> {
+        let mut said = None;
+        let mut names: Vec<&str> = vec![];
+        for row in &self.rows {
+            if let RowState::Failed(why) = &row.state {
+                said.get_or_insert(why.as_str());
+                if !names.contains(&&*row.addon) {
+                    names.push(&row.addon);
+                }
+            }
+        }
+        Some((names, said?))
+    }
+
+    /// Rows with something to show, by their place in `rows`.
     fn shown(&self) -> Vec<usize> {
         (0..self.rows.len())
-            .filter(|&at| !matches!(&self.rows[at].state, RowState::Ready(none) if none.is_empty()))
+            .filter(|&at| match &self.rows[at].state {
+                RowState::Ready(titles) => !titles.is_empty(),
+                RowState::Failed(_) => false,
+                RowState::Waiting | RowState::Loading => true,
+            })
             .filter(|&at| self.repeats || !self.spotlight.is_from(&self.rows[at].key))
             .collect()
     }
@@ -149,6 +182,14 @@ impl Root {
             .collect();
         let spotlight = self.spotlight(window, cx);
         if shown.is_empty() && self.board.resumes.is_empty() && spotlight.is_none() {
+            if let Some((names, why)) = self.board.silent() {
+                return alone(
+                    EmptyState::new(silence(&names))
+                        .icon(Icon::path("home.svg"))
+                        .description(why.to_owned())
+                        .child(self.board_again(cx)),
+                );
+            }
             let sign_in = Button::new("sign-in")
                 .child("Sign in")
                 .on_click(cx.listener(|this, _, window, cx| this.go(Page::Account, window, cx)));
@@ -160,6 +201,33 @@ impl Root {
             );
         }
         let resumes = self.resume_row(window, cx);
+        let silent = self.board.silent().map(|(names, why)| {
+            div()
+                .h(px(NOTE))
+                .px(px(MARGIN))
+                .flex()
+                .items_start()
+                .gap(px(12.0))
+                .child(
+                    div()
+                        .min_w_0()
+                        .pt(px(6.0))
+                        .truncate()
+                        .text(TextSize::Sm)
+                        .text_color(cx.theme().tokens.muted_foreground.color(1.0))
+                        .child(format!("{}. {why}", silence(&names))),
+                )
+                .child(self.board_again(cx))
+        });
+        // It comes and goes over what's being looked at, which stays where it is.
+        if self.board.noted != silent.is_some() {
+            self.board.noted = silent.is_some();
+            let mut to = self.board.scroll.offset();
+            if to.y < -window.viewport_size().height {
+                to.y += px(if self.board.noted { -NOTE } else { NOTE });
+                self.board.scroll.set_offset(to);
+            }
+        }
         let rows = virtual_rows(&self.board.scroll, shown.len(), px(row_height()), window);
         // They begin under the spotlight, so some more of those that have just gone still show.
         let over = spotlight.as_ref().map_or(px(0.0), |_| height(window));
@@ -173,10 +241,16 @@ impl Root {
             self.board.seen_to = last.saturating_sub(AHEAD);
             self.fill_board();
         }
+        let near: Vec<_> = range.clone().map(|at| self.key_of(shown[at])).collect();
+        let shelves = self.board.shelves.iter();
+        let mut far =
+            shelves.filter(|(key, _)| !key.is_empty() && !near.iter().any(|near| near == key));
+        let away = far.find_map(|(_, shelf)| shelf.away(window));
         let drawn: Vec<_> = range
             .map(|at| self.board_row(shown[at], window, cx))
             .collect();
-        ScrollArea::new("board")
+        let edge = self.spotlight_edge(window, cx);
+        let page = ScrollArea::new("board")
             .track_scroll(&self.board.scroll)
             .size_full()
             .child(
@@ -185,11 +259,37 @@ impl Root {
                     .pb(self.foot(window, cx))
                     .children(spotlight.map(|spotlight| div().pb(px(20.0)).child(spotlight)))
                     .children(resumes)
+                    .children(silent)
+                    .children(away)
                     .child(div().h(px(row_height()) * before as f32))
                     .children(drawn)
                     .child(div().h(px(row_height()) * after as f32)),
-            )
+            );
+        div()
+            .relative()
+            .size_full()
+            .overflow_hidden()
+            .children(edge)
+            .child(page)
             .into_any_element()
+    }
+
+    fn key_of(&self, which: Which) -> &str {
+        match which {
+            Which::Trakt(at) => &self.trakt.rows[at].key,
+            Which::Addon(at) => &self.board.rows[at].key,
+        }
+    }
+
+    fn board_again(&self, cx: &mut Context<Self>) -> Button {
+        Button::new("board-again")
+            .variant(ButtonVariant::Outline)
+            .size(ButtonSize::Sm)
+            .child("Try again")
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.bridge.reload_board(this.board.wanted());
+                cx.notify();
+            }))
     }
 
     fn resume_row(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
@@ -204,7 +304,7 @@ impl Root {
             resumes.len(),
             STILL,
             MARGIN,
-            |at, window, cx| {
+            |at, focus, window, cx| {
                 let resume = &resumes[at];
                 let mut card =
                     Card::poster(format!("resume-{at}"), &resume.title, resume.title.shape);
@@ -212,6 +312,7 @@ impl Root {
                 card.picture = still(&resume.title);
                 card.progress = Some(resume.progress).filter(|progress| *progress > 0.0);
                 card.named = true;
+                card.focus = Some(focus);
                 card.note = Some(left(resume)).filter(|note| !note.is_empty());
                 let (this, title) = (this.clone(), resume.title.clone());
                 let from = Some(resume.video.clone());
@@ -276,12 +377,13 @@ impl Root {
                         titles.len(),
                         (card::width(shape), card::height()),
                         MARGIN,
-                        |n, window, cx| {
+                        |n, focus, window, cx| {
                             let title = &titles[n];
                             let (this, opens) = (this.clone(), title.clone());
                             let menu = title_menu(&this, title, None);
                             let mut card = Card::poster(format!("{at}-{n}"), title, shape);
                             card.marks = self.marks(title);
+                            card.focus = Some(focus);
                             let card = card.draw(
                                 &art,
                                 move |window, cx| {
@@ -300,20 +402,17 @@ impl Root {
                     )
                     .into_any_element()
             }
-            RowState::Failed(why) => div()
-                .px(px(MARGIN))
-                .text(TextSize::Sm)
-                .text_color(cx.theme().tokens.muted_foreground.color(1.0))
-                .child(format!("{} didn't answer: {why}", row.addon))
-                .into_any_element(),
-            RowState::Waiting | RowState::Loading => waiting(&format!("wait-{at}"), cx),
+            RowState::Failed(_) | RowState::Waiting | RowState::Loading => {
+                waiting(&format!("wait-{at}"), cx)
+            }
         };
         div()
             .h(px(row_height()))
             .child(head(row.name.clone(), row.addon.clone(), cx).children(
                 // Only an addon's has more than the row does.
                 matches!(which, Which::Addon(_)).then(|| {
-                    div().flex_1().flex().justify_end().child(
+                    // Its words end where the row does.
+                    div().flex_1().mr(px(-12.0)).flex().justify_end().child(
                         Button::new(SharedString::from(format!("see-all-{at}")))
                             .variant(ButtonVariant::Ghost)
                             .size(ButtonSize::Sm)
@@ -327,6 +426,15 @@ impl Root {
             ))
             .child(body)
             .into_any_element()
+    }
+}
+
+/// `Cinemeta had trouble`.
+pub fn silence(names: &[&str]) -> String {
+    match names {
+        [one] => format!("{one} had trouble"),
+        [one, other] => format!("{one} and {other} had trouble"),
+        all => format!("{} addons had trouble", all.len()),
     }
 }
 
@@ -354,7 +462,7 @@ fn left(resume: &Resume) -> String {
 }
 
 /// A row of nothing yet, in the shape of what's coming.
-pub fn waiting(id: &str, cx: &gpui::App) -> AnyElement {
+fn waiting(id: &str, cx: &gpui::App) -> AnyElement {
     div()
         .px(px(MARGIN))
         .flex()

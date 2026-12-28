@@ -22,11 +22,11 @@ Built from Zen v0.59.0 for GPUI, in Zen's own look: dark glass, hairline borders
 
 **Everything is in the title bar.** There was a side bar of 72 px too, with four icons in it. That was a waste of space (2026-12-24): 5% of a 1320 px window for one page to go to and three that are opened now and then. Since 0.10.0 the posters have it. In code: `app/src/frame.rs`.
 
-- **Left: the places**, in the order of Ctrl+1 to 4. Board, Discover, Library, Calendar. Only the one that shows is named where the window is narrower than 1270 px.
+- **Left: the places**, in the order of Ctrl+1 to 4. Board, Discover, Library, Calendar. They have their names wherever those fit, so they stay in their places from page to page: from 1270 px, from 1374 px where Back stands beside them, and from 1900 px on a title's page, which has its own name to say. Narrower, only the page that shows is named, and under 840 px none (0.21.0; before, pages with Back never had them, and they moved).
 - **Middle: the search box**, on every page, and Ctrl+K. No Search among the places: a second way in was one too many.
 - **Right: the account**, its first letter in a circle, or a figure when signed out. Its menu says who is signed in and leads to Account, Addons, Settings, Updates and Speed, all on [one layout](#settings-and-the-like). A dot on the circle says there's a new version, and so does a badge on Updates in the menu.
 - **Then the window's buttons**, as wide as Windows', with its snap layouts. What's empty between all these drags the window.
-- **A title's page** has Back and the name after the places, and Settings and the like have Back alone, as they say their name themselves. The places shrink to their icons and stay where they were. Back, Esc, Alt+Left and the mouse's back button leave it for the page it was opened from: from a title to Account and back is the same title, where it was.
+- **A title's page** has Back and the name after the places, and Settings and the like have Back alone, as they say their name themselves.  Back, Esc, Alt+Left and the mouse's back button leave it for the page it was opened from: from a title to Account and back is the same title, where it was.
 - **Narrow**, under 972 px, the search box steps aside for a name, as an icon; pressing that or Ctrl+K brings it back. The smallest window, 720 px, has room for four places as icons, Back, a name, the icon and the account.
 - The account's menu opens over the small player, wherever that is.
 - What it replaces isn't lost: nothing that was in the side bar is more than one press further away, and all of it has a place in the keyboard's order.
@@ -109,6 +109,8 @@ The part seen most, so it gets the most care.
 
 - 2:3, 168 px wide by default; Settings has 134, 202 and 227 beside it. Zen's card radius, hairline border.
 - At rest: artwork, and what the account knows of it ([below](#marks-on-a-poster)).
+- Names on posters stand on one line, 20 px from the edge, whether there's a bar under them or not (0.21.0).
+- Reached with the keyboard, a poster shows its name as under the pointer (0.21.0).
 - Hover or focus: lifts 2%, border lights, title and year appear on glass at the bottom with a round **Play** and a **⋯** menu (watchlist, library, mark watched, details). Neighbours don't move.
 - No poster: the title in the middle of the card on a muted ground, the year under it, and no caption, which would say the same twice. It has as many lines as fit clear of the marks, then "…" (0.20.3: a very long one ran out of its card).
 - Wherever text has so many lines at most, it ends in "…": `Lines` in `look.rs`. GPUI's `line_clamp` alone cuts the last line off in the middle of a word (*confirmed* in its `elements/text.rs`).
@@ -159,6 +161,10 @@ Checked on Linux: every mark, on dark, coloured and white posters; the menu, Und
 
 - Only the pictures of the one that shows and its neighbours are in memory.
 - Core has it off for everyone. Here it's turned on once for each profile, and from then on it's as they leave it.
+
+*Its picture goes on behind the scrollbar* (0.21.0): the page ends 10 px before the window, and the picture did too, in a hard line. What's missing is drawn under the page, and not while one makes way for the next.
+
+**Addons that had trouble** (0.21.0) are in one line over the rows, with *Try again*, and their rows aren't there. Before, each such row was an empty one with a sentence in it. If there's nothing else, that's what the page says. Local Files is never counted ([addons.md](addons.md)).
 
 ## Details
 
@@ -221,6 +227,10 @@ Under 700 px the sound and the languages go in the last line, before the source.
 
 `Input` in the header; results fill the page while typing. *Best matches* on top as posters, films and series together, repeats merged by id. Then a row per addon. What was searched before, while nothing is typed (0.18.0): core's own list, which the official apps have too, with *Clear*.
 
+**When addons fail** (0.21.0): if some do, it's beside the number of titles, with *Try again*. If all do, the page says that none could search. *Nothing called …* is only there when somebody answered.
+
+The box is empty again on the other pages; on the way back from one the words are there.
+
 **A pasted link goes where it leads** (0.18.0): a title's id or its page at IMDb, a title or page of Stremio's, an addon's manifest, which opens what it is with *Install*, and a link to a video, which plays. That one is in no library and no list.
 
 ## Library
@@ -270,7 +280,7 @@ If the display that the window was on is gone, it opens in the middle of the mai
 | --- | --- |
 | Loading | `Skeleton` in the final shape, after 150 ms |
 | Empty | `EmptyState` with the one thing to do next |
-| One part failed | An `Alert` in that part's place, with Retry; the rest works |
+| One part failed | What failed and why in that part's place, with *Try again*; the rest works. On a title's page one press asks for all that's missing (0.21.0) |
 | AIOStreams down | A slim banner naming it, and playback that says why |
 | Offline | A slim banner; Library and Continue Watching stay |
 | Signed out | Board from the default addons, and a quiet Sign in |

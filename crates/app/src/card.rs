@@ -108,7 +108,13 @@ impl<'a> Card<'a> {
             .filter(|parts| !parts.is_empty())
             .map(|parts| parts.join(" · "));
         let spoken = [vec![name.to_string()], words].concat().join(", ");
-        let always = self.named;
+        // For whoever came with the keys, as for whoever points at it.
+        let keys = window.last_input_was_keyboard();
+        let chosen = self
+            .focus
+            .as_ref()
+            .is_some_and(|f| keys && f.is_focused(window));
+        let always = self.named || chosen;
         let group = SharedString::from(format!("{}-card", self.id));
         let remove = self.remove.map(|remove| {
             div()
@@ -182,13 +188,8 @@ impl<'a> Card<'a> {
                         .bottom_0()
                         .pt(px(40.0))
                         .px(px(12.0))
-                        .pb(px(if self.progress.is_some() {
-                            16.0
-                        } else if halfway(&self.marks).is_some() {
-                            20.0
-                        } else {
-                            12.0
-                        }))
+                        // Clear of the bar that some have there: all names stand on one line.
+                        .pb(px(20.0))
                         .rounded_b(round(cx))
                         .bg(linear_gradient(
                             180.0,

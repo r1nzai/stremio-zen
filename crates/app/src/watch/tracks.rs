@@ -990,12 +990,12 @@ impl Watch {
     }
 }
 
-/// `1.2 s later`, `as they come`.
+/// `1.2 s later`, `on time`.
 pub fn in_words(delay: f64) -> String {
     let text = format!("{:.2}", delay.abs());
     let text = text.trim_end_matches('0').trim_end_matches('.');
     match text {
-        "0" => "as they come".into(),
+        "0" => "on time".into(),
         text if delay > 0.0 => format!("{text} s later"),
         text => format!("{text} s earlier"),
     }
@@ -1252,7 +1252,7 @@ mod tests {
 
     #[test]
     fn says_how_late_in_words() {
-        assert_eq!(in_words(0.0), "as they come");
+        assert_eq!(in_words(0.0), "on time");
         assert_eq!(in_words(1.25), "1.25 s later");
         assert_eq!(in_words(-0.5), "0.5 s earlier");
         assert_eq!(in_words(10.0), "10 s later");

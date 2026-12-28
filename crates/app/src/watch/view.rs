@@ -12,11 +12,31 @@ use super::{BAR, FADE, Happened, PATIENCE, Watch, bar::ROUND_IT, small::turning}
 use crate::{
     card::{look, picture},
     desktop::time_of_day,
-    frame::{TOP, hint, icon_button, window_buttons},
-    look::{ink, on_film, round},
+    frame::{hint, icon_button, window_buttons},
+    look::{TOP, ink, on_film, round},
 };
 
 impl Watch {
+    /// What can be done about one that doesn't play, the likeliest to help first.
+    fn ways_on(&self, failure: &Failure, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let broke = *failure == Failure::Broke;
+        let again = Button::new("again")
+            .child(if broke { "Go on" } else { "Try again" })
+            .when(!broke, |b| b.variant(ButtonVariant::Outline))
+            .on_click(cx.listener(|_, _, _, cx| cx.emit(Happened::Again)));
+        let another = Button::new("another")
+            .child("Choose another")
+            .when(broke, |b| b.variant(ButtonVariant::Outline))
+            .on_click(cx.listener(|this, _, window, cx| this.close(window, cx)));
+        let ways = match failure {
+            Failure::Broke => vec![again, another],
+            // The same notice would come again.
+            Failure::Notice => vec![another],
+            _ => vec![another, again],
+        };
+        div().flex().gap(px(8.0)).children(ways)
+    }
+
     /// How fast it comes, while it's being waited for.
     fn loads_at(&self) -> Option<String> {
         if !self.playback.tells_loading {
@@ -76,10 +96,9 @@ impl Render for Watch {
         // Until there's a picture, the title's own; once there is, nothing in front of it.
         let covered = self.player.is_none() || matches!(state.phase, Phase::Idle | Phase::Loading);
         let failed = match &state.phase {
-            Phase::Failed(failure) => Some(failure.reason()),
+            Phase::Failed(failure) => Some(failure),
             _ => None,
         };
-        let broke = matches!(state.phase, Phase::Failed(Failure::Broke));
         let still = (covered || failed.is_some())
             .then_some(self.asked.backdrop.as_ref())
             .flatten()
@@ -244,38 +263,27 @@ impl Render for Watch {
                                     .child(rate)
                             }))
                     }))
-                    .children(failed.map(|why| {
+                    .children(failed.map(|failure| {
                         div()
                             .flex()
                             .flex_col()
                             .items_center()
                             .gap(px(16.0))
-                            .child(div().text(TextSize::Xl).child(if broke {
-                                "The stream broke off"
-                            } else {
-                                "This one doesn't play"
-                            }))
-                            .child(div().text_color(white().opacity(0.7)).child(why))
                             .child(
                                 div()
-                                    .flex()
-                                    .gap(px(8.0))
-                                    .children(broke.then(|| {
-                                        Button::new("again").child("Go on").on_click(cx.listener(
-                                            |_, _, _, cx| {
-                                                cx.emit(Happened::Again);
-                                            },
-                                        ))
-                                    }))
-                                    .child(
-                                        Button::new("another")
-                                            .when(broke, |b| b.variant(ButtonVariant::Outline))
-                                            .child("Choose another")
-                                            .on_click(cx.listener(|this, _, window, cx| {
-                                                this.close(window, cx);
-                                            })),
-                                    ),
+                                    .text(TextSize::Xl)
+                                    .child(if *failure == Failure::Broke {
+                                        "The stream broke off"
+                                    } else {
+                                        "This one doesn't play"
+                                    }),
                             )
+                            .child(
+                                div()
+                                    .text_color(white().opacity(0.7))
+                                    .child(failure.reason()),
+                            )
+                            .child(self.ways_on(failure, cx))
                     })),
             )
             .child(top)

@@ -22,8 +22,7 @@ use super::{
     episodes::Panel,
     tracks::{Fitting, Key, Variant, in_words},
 };
-use crate::frame::TOP;
-use crate::look::{Lines, on_film, quiet, round, round_card};
+use crate::look::{Lines, TOP, on_film, quiet, round, round_card};
 use crate::tastes::{self, HasTastes};
 
 /// With the space beside it.

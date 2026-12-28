@@ -16,7 +16,8 @@ Written so that someone with none of the earlier conversations can pick the work
 | [tray.md](tray.md) | What stays when the window is closed, notices of new episodes, and Stremio's links |
 | [player.md](player.md) | mpv, its place in the app's window, controls, tracks, next episode |
 | [updates.md](updates.md) | Updating from source |
-| [review.md](review.md) | How every version's code is reviewed before it goes out |
+| [review.md](review.md) | How every version is reviewed before it goes out: code, design and use |
+| [review-whole.md](review-whole.md) | The design, use and architecture of the whole app, as reviewed for 0.21.0: what was wrong, what's left |
 | [installer.md](installer.md) | The setup, the icon, the libmpv it ships, and making one |
 | [phases.md](phases.md) | Build order, with acceptance checks |
 | [WINDOWS.md](WINDOWS.md) | Building, trying and measuring on the PC |

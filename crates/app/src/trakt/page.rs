@@ -247,7 +247,7 @@ impl Root {
                     other devices too. Your history at Trakt stays.";
         ConfirmDialog::new(
             "unlink",
-            self.trakt.unlinks,
+            self.asks(self.trakt.unlinks),
             "Disconnect Trakt?",
             "Disconnect",
         )
@@ -424,38 +424,42 @@ impl Root {
             .child(div().flex_1().min_w_0().child(redirect))
             .child(copies);
         let this = cx.weak_entity();
-        Dialog::new("trakt-setup", self.trakt.sets_up, "Your own Trakt app")
-            .description("It's free, and once is enough.")
-            .on_open_change(move |open, _, cx| {
-                let _ = this.update(cx, |this, cx| {
-                    this.trakt.sets_up = open;
-                    cx.notify();
-                });
-            })
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap(px(16.0))
-                    .children(wrong)
-                    .child(step(
-                        1,
-                        "Make an app at Trakt. It asks for your GitHub account once.",
-                        Some(opens.into_any_element()),
-                    ))
-                    .child(step(
-                        2,
-                        "Call it what you like, and give it this redirect address.",
-                        None,
-                    ))
-                    .child(redirect)
-                    .child(step(
-                        3,
-                        "Paste its client ID here, and say yes in the browser.",
-                        None,
-                    ))
-                    .child(div().pl(px(28.0)).child(last)),
-            )
+        Dialog::new(
+            "trakt-setup",
+            self.asks(self.trakt.sets_up),
+            "Your own Trakt app",
+        )
+        .description("It's free, and once is enough.")
+        .on_open_change(move |open, _, cx| {
+            let _ = this.update(cx, |this, cx| {
+                this.trakt.sets_up = open;
+                cx.notify();
+            });
+        })
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(16.0))
+                .children(wrong)
+                .child(step(
+                    1,
+                    "Make an app at Trakt. It asks for your GitHub account once.",
+                    Some(opens.into_any_element()),
+                ))
+                .child(step(
+                    2,
+                    "Call it what you like, and give it this redirect address.",
+                    None,
+                ))
+                .child(redirect)
+                .child(step(
+                    3,
+                    "Paste its client ID here, and say yes in the browser.",
+                    None,
+                ))
+                .child(div().pl(px(28.0)).child(last)),
+        )
     }
 
     pub fn ask_for_rating(&mut self, title: Title, cx: &mut Context<Self>) {
@@ -475,7 +479,7 @@ impl Root {
         let name = title.as_ref().map_or("", |title| &title.name);
         let now = title.as_ref().and_then(|title| self.trakt.rating(title));
         let this = cx.weak_entity();
-        let dialog = Dialog::new("rate", self.trakt.rates, format!("Rate {name}"))
+        let dialog = Dialog::new("rate", self.asks(self.trakt.rates), format!("Rate {name}"))
             .description("From 1 to 10. It goes to Trakt.")
             .on_open_change(move |open, _, cx| {
                 let _ = this.update(cx, |this, cx| {

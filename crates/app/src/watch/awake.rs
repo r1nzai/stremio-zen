@@ -9,7 +9,7 @@ use gpui::{
 use player::Phase;
 
 use super::{Watch, bar::bar_place};
-use crate::frame::TOP;
+use crate::look::TOP;
 
 /// The controls go this long after the pointer stops.
 const LINGER: Duration = Duration::from_millis(2500);

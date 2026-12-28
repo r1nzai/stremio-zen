@@ -1,6 +1,6 @@
 # Progress
 
-**Phase 1, the spike.** Version 0.20.3. Last updated 2026-12-28.
+**Phase 1, the spike.** Version 0.21.0. Last updated 2026-12-28.
 
 The spike runs on the PC. Seen there in screenshots on 2026-12-24: the window with its own title bar, Board with real addons and posters, Continue Watching, a series with its episodes, and releases from a real AIOStreams. Films have been played there since: the controls, the audio and subtitle menus and the volume work. **Not told yet: how the picture itself behaves**, and everything else in [WINDOWS.md](WINDOWS.md).
 
@@ -118,6 +118,9 @@ Seen working on Linux, with the made-up addons of `tools/demo.py`, unless it say
 | A very long title without a poster ran out of its card, and stood there twice ([design.md](design.md#board)) | 0.20.3 |
 | The spotlight didn't change by itself: it waited while the pointer was anywhere on it, or another app in front ([design.md](design.md#board)) | 0.20.3 |
 
+| A review of the design, the use and the architecture of the whole app, as none had been done: [review-whole.md](review-whole.md). The clear faults are fixed: 9 of 12 in the design, 10 of 13 in the use, and what was small in the code. Every version is reviewed for design and use from now on ([review.md](review.md)) | 0.21.0 |
+| Found by it, the largest: the arrow keys work on every page ([browse.md](browse.md#with-the-keyboard)); offline the app says so and has *Try again* everywhere, where Search said that nothing had that name | 0.21.0 |
+
 ## What the review of 0.20.1 found
 
 Before it went out:
@@ -150,16 +153,17 @@ Built in 0.18.0. Seen on Linux with the made-up addons and account, unless it sa
 
 ## Next
 
-1. Trying what's new since 0.1.0 on the PC, and measuring both apps ([WINDOWS.md](WINDOWS.md)).
-2. From that: tighten the targets in [00-bar.md](00-bar.md).
-3. Everything asked for was to reach the PC in one version. So `main` went from 0.5.1 to 0.11.1 at once, with every row above without "phase 8". All of it is built and was tried together on 2026-12-24: on Linux, hundreds of random keys and clicks while playing, and the player opened and closed ten times over without memory growing; and under Wine every test but those that need libmpv, and the one that reads the process's memory, which Wine doesn't tell. 
-4. **The installer went first**, in 0.12.0, and the rest reached the installed copy together as 0.13.0: Discover, Settings, addons, streams from other addons. Tried together on 2026-12-24: about 1,500 random clicks and keys over all pages on Linux and more on the Windows build under Wine, without a crash.
+1. The four choices of [review-whole.md](review-whole.md#choices), which wait for the owner.
+2. Trying what's new since 0.1.0 on the PC, and measuring both apps ([WINDOWS.md](WINDOWS.md)).
+3. From that: tighten the targets in [00-bar.md](00-bar.md).
+4. Everything asked for was to reach the PC in one version. So `main` went from 0.5.1 to 0.11.1 at once, with every row above without "phase 8". All of it is built and was tried together on 2026-12-24: on Linux, hundreds of random keys and clicks while playing, and the player opened and closed ten times over without memory growing; and under Wine every test but those that need libmpv, and the one that reads the process's memory, which Wine doesn't tell. 
+5. **The installer went first**, in 0.12.0, and the rest reached the installed copy together as 0.13.0: Discover, Settings, addons, streams from other addons. Tried together on 2026-12-24: about 1,500 random clicks and keys over all pages on Linux and more on the Windows build under Wine, without a crash.
    0.15.0, with AIOStreams' settings, the calendar and picture in picture, had about 1,000 random clicks and keys on Linux and as many with the Windows build under Wine, a fifth of them with the small window out. 0.16.0 had about 700 on Linux and 250 with the Windows build. 0.18.0 had about 460 on Linux and 260 with the Windows build, the new keys and sizes among them, and a film played with everything at 125%. 0.19.0 had about 600 on Linux and 220 with the Windows build. 0.19.1 had about 460 on Linux and 350 with the Windows build, more than half of them in the player with its glass. 0.20.0 had about 300 on Linux and 200 with the Windows build, most of them in the player.
-5. Watching something with 0.16.0 or later on the PC, and it's checked that Trakt has it once. An own Trakt app only for what it adds.
-6. Settings, AIOStreams with the password of a real one, once. Then the same for the made-up AIOStreams.
-7. The film in the app's own window (0.20.0) on the PC: it shows there, under the controls. Whether it moves with them, and the clearer glass of 0.20.1 ([WINDOWS.md](WINDOWS.md)).
-8. Phase 2's leftovers and polish: Windows' media keys and panel, a clock in the player, and whatever still loses to the official app.
-9. Every version's changes are reviewed before they go out ([review.md](review.md)). The whole of the code was, for 0.17.3.
+6. Watching something with 0.16.0 or later on the PC, and it's checked that Trakt has it once. An own Trakt app only for what it adds.
+7. Settings, AIOStreams with the password of a real one, once. Then the same for the made-up AIOStreams.
+8. The film in the app's own window (0.20.0) on the PC: it shows there, under the controls. Whether it moves with them, and the clearer glass of 0.20.1 ([WINDOWS.md](WINDOWS.md)).
+9. Phase 2's leftovers and polish: Windows' media keys and panel, a clock in the player, and whatever still loses to the official app.
+10. Every version's changes are reviewed before they go out ([review.md](review.md)). The whole of the code was, for 0.17.3.
 
 ## What the review found
 
@@ -230,6 +234,8 @@ After playing, Linux's allocator keeps what mpv gave back, so the figure stays u
 - Of the official app's profiles: copying another account's library into one, and choosing a Gravatar ([profiles.md](profiles.md#not-here)).
 - AIOStreams' admin parts, on purpose ([aiostreams.md](aiostreams.md#settings-and-posters)).
 
+- Windows' setting for no animations isn't read ([review-whole.md](review-whole.md), U13).
+
 ## Unverified
 
 - On Windows: what the unticked lines of [WINDOWS.md](WINDOWS.md) ask, and the test above under Wine isn't Windows. Updating, the menus and the small player haven't run there.
@@ -264,9 +270,14 @@ General parts the app needs that Zen for GPUI v0.59.0 doesn't export. They're ma
 - `Skeleton`, `Card` and the rest have glass for a page. Over what another window draws they can't blur; here mpv does ([player.md](player.md#glass)).
 - Icons: link, a circled minus for *Mark as unwatched*, home, window minimize, maximize and restore, fullscreen, subtitles, person, a filled bookmark, a compass, a puzzle piece.
 - `Backdrop` drifts six times a second for as long as the window is open, and each step draws the whole window again. It could rest while the window isn't the active one. (Without a graphics card, as on the Linux machine, that's a whole processor core; with one it should hardly show. M12 will tell.)
+- `Carousel` slides, and can't fade; nor does it say whether it's moving. Here `spotlight.rs` goes by where its words are.
+- `ScrollArea` keeps 10 px for its bar, which a picture across the page can't go under. Here `spotlight_edge` draws that part.
+- Its bar has a small triangle at each end, as Windows had before 11.
 - `Side` has Below and Beside; a player bar would like its menus Above by choice (they do flip up by themselves).
 
-In GPUI: no way to hide the pointer until it moves, and none to keep a window's shape while it's sized. The player needs both.
+In GPUI: no list of what can have the focus, with where it is, for keys that go to what's nearest (`arrows.rs` goes through all of them instead). Focusing something scrolls it just into view, without the room round it.
+
+In GPUI too: no way to hide the pointer until it moves, and none to keep a window's shape while it's sized. The player needs both.
 
 ## Changes since the feasibility study
 

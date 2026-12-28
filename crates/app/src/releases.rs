@@ -16,7 +16,7 @@ use crate::{
     look::round,
     menus::{release_menu, with_menu},
     remembered::change_habits,
-    root::Root,
+    root::{Page, Root},
     streams::Streams,
     title::{Showing, Takes, TitlePage},
 };
@@ -94,9 +94,25 @@ impl Root {
                         .rounded(round(cx))
                 }))
                 .into_any_element(),
-            Streams::Failed(why) => Alert::new()
-                .title("The releases didn't load")
-                .child(why.clone())
+            Streams::Nobody => EmptyState::new("None of your addons has releases")
+                .description("Install one that does, like AIOStreams.")
+                .child(
+                    Button::new("to-addons")
+                        .variant(ButtonVariant::Outline)
+                        .child("Addons")
+                        .on_click(
+                            cx.listener(|this, _, window, cx| this.go(Page::Addons, window, cx)),
+                        ),
+                )
+                .into_any_element(),
+            Streams::Failed(why) => EmptyState::new("The releases didn't load")
+                .description(why.clone())
+                .child(
+                    Button::new("releases-again")
+                        .variant(ButtonVariant::Outline)
+                        .child("Try again")
+                        .on_click(cx.listener(|this, _, window, cx| this.title_again(window, cx))),
+                )
                 .into_any_element(),
             Streams::Ready(data) if data.results.is_empty() && data.errors.is_empty() => {
                 EmptyState::new("No releases yet")

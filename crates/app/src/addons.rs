@@ -385,7 +385,7 @@ impl Root {
             .on_click(cx.listener(|this, _, window, cx| this.look_at_link(window, cx)));
         let says = "Paste its link, or the link of its setup page. You see what it is before it's \
                     installed.";
-        Dialog::new("by-link", page.adding, "Add an addon")
+        Dialog::new("by-link", self.asks(page.adding), "Add an addon")
             .description(says)
             .on_open_change(move |open, _, cx| {
                 let _ = this.update(cx, |this, cx| {
@@ -592,13 +592,14 @@ impl Root {
         let muted = cx.theme().tokens.muted_foreground.color(1.0);
         let this = cx.weak_entity();
         let title = page.offered.as_ref().map_or("", Plugin::name).to_owned();
-        let dialog =
-            Dialog::new("offer", page.offering, title).on_open_change(move |open, _, cx| {
+        let dialog = Dialog::new("offer", self.asks(page.offering), title).on_open_change(
+            move |open, _, cx| {
                 let _ = this.update(cx, |this, cx| {
                     this.addon_page.offering = open;
                     cx.notify();
                 });
-            });
+            },
+        );
         let Some(plugin) = page.offered.clone() else {
             return dialog;
         };
@@ -740,21 +741,26 @@ impl Root {
             says += " Your releases come from it.";
         }
         let (this, that) = (cx.weak_entity(), cx.weak_entity());
-        ConfirmDialog::new("farewell", page.leaves, format!("Remove {name}?"), "Remove")
-            .description(says)
-            .tone(ButtonTone::Negative)
-            .on_open_change(move |open, _, cx| {
-                let _ = this.update(cx, |this, cx| {
-                    this.addon_page.leaves = open;
-                    cx.notify();
-                });
-            })
-            .on_confirm(move |_, cx| {
-                let _ = that.update(cx, |this, _| {
-                    if let Some(leaving) = this.addon_page.leaving.clone() {
-                        this.bridge.uninstall(leaving);
-                    }
-                });
-            })
+        ConfirmDialog::new(
+            "farewell",
+            self.asks(page.leaves),
+            format!("Remove {name}?"),
+            "Remove",
+        )
+        .description(says)
+        .tone(ButtonTone::Negative)
+        .on_open_change(move |open, _, cx| {
+            let _ = this.update(cx, |this, cx| {
+                this.addon_page.leaves = open;
+                cx.notify();
+            });
+        })
+        .on_confirm(move |_, cx| {
+            let _ = that.update(cx, |this, _| {
+                if let Some(leaving) = this.addon_page.leaving.clone() {
+                    this.bridge.uninstall(leaving);
+                }
+            });
+        })
     }
 }

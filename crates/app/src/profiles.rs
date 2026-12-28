@@ -350,7 +350,7 @@ impl Root {
             None => "New profile".to_owned(),
             Some(member) => member.name.clone(),
         };
-        let dialog = Dialog::new("profile-form", page.edits, name)
+        let dialog = Dialog::new("profile-form", self.asks(page.edits), name)
             .w(px(520.0))
             .on_open_change(move |open, _, cx| {
                 let _ = this.update(cx, |this, cx| {
@@ -567,7 +567,7 @@ impl Root {
         let (this, that) = (cx.weak_entity(), cx.weak_entity());
         ConfirmDialog::new(
             "profile-goes",
-            page.leaves,
+            self.asks(page.leaves),
             format!("Delete {name}?"),
             "Delete",
         )

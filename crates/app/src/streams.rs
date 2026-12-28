@@ -30,6 +30,8 @@ pub enum Streams {
     None,
     Waiting,
     Ready(Arc<SearchData>),
+    /// None of the addons has any, of anything.
+    Nobody,
     Failed(String),
 }
 
@@ -238,8 +240,7 @@ impl Root {
         others.retain(|addon| !is_aiostreams(addon));
         let client = self.aiostreams.clone();
         if client.is_none() && others.is_empty() {
-            let why = "None of your addons has streams. Install one that does, like AIOStreams.";
-            return then(self, Streams::Failed(why.into()), window, cx);
+            return then(self, Streams::Nobody, window, cx);
         }
         let found = Found {
             at: Instant::now(),
@@ -534,6 +535,7 @@ impl Root {
                         None => Err("There's no release of it that plays.".to_owned()),
                     }
                 }
+                Streams::Nobody => Err("None of your addons has releases.".into()),
                 Streams::Failed(why) => Err(why),
                 Streams::None | Streams::Waiting => return,
             };

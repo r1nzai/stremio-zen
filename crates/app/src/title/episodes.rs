@@ -139,9 +139,14 @@ impl Root {
                         .rounded(round(cx))
                 }))
                 .into_any_element(),
-            Some(Err(why)) => Alert::new()
-                .title("The episodes didn't load")
-                .child(why.clone())
+            Some(Err(why)) => EmptyState::new("The episodes didn't load")
+                .description(why.clone())
+                .child(
+                    Button::new("episodes-again")
+                        .variant(ButtonVariant::Outline)
+                        .child("Try again")
+                        .on_click(cx.listener(|this, _, window, cx| this.title_again(window, cx))),
+                )
                 .into_any_element(),
             Some(Ok(_)) if page.episodes().is_empty() => {
                 // A channel plays as it is.
