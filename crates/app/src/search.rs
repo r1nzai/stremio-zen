@@ -10,7 +10,7 @@ use zen::{
 };
 
 use crate::{
-    board::silence,
+    board::{silence, troubled},
     frame::alone,
     grid::Grid,
     look::{MARGIN, TOP},
@@ -55,17 +55,6 @@ impl Search {
 
     pub fn typed(&self) -> &str {
         &self.typed
-    }
-
-    /// The addons that said nothing at all, each once.
-    fn silent(&self) -> Vec<&str> {
-        let mut names: Vec<&str> = vec![];
-        for row in &self.rows {
-            if matches!(row.state, RowState::Failed(_)) && !names.contains(&&*row.addon) {
-                names.push(&row.addon);
-            }
-        }
-        names
     }
 
     /// Whether anyone had an answer, if only that there's nothing.
@@ -283,7 +272,7 @@ impl Root {
         };
         if search.results.is_empty() {
             let answered = search.typed == search.asked && search.waiting() == 0;
-            let silent = search.silent();
+            let silent = troubled(&search.rows);
             if answered && !silent.is_empty() && !search.answered() {
                 return alone(
                     EmptyState::new("None of your addons could search")
@@ -310,7 +299,7 @@ impl Root {
             (n, 1) => format!("{n} so far, 1 catalog still answering"),
             (n, more) => format!("{n} so far, {more} catalogs still answering"),
         };
-        let silent = search.silent();
+        let silent = troubled(&search.rows);
         let count = match &silent[..] {
             [] => count,
             names => format!("{count}. {}", silence(names)),

@@ -49,6 +49,14 @@ impl Shelf {
         wide > px(0.0) && moved && most + at < wide * 2.0
     }
 
+    /// Takes note of which has the focus, if any.
+    pub fn note(&self, window: &Window) {
+        let all = self.focus.borrow();
+        let mut all = all.iter();
+        let has = all.find(|(_, focus)| focus.is_focused(window));
+        self.had.set(has.map(|(at, _)| *at));
+    }
+
     /// In place of the whole row while it's far from view: what has the focus there still hears
     /// the keys, for itself and for the window.
     pub fn away(&self, window: &Window) -> Option<Div> {
@@ -129,12 +137,7 @@ impl Shelf {
         self.focus
             .borrow_mut()
             .retain(|at, focus| shown.range.contains(at) || focus.is_focused(window));
-        let focused = |all: &HashMap<usize, FocusHandle>| {
-            let mut all = all.iter();
-            all.find(|(_, focus)| focus.is_focused(window))
-                .map(|(at, _)| *at)
-        };
-        self.had.set(focused(&self.focus.borrow()));
+        self.note(window);
         let far = self.had.get().filter(|at| !shown.range.contains(at));
         let away = far.and_then(|_| self.away(window));
         let items: Vec<_> = shown

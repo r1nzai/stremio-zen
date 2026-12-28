@@ -121,6 +121,15 @@ Seen working on Linux, with the made-up addons of `tools/demo.py`, unless it say
 | A review of the design, the use and the architecture of the whole app, as none had been done: [review-whole.md](review-whole.md). The clear faults are fixed: 9 of 12 in the design, 10 of 13 in the use, and what was small in the code. Every version is reviewed for design and use from now on ([review.md](review.md)) | 0.21.0 |
 | Found by it, the largest: the arrow keys work on every page ([browse.md](browse.md#with-the-keyboard)); offline the app says so and has *Try again* everywhere, where Search said that nothing had that name | 0.21.0 |
 
+## What the review of 0.21.0 found
+
+Of the version's own changes, before it went out ([the one of the whole app](review-whole.md) is apart):
+
+- Right went from a card in Continue watching to the cross in its corner, which can't be seen, and Enter took the title out. The arrows leave out what's inside a card or a row.
+- Two rows of Board could both seem to have had the focus, and Back went to either.
+- What was searched for still stood in the box after going back past Search.
+- *Try again* in Search asked for nothing: core takes the same search as done. So it did for a title's page.
+
 ## What the review of 0.20.1 found
 
 Before it went out:

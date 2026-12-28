@@ -89,23 +89,18 @@ impl Board {
 
     /// Gives the focus back to the poster that something was opened from.
     pub fn come_back(&self, window: &mut Window, cx: &mut gpui::App) {
+        // At most one of them had it.
         let mut shelves = self.shelves.values();
         shelves.any(|shelf| shelf.come_back(window, cx));
     }
 
-    /// The addons whose rows didn't come, each once, and what the first said.
+    /// The addons whose rows didn't come, and what the first said.
     fn silent(&self) -> Option<(Vec<&str>, &str)> {
-        let mut said = None;
-        let mut names: Vec<&str> = vec![];
-        for row in &self.rows {
-            if let RowState::Failed(why) = &row.state {
-                said.get_or_insert(why.as_str());
-                if !names.contains(&&*row.addon) {
-                    names.push(&row.addon);
-                }
-            }
-        }
-        Some((names, said?))
+        let said = self.rows.iter().find_map(|row| match &row.state {
+            RowState::Failed(why) => Some(why.as_str()),
+            _ => None,
+        });
+        Some((troubled(&self.rows), said?))
     }
 
     /// Rows with something to show, by their place in `rows`.
@@ -240,6 +235,10 @@ impl Root {
             // `virtual_rows` goes some rows past those in view already.
             self.board.seen_to = last.saturating_sub(AHEAD);
             self.fill_board();
+        }
+        // Of those out of view too, or two of them would seem to have the focus.
+        for shelf in self.board.shelves.values() {
+            shelf.note(window);
         }
         let near: Vec<_> = range.clone().map(|at| self.key_of(shown[at])).collect();
         let shelves = self.board.shelves.iter();
@@ -427,6 +426,17 @@ impl Root {
             .child(body)
             .into_any_element()
     }
+}
+
+/// The addons of `rows` that had trouble, each once.
+pub fn troubled(rows: &[Row]) -> Vec<&str> {
+    let mut names: Vec<&str> = vec![];
+    for row in rows {
+        if matches!(row.state, RowState::Failed(_)) && !names.contains(&&*row.addon) {
+            names.push(&row.addon);
+        }
+    }
+    names
 }
 
 /// `Cinemeta had trouble`.

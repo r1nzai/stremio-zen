@@ -431,16 +431,20 @@ impl Root {
             // What was pressed has gone with its page, and the keys would go nowhere.
             self.focus.focus(window, cx);
         }
-        // The words stay with the page that answers them.
-        if !matches!(page, Page::Search | Page::Title) && !self.search.typed().is_empty() {
-            self.fill_search("", cx);
-        }
-        self.page = page;
+        self.show(page, cx);
         self.read_page();
         if page == Page::Account {
             self.check_aiostreams(cx);
         }
         cx.notify();
+    }
+
+    fn show(&mut self, page: Page, cx: &mut Context<Self>) {
+        // What was searched for stays with the page that answers it.
+        if !matches!(page, Page::Search | Page::Title) && !self.search.typed().is_empty() {
+            self.fill_search("", cx);
+        }
+        self.page = page;
     }
 
     /// What's read only while it's looked at.
@@ -488,7 +492,7 @@ impl Root {
                 Page::Title
             }
         };
-        self.page = page;
+        self.show(page, cx);
         self.read_page();
         self.focus.focus(window, cx);
         // To the poster it was opened from.
@@ -733,9 +737,11 @@ impl Root {
     /// Where an arrow leads that nothing on the page had a use for: from what's chosen to what's
     /// nearest that way, and from nothing to what the page is for.
     fn arrow(&mut self, way: Way, window: &mut Window, cx: &mut Context<Self>) {
-        // Neither from a dialog nor from a field to what's beside it.
+        // Under a film there's nothing to go to, and neither from a dialog nor from the search box
+        // to what's beside it.
         let typing = self.search.focus.is_focused(window);
-        if self.asks.get() || typing && way != Way::Down {
+        let covered = self.watch.as_ref().is_some_and(|w| !w.read(cx).is_small());
+        if covered || self.asks.get() || typing && way != Way::Down {
             return;
         }
         let went = if self.focus.is_focused(window) || typing {
