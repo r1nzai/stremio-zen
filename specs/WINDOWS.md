@@ -201,6 +201,8 @@ Each line is something only the PC can tell. Write what you see beside it, or ju
 
 **Cast, trailers and the rest of a title's page** (0.18.0)
 - [ ] A film from Cinemeta has directors, writers and a cast under the button, and a name opens a search. The same with your own metadata addon: photos and roles too? If a title you know has none, tell me which addon its page comes from.
+- [ ] A title without a cast says who sent none. If one that should have a cast lacks it, tell me what stands there, and what *More* says under *Told by* (0.22.1).
+- [ ] From Board to a title's page and back, nothing in the title bar moves (0.22.1).
 - [ ] The title's own lettering stands where the name was.
 - [ ] The trailer opens in the browser. Like and love are the same in the official app.
 

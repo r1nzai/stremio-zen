@@ -565,6 +565,12 @@ impl UpdatesPage {
         true
     }
 
+    /// As if an update ran.
+    #[cfg(test)]
+    pub fn pretend(&mut self, runs: bool) {
+        self.updates.work = if runs { Work::Stopping } else { Work::None };
+    }
+
     /// How far an update is, for the title bar: it goes on whatever page is shown.
     pub fn updating(&self, cx: &Context<Self>) -> Option<impl IntoElement + use<>> {
         let says = match self.updates.work {

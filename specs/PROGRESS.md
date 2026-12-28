@@ -1,6 +1,6 @@
 # Progress
 
-**Phase 1, the spike.** Version 0.22.0. Last updated 2026-12-28.
+**Phase 1, the spike.** Version 0.22.1. Last updated 2026-12-28.
 
 The spike runs on the PC. Seen there in screenshots on 2026-12-24: the window with its own title bar, Board with real addons and posters, Continue Watching, a series with its episodes, and releases from a real AIOStreams. Films have been played there since: the controls, the audio and subtitle menus and the volume work. **Not told yet: how the picture itself behaves**, and everything else in [WINDOWS.md](WINDOWS.md).
 
@@ -122,6 +122,9 @@ Seen working on Linux, with the made-up addons of `tools/demo.py`, unless it say
 | A review of the design, the use and the architecture of the whole app, as none had been done: [review-whole.md](review-whole.md). The clear faults are fixed: 9 of 12 in the design, 10 of 13 in the use, and what was small in the code. Every version is reviewed for design and use from now on ([review.md](review.md)) | 0.21.0 |
 | Found by it, the largest: the arrow keys work on every page ([browse.md](browse.md#with-the-keyboard)); offline the app says so and has *Try again* everywhere, where Search said that nothing had that name | 0.21.0 |
 | The four things that review left as a choice: the spotlight fades and its buttons stay in place ([design.md](design.md#board)), the account's menu is shorter, another release can be chosen over the film ([player.md](player.md#other-releases)), and in the code every page stands alone ([architecture.md](architecture.md#the-apps-own-crate)) | 0.22.0 |
+| The cast that some titles' pages lacked. No version took it out: 0.20.3, 0.21.0 and 0.22.0 show the same on the same titles. It comes from whichever addon sent it now, and where none did the page says so ([design.md](design.md#cast-and-crew)) | 0.22.1 |
+| *More* beside the cast looked out of place: it's text at the end of the names | 0.22.1 |
+| The title bar's places moved from Board to a title's page: nothing in it moves any more, whatever the page ([design.md](design.md#frame)) | 0.22.1 |
 
 ## What the review of 0.22.0 found
 
@@ -267,6 +270,7 @@ After playing, Linux's allocator keeps what mpv gave back, so the figure stays u
 - Start caching with a real debrid service: through one addon's link the torrent came into the service's list, through another's it didn't, though that addon's answer hadn't been understood as a refusal ([aiostreams.md](aiostreams.md#what-isnt-cached)). What each addon answers, and whether AIOStreams' `library` mark comes in time, is for the PC and its log.
 - Trakt: nothing has been said to the real one yet, nor to Stremio for it.
 - Alt+Tab, the taskbar and docks on Windows: Wine has none of them.
+- Why a certain title has no cast on the PC: its addons can't be asked from here. Its page and *More* say who was asked and what came.
 - What real addons send of cast and crew: made after core's and the shell's source, and after how AIOMetadata's is described ([design.md](design.md#cast-and-crew)).
 - Windows' media panel, the media keys and NVIDIA's upscaling: built for Windows, and nothing here can show them.
 - Like and love, notices of new episodes, the rows' order: only against a made-up Stremio.

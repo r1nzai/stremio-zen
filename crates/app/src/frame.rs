@@ -21,14 +21,14 @@ use crate::{
     tray,
 };
 
-/// Narrower than this, a page's name and the search box take turns.
+/// Narrower than this, a title's name and the search box take turns.
 const TIGHT: f32 = 972.0;
-/// Narrower than this, only the page that's shown has its name beside its icon.
-const ROOMY: f32 = 1270.0;
-/// As wide as this, a title's name and facts fit beside the names of the pages.
+/// As wide as this, the places have their names beside their icons.
+const ROOMY: f32 = 1320.0;
+/// What those take with Back beside them, up to the search box.
+const SIDE: f32 = 558.0;
+/// As wide as this, a title's name and facts fit beside the names of the places too.
 const WIDE: f32 = 1900.0;
-/// Narrower than this, no page has its name there.
-const NARROW: f32 = 840.0;
 type Place = (Page, &'static str, fn() -> Icon);
 /// The pages the title bar leads to, each with its key: Ctrl and its place in the row.
 const PLACES: [Place; 4] = [
@@ -45,20 +45,13 @@ pub fn place(key: &str) -> Option<Page> {
 }
 
 impl Root {
-    /// Where to go, at the left: with their names wherever there's room, so they stay where they
-    /// are from page to page.
+    /// Where to go, at the left. How wide they are is up to the window alone, never to the page:
+    /// they stay where they are as one follows another.
     fn places(&self, room: Pixels, bare: bool, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        // A way back stands beside them, and on a title's page its name.
-        let wants = match self.page() {
-            Page::Title => WIDE,
-            _ if self.has_a_way_back() => ROOMY + 104.0,
-            _ => ROOMY,
-        };
-        let full = room >= px(wants);
+        let named = room >= px(ROOMY);
         let mut row = div().flex_none().flex().items_center().gap(px(4.0));
         for (at, (page, name, icon)) in PLACES.into_iter().enumerate() {
             let here = self.page() == page;
-            let named = full || here && room >= px(NARROW);
             let button = Button::new(name)
                 .variant(if here {
                     ButtonVariant::Secondary
@@ -89,6 +82,7 @@ impl Root {
         let email = self.shared.now.account().email.clone();
         let button = div()
             .id("account-button")
+            .debug_selector(|| "account".into())
             .pressable(
                 if new {
                     "Account, new version"
@@ -267,12 +261,20 @@ impl Root {
         // Where the name and the search box don't both fit, the box waits behind its icon.
         let room = window.viewport_size().width;
         let search = &self.search.read(cx).search;
-        let small = room < px(TIGHT) && says && !search.focus.is_focused(window);
+        let crowded = room < px(TIGHT) || (px(ROOMY)..px(WIDE)).contains(&room);
+        let small = crowded && says && !search.focus.is_focused(window);
         let back = self.has_a_way_back().then(|| {
             icon_button("back", "Back", Icon::new(IconName::ArrowLeft))
                 .when(bare, |button| button.color(ink()))
                 .on_click(cx.listener(|this, _, window, cx| this.back(window, cx)))
         });
+        // In the middle, and out of the way of the pages' names.
+        let across = if room < px(ROOMY) {
+            room * 0.32
+        } else {
+            room - px(2.0 * SIDE)
+        };
+        let across = across.clamp(px(200.0), px(380.0));
         let find = InputGroup::new("search-box")
             .child(InputGroupAddon::new().child(Icon::new(IconName::Search).size(px(16.0))))
             .child(
@@ -287,19 +289,12 @@ impl Root {
                     })),
             )
             // They'd leave too little of a small one.
-            .children((room >= px(TIGHT)).then(|| {
+            .children((across >= px(300.0)).then(|| {
                 InputGroupAddon::new()
                     .child(Kbd::new("Ctrl"))
                     .child(Kbd::new("K"))
             }));
         let updating = self.updates.update(cx, |updates, cx| updates.updating(cx));
-        // In the middle, and out of the way of the pages' names.
-        let across = if room < px(ROOMY) {
-            room * 0.32
-        } else {
-            room - px(2.0 * 490.0)
-        };
-        let across = across.clamp(px(220.0), px(380.0));
         // Over the page, which scrolls under it.
         div()
             .absolute()
@@ -327,13 +322,12 @@ impl Root {
                 )
             })
             .when(!bare, |bar| {
+                // Not a border: what's in the bar would stand half of it higher than without.
+                let line = div().absolute().bottom_0().left_0().right_0().h(px(1.0));
                 bar.bg(t.background.color(0.6))
                     .backdrop_blur(px(24.0))
-                    .border_b_1()
-                    .border_color(t.tint.color(0.05))
+                    .child(line.bg(t.tint.color(0.05)))
             })
-            // The first icon stands on the page's margin.
-            .pl(px(MARGIN - if back.is_some() { 8.0 } else { 12.0 }))
             .child(
                 div()
                     .flex_1()
@@ -341,7 +335,14 @@ impl Root {
                     .flex()
                     .items_center()
                     .gap(px(8.0))
-                    .child(self.places(room, bare, cx))
+                    // The first icon stands on the page's margin. In here, or the two sides of the
+                    // search box wouldn't be the same.
+                    .child(
+                        div()
+                            .flex_none()
+                            .pl(px(MARGIN - 12.0))
+                            .child(self.places(room, bare, cx)),
+                    )
                     .children(back)
                     .child(
                         div()
@@ -360,7 +361,12 @@ impl Root {
                     }))
                     .into_any_element()
             } else {
-                div().w(across).flex_none().child(find).into_any_element()
+                div()
+                    .debug_selector(|| "search-box".into())
+                    .w(across)
+                    .flex_none()
+                    .child(find)
+                    .into_any_element()
             })
             .child(
                 div()
@@ -370,11 +376,96 @@ impl Root {
                     .items_center()
                     .justify_end()
                     .gap(px(12.0))
-                    .children(self.busy(cx).then(|| Spinner::new().size(px(16.0))))
+                    // One thing that turns is enough, and the smallest window has no room for two.
+                    .children(
+                        (updating.is_none() && self.busy(cx))
+                            .then(|| Spinner::new().size(px(16.0))),
+                    )
                     .children(updating)
                     .child(self.account_menu(window, cx))
                     .child(window_buttons(t.foreground.color(1.0), window)),
             )
             .into_any_element()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Instant;
+
+    use gpui::{Bounds, TestAppContext, size};
+
+    use super::*;
+    use crate::{remembered::LEAST, stage};
+
+    /// Where everything in the bar is, in windows from the smallest up.
+    #[gpui::test]
+    fn nothing_in_the_bar_moves_from_page_to_page(cx: &mut TestAppContext) {
+        let shared = stage::shared(cx);
+        let make = |window: &mut Window, cx: &mut Context<Root>| {
+            Root::of(shared, Instant::now(), window, cx)
+        };
+        let (root, mut cx) = cx.add_window_view(make);
+        let parts = PLACES.map(|(_, name, _)| name);
+        let parts = parts.into_iter().chain(["search-box", "account"]);
+        let widths = [
+            LEAST.width.as_f32(),
+            960.0,
+            ROOMY - 1.0,
+            ROOMY,
+            1600.0,
+            2048.0,
+            2560.0,
+            5120.0,
+        ];
+        for wide in widths {
+            cx.simulate_resize(size(px(wide), px(900.0)));
+            let mut at_first: Option<Vec<Bounds<Pixels>>> = None;
+            for step in 0..10 {
+                let page = root.update_in(&mut cx, |root, window, cx| {
+                    match step {
+                        0 => root.go(Page::Board, window, cx),
+                        1 => root.go(Page::Discover, window, cx),
+                        2 => root.go(Page::Library, window, cx),
+                        3 => root.go(Page::Calendar, window, cx),
+                        4 => root.go(Page::Search, window, cx),
+                        5 => {
+                            let film = stage::title("tt0000001", "movie", "Paper Harbour");
+                            root.open(film, None, window, cx);
+                        }
+                        6 => root.go(Page::Settings, window, cx),
+                        7 => root.go(Page::Addons, window, cx),
+                        8 => root.go(Page::Updates, window, cx),
+                        // Its ring comes, and goes.
+                        _ => root.updates.update(cx, |page, _| {
+                            page.pretend(true);
+                        }),
+                    }
+                    cx.notify();
+                    root.page()
+                });
+                cx.update(|window, _| window.refresh());
+                cx.run_until_parked_with_frame();
+                let now = parts.clone().map(|part| {
+                    let there = cx.debug_bounds(part);
+                    there.unwrap_or_else(|| panic!("no {part} on {page:?} at {wide}"))
+                });
+                let now: Vec<_> = now.collect();
+                for (one, next) in now.iter().zip(&now[1..]) {
+                    assert!(one.right() <= next.left(), "{page:?} at {wide}: {now:?}");
+                }
+                if let Some(back) = cx.debug_bounds("back") {
+                    let between = now[3].right() <= back.left() && back.right() <= now[4].left();
+                    assert!(between, "{page:?} at {wide}: Back at {back:?} in {now:?}");
+                }
+                match &at_first {
+                    Some(first) => assert_eq!(first, &now, "{page:?} (step {step}) at {wide}"),
+                    None => at_first = Some(now),
+                }
+            }
+            root.update_in(&mut cx, |root, _, cx| {
+                root.updates.update(cx, |page, _| page.pretend(false));
+            });
+        }
     }
 }

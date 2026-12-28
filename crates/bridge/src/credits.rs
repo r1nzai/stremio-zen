@@ -1,8 +1,9 @@
 //! Who made a title and who is in it, and the links that came with it.
 //!
-//! Addons say it in up to three places: links by category, which is what core keeps; lists of
-//! names, as Cinemeta has them; and lists with roles and photos under `app_extras`, as
-//! AIOMetadata has them. Core drops the last two, so they're read here as an answer comes in.
+//! Addons say it in up to four places: links by category, which is what core keeps; lists of
+//! names, as Cinemeta has them; lists with roles as The Movie Database has them, which Cinemeta
+//! had too; and lists with roles and photos under `app_extras`, as AIOMetadata has them. Core
+//! drops all but the first, so they're read here as an answer comes in.
 
 use std::collections::VecDeque;
 
@@ -45,7 +46,7 @@ impl Credits {
     }
 
     /// With what `other` says of the parts this one says nothing of.
-    fn or(mut self, mut other: Self) -> Self {
+    pub(crate) fn or(mut self, mut other: Self) -> Self {
         for (own, theirs) in self.parts().into_iter().zip(other.parts()) {
             if own.is_empty() {
                 std::mem::swap(own, theirs);
@@ -89,7 +90,7 @@ impl Links {
         let mut all = Self::default();
         for link in links.iter().filter(|link| !link.name.trim().is_empty()) {
             let to = lead(&link.url, addons);
-            let name = link.name.trim().to_owned();
+            let name = one_line(&link.name);
             let person = || Person {
                 name: name.clone(),
                 ..Person::default()
@@ -119,6 +120,11 @@ impl Links {
         }
         all
     }
+}
+
+/// Names are drawn in lines, and an addon can send anything.
+fn one_line(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 /// Each person once.
@@ -184,8 +190,9 @@ pub fn link_to(lead: &Lead) -> Option<String> {
 #[derive(Default)]
 pub(crate) struct Told(VecDeque<(String, Credits)>);
 
-/// More than one title is open while the next one is looked at, each asked of several addons.
-const TOLD: usize = 24;
+/// The spotlight looks at a dozen titles by itself, each asked of every addon that may know it, and
+/// core doesn't ask again for the one that's open.
+const TOLD: usize = 120;
 
 impl Told {
     /// Reads it out of `body`, if `url` asked about a title.
@@ -203,12 +210,20 @@ impl Told {
         }
     }
 
-    /// `known` is what the links said: without photos, so it only fills in.
-    pub fn with(&self, request: &ResourceRequest, known: Credits) -> Credits {
+    /// `known` is what the links said: without photos, so it only fills in. What's read stays
+    /// longest.
+    pub fn with(&mut self, request: &ResourceRequest, known: Credits) -> Credits {
         let key = address(request);
-        let told = self.0.iter().find(|(there, _)| Some(there) == key.as_ref());
-        told.map_or_else(Credits::default, |(_, credits)| credits.clone())
-            .or(known)
+        let told = self
+            .0
+            .iter()
+            .position(|(there, _)| Some(there) == key.as_ref());
+        let Some(told) = told.and_then(|at| self.0.remove(at)) else {
+            return known;
+        };
+        let credits = told.1.clone();
+        self.0.push_front(told);
+        credits.or(known)
     }
 }
 
@@ -245,6 +260,8 @@ struct Said {
     writer: Value,
     cast: Value,
     actors: Value,
+    credits_cast: Value,
+    credits_crew: Value,
     app_extras: Value,
 }
 
@@ -262,7 +279,21 @@ fn credits(meta: Said) -> Credits {
         writers: either(&of.writers, &of.writer),
         cast: either(&of.cast, &of.actors),
     };
-    let plain = read(&meta);
+    let crew = |jobs: &[&str]| {
+        let all = meta.credits_crew.as_array().into_iter().flatten();
+        let done = |one: &&Value| one["job"].as_str().is_some_and(|job| jobs.contains(&job));
+        people(&all.filter(done).cloned().collect())
+    };
+    // With roles, so before the names alone.
+    let plain = Credits {
+        cast: people(&meta.credits_cast),
+        ..Credits::default()
+    };
+    let plain = plain.or(read(&meta)).or(Credits {
+        directors: crew(&["Director"]),
+        writers: crew(&["Writer", "Screenplay", "Teleplay"]),
+        cast: vec![],
+    });
     let extras: Said = serde_json::from_value(meta.app_extras).unwrap_or_default();
     read(&extras).or(plain)
 }
@@ -294,8 +325,8 @@ fn person(value: &Value) -> Option<Person> {
     let name = value.as_str().map(str::trim).or_else(|| text(&["name"]))?;
     let photo = text(&["photo", "profile", "image"]).and_then(|link| Url::parse(link).ok());
     (!name.is_empty() && name != "N/A").then(|| Person {
-        name: name.to_owned(),
-        role: text(&["character", "role"]).map(str::to_owned),
+        name: one_line(name),
+        role: text(&["character", "role"]).map(one_line),
         photo: photo.filter(|link| matches!(link.scheme(), "https" | "http")),
     })
 }
@@ -325,7 +356,7 @@ mod tests {
     fn reads_names_roles_and_photos_wherever_they_are() {
         // As Cinemeta has them.
         let plain = credits(json!({
-            "director": ["A One"], "writer": "B Two, C Three", "cast": ["D Four", "E Five", "D Four"],
+            "director": ["A One"], "writer": "B Two, C Three", "cast": ["D Four", "E\n Five", "D Four"],
         }));
         assert_eq!(names(&plain.directors), ["A One"]);
         assert_eq!(names(&plain.writers), ["B Two", "C Three"]);
@@ -344,6 +375,20 @@ mod tests {
         assert!(rich.cast[0].photo.is_some() && rich.cast[1].photo.is_none());
         assert_eq!(names(&rich.writers), ["B Two"]);
         assert!(credits(json!({"cast": null, "director": "N/A"})).is_empty());
+        // As The Movie Database has them.
+        let theirs = credits(json!({
+            "cast": null, "director": null, "links": [],
+            "credits_cast": [{"name": "D Four", "character": "The baker", "profile_path": "/4.jpg", "id": 4}],
+            "credits_crew": [
+                {"name": "A One", "job": "Director", "department": "Directing"},
+                {"name": "B Two", "job": "Screenplay", "department": "Writing"},
+                {"name": "C Three", "job": "Gaffer", "department": "Lighting"},
+            ],
+        }));
+        assert_eq!(names(&theirs.cast), ["D Four"]);
+        assert_eq!(theirs.cast[0].role.as_deref(), Some("The baker"));
+        assert_eq!(names(&theirs.directors), ["A One"]);
+        assert_eq!(names(&theirs.writers), ["B Two"]);
     }
 
     #[test]
@@ -367,6 +412,28 @@ mod tests {
         let streams = Url::parse("https://one.example/stream/movie/tt1.json").unwrap();
         told.hear(&streams, br#"{"meta": {"cast": ["D Four"]}}"#);
         assert!(told.0.is_empty());
+    }
+
+    #[test]
+    fn keeps_what_the_open_title_said_while_others_are_looked_at() {
+        let mut told = Told::default();
+        let said = br#"{"meta": {"cast": ["D Four"]}}"#;
+        let url = |id: &str| {
+            Url::parse(&format!(
+                "https://one.example/me%20too/meta/movie/{id}.json"
+            ))
+            .unwrap()
+        };
+        told.hear(&url("tmdb%3A12"), said);
+        // A spotlight's titles, each asked of four addons.
+        for n in 0..2 * TOLD {
+            told.hear(&url(&format!("tt{n}")), said);
+            if n % 48 == 47 {
+                let all = told.with(&request(), Credits::default());
+                assert_eq!(names(&all.cast), ["D Four"], "after {n}");
+            }
+        }
+        assert_eq!(told.0.len(), TOLD);
     }
 
     #[test]

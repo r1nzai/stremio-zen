@@ -688,7 +688,7 @@ impl Drawn for TitlePage {
                     .px(px(MARGIN))
                     .pt(px(page.lead(view) - TOP))
                     .pb(self.shared.now.foot())
-                    .child(self.hero(window, cx))
+                    .child(self.hero(read - px(2.0 * MARGIN), window, cx))
                     .children(self.episode_list(read, window, cx))
                     .children((!beside && page.is_film()).then(|| {
                         div().pt(px(28.0)).child(self.releases(

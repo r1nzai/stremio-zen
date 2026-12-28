@@ -25,10 +25,12 @@ pub fn round_inside(cx: &App) -> Pixels {
     px(cx.theme().tokens.radius - 2.0)
 }
 
+pub const FONT: &str = "Geist";
+
 /// What a window's text is like, before anything in it says otherwise.
 pub fn words<E: Styled>(whole: E) -> E {
     whole
-        .font_family("Geist")
+        .font_family(FONT)
         .text_size(px(14.0))
         .line_height(px(20.0))
 }

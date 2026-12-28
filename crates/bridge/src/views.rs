@@ -141,7 +141,10 @@ pub struct Details {
     pub logo: Option<Url>,
     pub runtime: Option<String>,
     pub genres: Vec<Named>,
+    /// From the first addon that says something of each: directors, writers, cast.
     pub credits: Credits,
+    /// Who was asked about it, the one whose page this is first.
+    pub tellers: Vec<Teller>,
     /// Other things its addon says of it, by what they are.
     pub others: Vec<(String, Vec<Named>)>,
     /// Its page at IMDb, and the one to send to somebody.
@@ -153,6 +156,23 @@ pub struct Details {
     pub plays: Option<String>,
     /// In order; the specials last. Empty for a film.
     pub episodes: Vec<Episode>,
+}
+
+/// An addon that was asked about a title.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Teller {
+    pub addon: String,
+    pub cast: Cast,
+}
+
+/// What an addon said of who is in it.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Cast {
+    Waiting,
+    Sent,
+    None,
+    /// It has nothing of the title at all, and why.
+    Failed(String),
 }
 
 impl Details {
@@ -273,8 +293,41 @@ impl AppModel {
         let mut details = details(item, links, |id| {
             watched.is_some_and(|watched| watched.get_video(id))
         });
-        let told = DesktopEnv::shared().told.lock().expect("told");
-        details.credits = told.with(request, std::mem::take(&mut details.credits));
+        // The others that were asked may know who is in it where this one doesn't.
+        let asked = self.meta_details.meta_items.iter();
+        let others = asked.filter(|other| {
+            other.request.path == request.path && other.request.base != request.base
+        });
+        let mut told = DesktopEnv::shared().told.lock().expect("told");
+        let mut credits = told.with(request, std::mem::take(&mut details.credits));
+        let mut teller = |base: &Url, cast: Cast| {
+            let mut addons = self.ctx.profile.addons.iter();
+            let addon = addons.find(|addon| addon.transport_url == *base);
+            details.tellers.extend(addon.map(|addon| Teller {
+                addon: addon.manifest.name.clone(),
+                cast,
+            }));
+        };
+        let sent = |credits: &Credits| match credits.cast.is_empty() {
+            true => Cast::None,
+            false => Cast::Sent,
+        };
+        teller(&request.base, sent(&credits));
+        for other in others {
+            let cast = match &other.content {
+                None | Some(Loadable::Loading) => Cast::Waiting,
+                Some(Loadable::Err(error)) => Cast::Failed(wrong(error)),
+                Some(Loadable::Ready(item)) => {
+                    let links = Links::read(&item.preview.links, &self.ctx.profile.addons);
+                    let theirs = told.with(&other.request, links.credits);
+                    let cast = sent(&theirs);
+                    credits = credits.or(theirs);
+                    cast
+                }
+            };
+            teller(&other.request.base, cast);
+        }
+        details.credits = credits;
         details
     }
 
@@ -544,6 +597,7 @@ fn details(item: &MetaItem, links: Links, watched: impl Fn(&str) -> bool) -> Det
         logo: about.logo.clone(),
         genres: links.genres,
         credits: links.credits,
+        tellers: vec![],
         others: links.others,
         imdb: links.imdb,
         share: links.share,

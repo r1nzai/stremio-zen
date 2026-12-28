@@ -237,7 +237,8 @@ fn address(uri: &http::Uri) -> Result<Url, EnvError> {
 
 fn read<T: for<'de> Deserialize<'de>>(body: &[u8]) -> Result<T, EnvError> {
     let mut json = serde_json::Deserializer::from_slice(body);
-    serde_path_to_error::deserialize(&mut json).map_err(|error| EnvError::Fetch(error.to_string()))
+    serde_path_to_error::deserialize(&mut json)
+        .map_err(|error| EnvError::Fetch(format!("Its answer couldn't be read ({error})")))
 }
 
 impl Env for DesktopEnv {

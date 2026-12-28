@@ -13,8 +13,9 @@ use std::{
 use bridge::{Bridge, Change, Title};
 use futures::channel::mpsc::UnboundedReceiver;
 use gpui::{
-    AppContext, Context, Entity, EventEmitter, IntoElement, KeyUpEvent, Keystroke, ParentElement,
-    Render, Styled, TestAppContext, VisualTestContext, Window, div, px, size,
+    AppContext, Bounds, Context, Entity, EventEmitter, IntoElement, KeyUpEvent, Keystroke,
+    ParentElement, Pixels, Render, Styled, TestAppContext, VisualTestContext, Window, div, px,
+    size,
 };
 use serde_json::{Value, json};
 
@@ -52,6 +53,18 @@ pub fn title(id: &str, kind: &str, name: &str) -> Title {
     }
 }
 
+/// What the pages have in hand, on the made-up account.
+pub fn shared(cx: &mut TestAppContext) -> Shared {
+    cx.update(|cx| {
+        zen::init(cx);
+        cx.set_reduce_motion(true);
+        let bridge = bridge();
+        let folder = tempfile::tempdir().unwrap().keep();
+        let art = cx.new(|_| Art::new(folder.join("art"), bridge.tokio()));
+        Shared::new(bridge, art, &folder, cx)
+    })
+}
+
 struct Alone<P>(Entity<P>);
 
 impl<P: Drawn> Render for Alone<P> {
@@ -72,17 +85,10 @@ impl<P: Drawn + EventEmitter<Wants>> Stage<P> {
         cx: &mut TestAppContext,
         make: impl FnOnce(&Shared, &mut Window, &mut Context<P>) -> P + 'static,
     ) -> Self {
-        cx.update(|cx| {
-            zen::init(cx);
-            cx.set_reduce_motion(true);
-        });
+        let shared = shared(cx);
         let wants: Rc<RefCell<Vec<Wants>>> = Rc::default();
         let heard = wants.clone();
         let (stage, cx) = cx.add_window_view(move |window, cx| {
-            let bridge = bridge();
-            let folder = tempfile::tempdir().unwrap().keep();
-            let art = cx.new(|_| Art::new(folder.join("art"), bridge.tokio()));
-            let shared = Shared::new(bridge, art, &folder, cx);
             let page = cx.new(|cx| make(&shared, window, cx));
             let by_page = heard.clone();
             cx.subscribe(&page, move |_, _, wants: &Wants, _| {
@@ -114,6 +120,16 @@ impl<P: Drawn + EventEmitter<Wants>> Stage<P> {
             .update(|window, cx| page.update(cx, |page, cx| change(page, window, cx)));
         self.draw();
         self.wants.take()
+    }
+
+    /// Where the button with this id is.
+    pub fn place(&mut self, id: &'static str) -> Option<Bounds<Pixels>> {
+        self.cx.debug_bounds(id)
+    }
+
+    pub fn resize(&mut self, wide: f32) {
+        self.cx.simulate_resize(size(px(wide), px(1000.0)));
+        self.draw();
     }
 
     fn draw(&mut self) {

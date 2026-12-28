@@ -41,6 +41,9 @@ With BARE="one trakt" the catalogs of those addons have no large pictures (`trak
 an account that's linked to it), and with `meta` among them no title has one. With MANY=30 AIOStreams has
 that many catalogs, of which some have the same name, and that many sources more.
 
+With SILENT=yes Second Reel describes titles too. It stands first and never says who is in them, as some
+addons don't; what Cinema One says of that has to show all the same.
+
 With EPISODES=300 a series has seasons as long as the longest there are.
 
 VIDEO is what every release plays. SRT files beside it are what the subtitle addon has for it, by
@@ -80,6 +83,7 @@ PEOPLE = {
 PINS = {"made-up-kid": "1234"}
 # Whose catalogs have no large pictures.
 BARE = os.environ.get("BARE", "").split()
+SILENT = os.environ.get("SILENT")
 # In each season of a series that's opened.
 EPISODES = int(os.environ.get("EPISODES", 8))
 UUID = "11111111-2222-4333-8444-555555555555"
@@ -489,7 +493,7 @@ class Server(BaseHTTPRequestHandler):
         if parts[0] in ADDONS and parts[1] == "catalog":
             return self.catalog(parts[0], parts[2:])
         if parts[0] in ADDONS and parts[1] == "meta":
-            time.sleep(0.2)
+            time.sleep(0.2 if parts[0] == "two" else 0.6 if SILENT else 0.2)
             n = int(parts[3][:-5].lstrip("t")) - 9000000
             meta = bare("meta", [film(n)])[0] | {"runtime": "1h 52m"}
             if meta["type"] == "series":
@@ -504,7 +508,8 @@ class Server(BaseHTTPRequestHandler):
             if n % 20 == 11:
                 # As an addon for something else than episodes would have it.
                 meta["videos"] = []
-            return self.send({"meta": meta | credits(n, meta)})
+            said = {} if parts[0] == "two" else credits(n, meta)
+            return self.send({"meta": meta | said})
         if parts[-1] == "manifest.json":
             found = [a["manifest"] for a in ACCOUNT if a["transportUrl"].endswith("/" + "/".join(parts))]
             found += [a["manifest"] for a in others() if a["transportUrl"].endswith("/" + "/".join(parts))]
@@ -876,11 +881,13 @@ def profile():
 
     addons = [
         {"transportUrl": f"{BASE}/{id}/manifest.json", "flags": {},
-         "manifest": manifest(id, name, catalogs, ["catalog", "meta"] if id == "one" else ["catalog"])}
+         "manifest": manifest(id, name, catalogs, ["catalog", "meta"] if id == "one" or SILENT and id == "two" else ["catalog"])}
         for id, (name, _, catalogs) in ADDONS.items()
     ]
     addons[0]["flags"] = {"official": True, "protected": True}
     addons[0]["manifest"]["description"] = "The official addon for movie and series catalogs"
+    if SILENT:
+        addons.insert(0, addons.pop(1))
     # As in every account, and without the server that answers for it.
     addons.append({"transportUrl": "http://127.0.0.1:11470/local-addon/manifest.json", "flags": {"official": True, "protected": True},
                    "manifest": manifest("org.stremio.local", "Local Files (without catalog support)", [], [

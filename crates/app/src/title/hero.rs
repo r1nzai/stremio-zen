@@ -61,7 +61,7 @@ pub fn lettering(
 
 impl TitlePage {
     /// The name, the facts, the button and what it's about.
-    pub(super) fn hero(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn hero(&self, wide: Pixels, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let t = cx.theme().tokens;
         let page = &self.page;
         let about = page
@@ -85,7 +85,7 @@ impl TitlePage {
                     .lines(3)
                     .children(about),
             )
-            .children(self.credits(window, cx))
+            .children(self.credits(wide, window, cx))
             .into_any_element()
     }
 

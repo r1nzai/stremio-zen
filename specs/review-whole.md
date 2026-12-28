@@ -10,7 +10,7 @@ All of it is *confirmed* on Linux unless it says otherwise. **Fixed** means in 0
 
 | | What | Where it was seen | |
 | --- | --- | --- | --- |
-| D1 | The names of the pages lost their words and moved together on a title's page and in Settings, also in a window of 2560 px with room for all of them. The way round the app changed place with every page | Board beside Settings | Fixed: they stay wherever they fit |
+| D1 | The names of the pages lost their words and moved together on a title's page and in Settings, also in a window of 2560 px with room for all of them. The way round the app changed place with every page | Board beside Settings | Fixed in part: they still lost their words under 1900 px on a title's page, and moved by 4 px beside Back at any width. Fixed in 0.22.1, and a test compares all pages |
 | D2 | Names on posters stood on three heights in one row: 12, 16 or 20 px from the edge, by whether a title was begun | Library, Discover, Search | Fixed: one line |
 | D3 | The spotlight's picture ended in a hard line 10 px before the window's edge, beside the scrollbar | Board at every size | Fixed: it goes on behind the scrollbar |
 | D4 | A row that failed was 250 px of nothing with one grey line in it, once for every row of that addon | Board with a failing addon | Fixed: one line over the rows, with *Try again* |

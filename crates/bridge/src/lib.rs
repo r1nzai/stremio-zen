@@ -59,7 +59,7 @@ pub use stremio_core::runtime::msg::Event;
 pub use timing::HostTiming;
 pub use trakt_link::TraktLink;
 pub use views::{
-    Addon, Details, Episode, Resume, Row, RowState, Shape, Title, keep_ready, kind_name,
-    kind_of_one,
+    Addon, Cast, Details, Episode, Resume, Row, RowState, Shape, Teller, Title, keep_ready,
+    kind_name, kind_of_one,
 };
 pub use watching::{Left, Moment, ToWatch, Watching};

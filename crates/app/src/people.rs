@@ -1,6 +1,6 @@
 //! The people of a title and what else is said of it, on its page and beside the player.
 
-use bridge::{Details, Lead, Named, Person};
+use bridge::{Cast, Details, Lead, Named, Person, Teller};
 use gpui::{
     AnyElement, App, Context, Entity, Hsla, IntoElement, SharedString, Window, div, prelude::*, px,
 };
@@ -209,6 +209,11 @@ pub fn all_of_it<V: Follows>(
         let names = line().children(names).into_any_element();
         parts.push(part(category.clone(), names));
     }
+    if !details.tellers.is_empty() {
+        let tellers = details.tellers.iter().map(told_by);
+        let tellers = div().text(TextSize::Sm).children(tellers);
+        parts.push(part("Told by".into(), tellers.into_any_element()));
+    }
     div()
         .flex()
         .flex_col()
@@ -222,4 +227,15 @@ pub fn all_of_it<V: Follows>(
         }))
         .children(parts)
         .into_any_element()
+}
+
+/// Whose word it is, and whether a cast came with it.
+fn told_by(teller: &Teller) -> impl IntoElement + use<> {
+    let cast = match &teller.cast {
+        Cast::Waiting => "still asked",
+        Cast::Sent => "with a cast",
+        Cast::None => "without a cast",
+        Cast::Failed(why) => why,
+    };
+    div().child(format!("{}: {cast}", teller.addon))
 }

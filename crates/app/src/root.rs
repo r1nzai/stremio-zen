@@ -107,6 +107,9 @@ impl Root {
     ) -> Self {
         let art = cx.new(|_| Art::new(folder.join("art"), bridge.tokio()));
         cx.observe(&art, |_, _, cx| cx.notify()).detach();
+        let shared = Shared::new(bridge, art, folder, cx);
+        let mut this = Self::of(shared, started, window, cx);
+        this._changes = Self::listen(changes, window, cx);
         cx.on_app_quit(|this, cx| {
             this.finish(cx);
             async {}
@@ -115,10 +118,48 @@ impl Root {
         // Closing the window comes first, and takes this with it: nothing is left to hear the
         // app quit then.
         cx.on_release(Self::finish).detach();
+        Self::follow_window(window, cx);
+        crashes::tell(folder, window, cx);
+        this.read_profile(cx);
+        if this.who.update(cx, |who, _| who.ask_at_start()) {
+            this.shared.now.set_page(Page::Who);
+        }
+        this.begin_spotlight();
+        let finder = &this.shared.finder;
+        finder.update(cx, |finder, cx| finder.go_on_caching(cx));
+        let sources = this.settings.read(cx).sources.clone();
+        sources.update(cx, |sources, cx| sources.rate_posters(cx));
+        this.read_board(cx);
+        this.shared.bridge.sync();
+        this.updates.update(cx, |updates, cx| {
+            updates.watch_for_updates(window, cx);
+            if update::take_over(folder) {
+                updates.update_from_source(window, cx);
+            }
+        });
+        Self::listen_at(Door::open(Behind::App), window, cx);
+        this.refresh_trakt(Duration::ZERO, cx);
+        cx.observe_window_activation(window, |this, window, cx| {
+            if window.is_window_active() {
+                this.shared
+                    .trakt
+                    .update(cx, |trakt, cx| trakt.may_be_old(cx));
+            }
+        })
+        .detach();
+        this
+    }
+
+    /// All the pages, before anything has been read or asked.
+    pub fn of(
+        shared: Shared,
+        started: Instant,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let focus = cx.focus_handle();
         focus.focus(window, cx);
-        let shared = Shared::new(bridge, art, folder, cx);
-        let mut this = Self {
+        let this = Self {
             before: vec![],
             focus,
             board: heard(cx.new(|_| BoardPage::new(&shared)), window, cx),
@@ -140,7 +181,7 @@ impl Root {
             refresh: None,
             moved: None,
             passes_escape: false,
-            _changes: Self::listen(changes, window, cx),
+            _changes: Task::ready(()),
             shared,
         };
         heard(this.shared.titles.clone(), window, cx);
@@ -152,34 +193,6 @@ impl Root {
         heard(sources.clone(), window, cx);
         cx.subscribe_in(&this.shared.finder, window, Self::hear_finder)
             .detach();
-        Self::follow_window(window, cx);
-        crashes::tell(folder, window, cx);
-        this.read_profile(cx);
-        if this.who.update(cx, |who, _| who.ask_at_start()) {
-            this.shared.now.set_page(Page::Who);
-        }
-        this.begin_spotlight();
-        let finder = &this.shared.finder;
-        finder.update(cx, |finder, cx| finder.go_on_caching(cx));
-        sources.update(cx, |sources, cx| sources.rate_posters(cx));
-        this.read_board(cx);
-        this.shared.bridge.sync();
-        this.updates.update(cx, |updates, cx| {
-            updates.watch_for_updates(window, cx);
-            if update::take_over(folder) {
-                updates.update_from_source(window, cx);
-            }
-        });
-        Self::listen_at(Door::open(Behind::App), window, cx);
-        this.refresh_trakt(Duration::ZERO, cx);
-        cx.observe_window_activation(window, |this, window, cx| {
-            if window.is_window_active() {
-                this.shared
-                    .trakt
-                    .update(cx, |trakt, cx| trakt.may_be_old(cx));
-            }
-        })
-        .detach();
         this
     }
 
