@@ -10,9 +10,10 @@ use zen::{
 };
 
 use crate::{
-    art::Art,
-    card::{look, picture},
+    art::{Art, Look},
+    card::look,
     look::round,
+    waits,
 };
 
 /// How high a face is.
@@ -61,9 +62,11 @@ pub fn face<V: 'static>(
     cx: &mut Context<V>,
 ) -> impl IntoElement + use<V> {
     let area = gpui::size(px(size), px(size));
+    // Without one its initial stays: it isn't put over something else first.
     let photo = photo
         .map(|link| look(art, link, area, window, cx))
-        .and_then(|look| picture(look, area, px(size / 2.0)));
+        .filter(|look| !matches!(look, Look::Missing))
+        .map(|look| waits::picture("face", look, area, px(size / 2.0), cx));
     div()
         .relative()
         .flex_none()

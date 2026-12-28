@@ -5,10 +5,7 @@ use gpui::{
     AnyElement, App, Entity, FocusHandle, FontWeight, IntoElement, Pixels, SharedString, Size,
     Window, black, div, img, linear_color_stop, linear_gradient, prelude::*, px, size, white,
 };
-use std::{
-    sync::atomic::{AtomicU32, Ordering},
-    time::Duration,
-};
+use std::{cell::Cell, time::Duration};
 use url::Url;
 use zen::{ActiveTheme, Badge, Icon, IconName, PressableExt, TextSize, ZenTextExt, ease};
 
@@ -16,18 +13,21 @@ use crate::{
     art::{Art, Look},
     buttons::hint,
     look::{Lines, round, round_inside},
+    waits,
 };
 
-/// In percent of the usual, everywhere posters are.
-static SCALE: AtomicU32 = AtomicU32::new(100);
+thread_local! {
+    /// In percent of the usual, everywhere posters are.
+    static SCALE: Cell<u32> = const { Cell::new(100) };
+}
 
 pub fn set_scale(percent: u32) {
-    SCALE.store(percent, Ordering::Relaxed);
+    SCALE.set(percent);
 }
 
 /// Of whole pixels, or the posters' edges would blur.
 fn scaled(usual: f32) -> f32 {
-    (usual * SCALE.load(Ordering::Relaxed) as f32 / 100.0).round()
+    (usual * SCALE.get() as f32 / 100.0).round()
 }
 
 pub fn height() -> f32 {
@@ -145,8 +145,10 @@ impl<'a> Card<'a> {
                 button,
             ))
         });
+        let id = self.id.clone();
         div()
             .id(self.id)
+            .debug_selector(move || id.to_string())
             .pressable(spoken, cx)
             .when_some(self.focus, |card, focus| card.track_focus(&focus))
             .group(group.clone())
@@ -154,11 +156,10 @@ impl<'a> Card<'a> {
             .w(px(w))
             .h(px(h))
             .rounded(round(cx))
-            .bg(t.muted.color(0.5))
             .transition(Duration::from_millis(160), ease::out())
             .hover(|s| s.layer_scale(1.03))
             .active(|s| s.layer_scale(0.99))
-            .children(picture(look, area, round(cx)))
+            .child(waits::picture("waits", look, area, round(cx), cx))
             // Without a picture its name stands in for one.
             .when(bare, |card| {
                 card.child(
@@ -222,16 +223,7 @@ impl<'a> Card<'a> {
             })
             .children(self.progress.map(|done| progress(done, 12.0, cx)))
             .children(marks(&self.marks, cx))
-            // The hairline is on top, so it shows on any picture.
-            .child(
-                div()
-                    .absolute()
-                    .inset_0()
-                    .rounded(round(cx))
-                    .border_1()
-                    .border_color(t.tint.color(0.08))
-                    .group_hover(group, |s| s.border_color(t.tint.color(0.32))),
-            )
+            .child(waits::hairline(cx).group_hover(group, |s| s.border_color(t.tint.color(0.32))))
             .children(remove)
             .on_click(move |_, window, cx| open(window, cx))
             .into_any_element()
@@ -378,7 +370,8 @@ pub fn still_of(
     look(art, link, area, window, cx)
 }
 
-/// The picture over its whole box, fading in when it has just come.
+/// The picture over its whole box, fading in when it has just come. Over a page or a film nothing
+/// stands in for it; in a box of its own [`waits::picture`] does.
 pub fn picture(look: Look, area: Size<gpui::Pixels>, radius: Pixels) -> Option<AnyElement> {
     let Look::Ready(image, faded) = look else {
         return None;

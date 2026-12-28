@@ -24,6 +24,7 @@ use episodes::Finding;
 pub use hero::lettering;
 
 use crate::{
+    art::Look,
     buttons::hint,
     card::{episode, look, picture, progress, still, still_of, tick},
     grid::rows_below,
@@ -33,6 +34,7 @@ use crate::{
     remembered::{Showing, habits},
     shared::{Drawn, Page, Shared, Wants},
     streams::{Says, Streams, take_over},
+    waits,
     watch::{Asks, Watch, named},
 };
 
@@ -71,6 +73,8 @@ pub struct Opened {
     /// Everything that's known of it shows over the page.
     tells_all: bool,
     finding: Finding,
+    /// It was on show before more was known of it than what it was opened with.
+    waited: Cell<bool>,
     /// Where the episodes begin, down the window, as they were drawn last.
     list_top: Rc<Cell<Pixels>>,
     /// The season and the episode asked for, where no list of them is known.
@@ -149,6 +153,7 @@ impl Opened {
             listing: Listing::new(showing),
             scroll: ScrollHandle::new(),
             one_pane: false,
+            waited: Cell::new(false),
             on_releases: false,
             guessed: false,
             tells_all: false,
@@ -644,13 +649,22 @@ impl Drawn for TitlePage {
         let page = &mut self.page;
         page.one_pane = !beside && !page.is_film();
         let page = &self.page;
+        if page.details.is_none() {
+            page.waited.set(true);
+        }
         // The picture stays where it is and goes dark as the page moves over it, so that what's
         // read is never read off a picture.
         let area = size(wide, (wide * 0.5625).min(view.height));
-        let backdrop = page
-            .backdrop()
-            .map(|link| look(&self.shared.art, &link, area, window, cx))
-            .and_then(|look| picture(look, area, px(0.0)));
+        let mut seen = |link: url::Url| look(&self.shared.art, &link, area, window, cx);
+        let backdrop = page.backdrop().map(&mut seen);
+        // The one that showed before its addon told of its own stays under that until it's there.
+        let there = matches!(backdrop, Some(Look::Ready(_, faded)) if faded == 1.0);
+        let before = still(&page.title).filter(|_| !there && page.waited.get());
+        let before = before.map(&mut seen);
+        let backdrops = [before, backdrop].into_iter().flatten();
+        let backdrops: Vec<_> = backdrops
+            .filter_map(|look| picture(look, area, px(0.0)))
+            .collect();
         let gone = (-page.scroll.offset().y / view.height * 2.5).clamp(0.0, 1.0);
         let gone = if page.only_releases() { 1.0 } else { gone };
         let base = |amount| t.background.color(amount);
@@ -662,7 +676,7 @@ impl Drawn for TitlePage {
             .left_0()
             .w(area.width)
             .h(area.height)
-            .children(backdrop)
+            .children(backdrops)
             // In from the left under the words, and down into the page.
             .child(div().absolute().inset_0().bg(linear_gradient(
                 90.0,
@@ -799,6 +813,8 @@ pub fn say_instead(takes: Takes, stream: &Stream, window: &mut Window, cx: &mut 
 
 #[cfg(test)]
 mod tests {
+    use bridge::{Credits, Person};
+
     use super::*;
     use crate::stage::{self, Stage};
 
@@ -889,5 +905,95 @@ mod tests {
         stage.change(|page, window, cx| page.read(window, cx));
         let wants = stage.press("to-addons");
         assert!(matches!(wants[..], [Wants::Go(Page::Addons)]));
+    }
+
+    /// Everything on the page is where it stays, before anything is known of the title.
+    #[gpui::test]
+    fn nothing_moves_as_the_page_is_told_more(cx: &mut gpui::TestAppContext) {
+        let person = |at: usize, face: bool| Person {
+            name: format!("Somebody With a Name {at}"),
+            role: face.then(|| "The baker".into()),
+            photo: face.then(|| "http://127.0.0.1:1/face.png".parse().unwrap()),
+        };
+        let tells = |cast: usize, face: bool| Details {
+            title: Title {
+                about: Some("Many words. ".repeat(40)),
+                ..stage::title("tt5", "series", "Paper Harbour")
+            },
+            runtime: Some("52m".into()),
+            trailer: "http://127.0.0.1:1/trailer".parse().ok(),
+            credits: Credits {
+                cast: (0..cast).map(|at| person(at, face)).collect(),
+                directors: (0..cast.min(2)).map(|at| person(at, false)).collect(),
+                ..Credits::default()
+            },
+            episodes: (1..=20)
+                .map(|number| Episode {
+                    id: format!("tt5:1:{number}"),
+                    name: format!("Part {number}"),
+                    season: 1,
+                    number,
+                    about: Some("What it's about.".into()),
+                    released: chrono::DateTime::from_timestamp(1_500_000_000, 0),
+                    ..Episode::default()
+                })
+                .collect(),
+            ..Details::default()
+        };
+        let releases = || {
+            let one = |at: usize| Stream {
+                addon: Some(format!("Addon {}", at % 2)),
+                filename: Some(format!("Paper.Harbour.{at}.mkv")),
+                ..Stream::default()
+            };
+            std::sync::Arc::new(SearchData {
+                results: (0..30).map(one).collect(),
+                errors: vec![],
+            })
+        };
+        let series = stage::title("tt5", "series", "Paper Harbour");
+        let mut stage = Stage::new(cx, |shared, window, cx| {
+            TitlePage::new(shared, series, None, false, window, cx)
+        });
+        for wide in [2560.0, 1600.0, 1000.0, 720.0] {
+            stage.resize(wide);
+            let mut parts = vec![
+                "play",
+                "keep",
+                "seen",
+                "credits",
+                "episodes-head",
+                "episodes",
+                "still-1",
+                "still-2",
+            ];
+            if wide >= BESIDE {
+                parts.extend(["release-choices", "release-0", "release-1"]);
+            }
+            stage.change(|page, _, _| {
+                page.page.details = None;
+                page.page.streams = Streams::Waiting;
+            });
+            let before = stage.places(&parts);
+            for (cast, face) in [(0, false), (1, false), (30, false), (3, true), (30, true)] {
+                stage.change(|page, _, _| {
+                    page.page.details = Some(Ok(tells(cast, face)));
+                    page.page.video = Some("tt5:1:1".into());
+                    page.page.streams = Streams::Ready(releases());
+                });
+                let there = stage.places(&parts);
+                for (n, part) in parts.iter().enumerate() {
+                    let (before, there) = (before[n], there[n]);
+                    let says = format!("{part} at {wide}, with {cast}");
+                    if *part == "episodes" {
+                        // How many there are isn't known.
+                        assert_eq!(before.origin, there.origin, "{says}");
+                        assert_eq!(before.size.width, there.size.width, "{says}");
+                    } else {
+                        assert_eq!(before, there, "{says}");
+                    }
+                }
+            }
+        }
     }
 }

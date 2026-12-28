@@ -4,30 +4,39 @@
 use bridge::{Calendar, Coming};
 use chrono::{Datelike, Local, NaiveDate};
 use gpui::{
-    AnyElement, Context, Div, EventEmitter, FontWeight, IntoElement, ScrollHandle, SharedString,
-    Window, div, prelude::*, px, size,
+    AnyElement, App, Context, Div, EventEmitter, FontWeight, IntoElement, Pixels, ScrollHandle,
+    SharedString, Size, Styled, Window, div, prelude::*, px, size,
 };
 use zen::{
     ActiveLocale, ActiveTheme, Button, ButtonSize, ButtonVariant, EmptyState, Icon, IconName,
-    PressableExt, ScrollArea, TextSize, ZenTextExt,
+    PressableExt, ScrollArea, Skeleton, TextSize, ZenTextExt,
     intl::{
         Date, DateStyle, Month, NameStyle, format_date, format_month, week_start, weekday_names,
     },
 };
 
 use crate::{
+    art::Look,
     buttons::{alone, copy_link, hint, icon_button},
-    card::{look, picture, tick},
+    card::{look, tick},
     desktop::time_of_day,
     look::{MARGIN, TOP, round, round_inside},
     menus::{title_menu, with_menu},
     shared::{Drawn, Page, Shared, Wants},
+    waits,
 };
 
 /// With this much width the month stands beside the list. With less there's the list alone.
 const BESIDE: f32 = 1000.0;
 const LIST: f32 = 340.0;
 const HEAD: f32 = 60.0;
+/// In that list: how high a day's name is with what's under it, and how far one day is from the
+/// next.
+const DAY: f32 = 30.0;
+const DAYS_APART: f32 = 20.0;
+/// One with its time under its two lines.
+const ROW: f32 = 78.0;
+const STILL: Size<Pixels> = size(px(96.0), px(54.0));
 
 struct Days {
     month: Month,
@@ -322,18 +331,18 @@ impl CalendarPage {
                 .map(|batch| {
                     let one = batch.first();
                     let link = one.title.poster.as_ref().or(one.still.as_ref());
-                    let picture = link
+                    let look = link
                         .map(|link| look(&self.shared.art, link, poster, window, cx))
-                        .and_then(|look| picture(look, poster, round_inside(cx)));
+                        .unwrap_or(Look::Missing);
+                    let name = SharedString::from(format!("picture {}", one.video));
+                    let picture = waits::picture(name, look, poster, round_inside(cx), cx);
                     div()
                         .relative()
                         .flex_none()
                         .w(poster.width)
                         .h(poster.height)
-                        .rounded(round_inside(cx))
-                        .bg(t.muted.color(0.5))
                         .when(batch.watched(), |picture| picture.opacity(0.4))
-                        .children(picture)
+                        .child(picture)
                 })
                 .collect();
             let more = of_it.len() - shown;
@@ -440,7 +449,7 @@ impl CalendarPage {
                     _ => names[on.day_of_week() as usize].clone(),
                 };
                 let head = div()
-                    .pb(px(6.0))
+                    .h(px(DAY))
                     .flex()
                     .items_baseline()
                     .gap(px(8.0))
@@ -459,7 +468,15 @@ impl CalendarPage {
                 days.push(last.child(one));
             }
         }
-        if days.is_empty() && !calendar.seen.loading {
+        if days.is_empty() && calendar.seen.loading {
+            // How many days, and how many on each, isn't known: as many with one as there's room
+            // for, which isn't yet a list to scroll.
+            let room = f32::from(window.viewport_size().height) - TOP - HEAD - MARGIN;
+            let across = if beside { 1 } else { 2 };
+            let some = (room / (DAY + ROW + DAYS_APART)).max(1.0) as usize * across;
+            days.extend((0..some).map(|at| waiting(at, cx)));
+        }
+        if days.is_empty() {
             let next = month.add(1);
             let says = if from == month.first_day() {
                 "Nothing comes out this month"
@@ -478,7 +495,7 @@ impl CalendarPage {
             .grid()
             .grid_cols(if beside { 1 } else { 2 })
             .gap_x(px(32.0))
-            .gap_y(px(20.0))
+            .gap_y(px(DAYS_APART))
             .children(days)
     }
 
@@ -492,31 +509,20 @@ impl CalendarPage {
         let t = cx.theme().tokens;
         let muted = t.muted_foreground.color(1.0);
         let one = batch.next();
-        let area = size(px(96.0), px(54.0));
+        let area = STILL;
         let link = one.still.as_ref().or(one.title.poster.as_ref());
         let still = link
             .map(|link| look(&self.shared.art, link, area, window, cx))
-            .and_then(|look| picture(look, area, round_inside(cx)));
+            .unwrap_or(Look::Missing);
         let time = one.time.filter(|_| !one.out);
         let (title, video) = (one.title.clone(), one.video.clone());
-        let row = div()
-            .id(("coming", at))
+        let row = laid(div().id(("coming", at)), at)
             .pressable(format!("{}, {}", one.title.name, batch.says()), cx)
-            .p(px(8.0))
-            .flex()
-            .items_center()
-            .gap(px(12.0))
             .rounded(round(cx))
             .hover(|s| s.bg(t.tint.color(0.07)))
             .child(
-                div()
-                    .relative()
-                    .flex_none()
-                    .w(area.width)
-                    .h(area.height)
-                    .rounded(round_inside(cx))
-                    .bg(t.muted.color(0.5))
-                    .children(still)
+                still_laid()
+                    .child(waits::picture("still", still, area, round_inside(cx), cx))
                     .children(batch.watched().then(|| tick().top(px(4.0)).right(px(4.0)))),
             )
             .child(
@@ -556,6 +562,42 @@ impl CalendarPage {
             cx,
         )
     }
+}
+
+fn laid<E: Styled + InteractiveElement>(row: E, at: usize) -> E {
+    row.debug_selector(move || format!("coming-{at}"))
+        .p(px(8.0))
+        .flex()
+        .items_center()
+        .gap(px(12.0))
+}
+
+fn still_laid() -> Div {
+    let still = div().relative().flex_none();
+    still.w(STILL.width).h(STILL.height)
+}
+
+/// In place of a day with one episode.
+fn waiting(at: usize, cx: &App) -> Div {
+    let line = |n: &str, wide: f32, high: f32| {
+        waits::words(SharedString::from(format!("coming-{n}-{at}")), wide, high)
+    };
+    let some = (at * 43 % 60) as f32;
+    let still = Skeleton::new(("coming-still", at));
+    let row = laid(div(), at)
+        .child(still_laid().child(still.size_full().rounded(round_inside(cx))))
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .child(line("name", 90.0 + some, waits::BODY))
+                .child(line("says", 130.0, TextSize::Sm.line_height()))
+                .child(line("time", 48.0, TextSize::Xs.line_height())),
+        );
+    div()
+        .min_w_0()
+        .child(div().h(px(DAY)).child(line("day", 84.0, waits::BODY)))
+        .child(div().mx(px(-8.0)).child(row))
 }
 
 impl Drawn for CalendarPage {
@@ -616,9 +658,13 @@ impl Drawn for CalendarPage {
 
 #[cfg(test)]
 mod tests {
+    use std::{cell::Cell, rc::Rc};
+
     use bridge::Title;
+    use gpui::AppContext;
 
     use super::*;
+    use crate::stage::{self, Only, Stage};
 
     #[test]
     fn a_series_is_once_a_day() {
@@ -650,5 +696,46 @@ mod tests {
         assert_eq!(says, ["S1 E1 to E3 · 3 episodes", "S3 E7", "S1 E4"]);
         assert_eq!(all[0].next().number, 2);
         assert!(!all[0].watched() && all[2].watched());
+    }
+
+    #[gpui::test]
+    fn what_comes_is_where_something_stood_for_it(cx: &mut gpui::TestAppContext) {
+        let known = Rc::new(Cell::new(false));
+        let asked = known.clone();
+        // The list alone: the made-up account follows no series.
+        let mut stage = Stage::new(cx, move |shared, _, cx| {
+            let page = cx.new(|_| CalendarPage::new(shared));
+            Only(Box::new(move |window, cx| {
+                page.update(cx, |page, cx| {
+                    let one = Coming {
+                        title: stage::title("tt1", "series", "Paper Harbour"),
+                        video: "tt1:1:1".into(),
+                        name: "One".into(),
+                        season: 1,
+                        number: 1,
+                        still: None,
+                        day: Local::now().date_naive(),
+                        time: chrono::NaiveTime::from_hms_opt(20, 0, 0),
+                        out: false,
+                        watched: false,
+                    };
+                    page.calendar.seen = Calendar {
+                        coming: asked.get().then_some(one).into_iter().collect(),
+                        loading: true,
+                        trouble: None,
+                    };
+                    page.what_comes(window, cx).into_any_element()
+                })
+            }))
+        });
+        for wide in [2560.0, 720.0] {
+            stage.resize(wide);
+            known.set(false);
+            stage.change(|_, _, cx| cx.notify());
+            let before = stage.places(&["coming-0"]);
+            known.set(true);
+            stage.change(|_, _, cx| cx.notify());
+            assert_eq!(stage.places(&["coming-0"]), before, "at {wide}");
+        }
     }
 }

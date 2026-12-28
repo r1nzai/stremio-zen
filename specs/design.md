@@ -167,7 +167,7 @@ Checked on Linux: every mark, on dark, coloured and white posters; the menu, Und
 
 *Its picture goes on behind the scrollbar* (0.21.0): the page ends 10 px before the window, and the picture did too, in a hard line. What's missing is drawn under the page.
 
-**Addons that had trouble** (0.21.0) are in one line over the rows, with *Try again*, and their rows aren't there. Before, each such row was an empty one with a sentence in it. If there's nothing else, that's what the page says. Local Files is never counted ([addons.md](addons.md)).
+**Addons that had trouble** (0.21.0) are named with *Try again*, and their rows aren't there. Since 0.22.3 that stands at the right end of the first heading, where it moves nothing as it comes; it was a line of its own that pushed the rows down. Before, each such row was an empty one with a sentence in it. If there's nothing else, that's what the page says. Local Files is never counted ([addons.md](addons.md)).
 
 ## Details
 
@@ -182,9 +182,9 @@ Two panes side by side, each scrolling by itself, in a window from 1000 px wide:
 
 - **The title bar** says the name, and under it the episode picked, year, runtime and rating, as soon as the name has scrolled off the page, or when a narrow window shows only releases. The search box stays centred, 220 to 380 px wide, and steps aside in a narrow window ([Frame](#frame)).
 - **A dark fade** behind the title bar while the page is at its top, or its icons couldn't be read on a bright picture.
-- **The backdrop** stays put behind everything, fades into the page below and to the left, and goes dark as the page scrolls over it. Nothing is read off a bright picture.
+- **The backdrop** stays under the title's own until that's there (0.22.3), stays put behind everything, fades into the page below and to the left, and goes dark as the page scrolls over it. Nothing is read off a bright picture.
 - **The title's own lettering** where the addon sends one (0.18.0), in the room the name has, so nothing moves when it comes. Without it, and until it's there, the name.
-- **Main button**: *Play*, *Resume*, or *Play S2 E5*. Under it, small: what will play. Beside it, as icons with tooltips: the trailer, the library, watched, like, love, and Trakt's.
+- **Main button**: *Play*, *Resume*, or *Play S2 E5*. Under it, small: what will play. Beside it, as icons with tooltips: the library, watched, like, love, Trakt's, and the trailer last, since nobody knows of one before it's there (0.22.3).
 - **Who made it and who is in it** ([below](#cast-and-crew)).
 - **Pressing a fact goes there**: the rating to IMDb, a genre to Discover.
 - **What it's about**, three lines; *More* has all of it, with everybody, awards, the country and the links.
@@ -225,7 +225,7 @@ Under 700 px the sound and the languages go in the last line, before the source.
 - Resolution is large and first. HDR tags are `Badge`s. Size lines up on the right. Cached is a filled dot and a word, never colour alone.
 - Above: `Pills` for Cached and 4K, with counts, and a list to see one addon's alone (0.18.0). They hide rows and never reorder. Which one is on is remembered; where it would leave nothing of a title, all are shown.
 - The release Play best would take is marked **Best**. The one that was chosen last, for this film or series, is marked **Last used** and stands first: the one exception to AIOStreams' order ([aiostreams.md](aiostreams.md)).
-- AIOStreams' errors: one `Alert` above the list. Its statistics, later: a `Disclosure` below.
+- AIOStreams' errors: one `Alert`, at the foot of the pane since 0.22.3, where it pushes no release down as it comes. Where the list is part of its page, or empty, it's above it. Its statistics, later: a `Disclosure` below.
 - Can't be played: greyed, with the reason in words.
 - Only the rows in view are drawn, so 500 scroll like 5.
 
@@ -261,6 +261,32 @@ All that's in the account's library, on a page (asked for on 2026-12-24). Built 
 - A button without words says what it does and its key once the pointer rests on it.
 - Buffering: nothing for the first 400 ms, then a small spinner.
 
+## While it loads
+
+What stands in for something has its place, its size and its corners, and nothing moves when it comes (0.22.3). In code: `waits.rs` has the pieces, and every page lays out its stand-in with the same function as what follows, so that no size is written twice. Tests draw both, at widths from 720 to 2560 px, posters of 70, 100 and 130%, and all three shapes, and compare where the parts are.
+
+| Where | What was off until then |
+| --- | --- |
+| Posters | No light edge on what stood in; then a darker box while the picture loaded. Now one look until the picture comes up |
+| A row on Board | Twelve posters, whatever the window's width, and always upright ones |
+| The spotlight | Its name, facts and words up to 26 px from where they came. A title with one line said of it stood lower than one with two |
+| A title's name | It was gone while its lettering loaded. Now it's there until then |
+| Facts, and what it's about | Nothing stood for them |
+| The buttons beside *Play* | A trailer pushed all of them to the right, *S1 E1* widened *Play*, and like, love and watched came in between |
+| Directors and cast | Blank, and 4 px too small; more was off with only one of the two |
+| Episodes | Five blocks without the line that chooses the season, so they all moved down by 52 px |
+| Releases, also over a film | No line for *All, Cached, 4K*, so they moved down by 52 px; eight of them, which didn't fill the pane |
+| Addons | Three lines of empty blocks, whatever the height |
+| Calendar | Nothing in the list beside the month |
+| AIOStreams' settings | A spinner for three cards |
+
+What can't be known before it's there, and what's done about it:
+
+- **The shape of a row** that was never there: upright, the most common one. All shapes are equally high, so no other row moves. Once it was there its shape is kept, by its name and its addon's.
+- **How many** episodes, addons, releases or days there are: as many stand in as fill the window. For AIOStreams' lists it's as many as last time.
+- **Whether the cast has faces**: names stand in, in the same height. That height stays also where nothing is sent.
+- **A row that turns out empty, or whose addon fails,** goes, and those below move up. So does the spotlight if nothing has a picture for it.
+
 ## What's remembered
 
 The library's tab, and what else was chosen (asked for on 2026-12-24). Since 0.12.1, after a restart:
@@ -276,6 +302,7 @@ The library's tab, and what else was chosen (asked for on 2026-12-24). Since 0.1
 | Discover: the kind and the catalog | |
 | The posters' size, the size of everything and the colour, from Settings | The calendar's month: it opens on this one |
 | Whether posters have ratings | |
+| The shapes of Board's rows that aren't upright | |
 | Picture in picture: its place and its width | Whether it was out. A film starts in the app |
 
 If the display that the window was on is gone, it opens in the middle of the main one. All of it is in one file of our own, `core/stremio_zen_choices.json`; in code `app/src/remembered.rs` and `bridge/src/choices.rs`.
@@ -284,7 +311,7 @@ If the display that the window was on is gone, it opens in the middle of the mai
 
 | State | Shows |
 | --- | --- |
-| Loading | `Skeleton` in the final shape, after 150 ms |
+| Loading | `Skeleton` in the final shape and place ([below](#while-it-loads)) |
 | Empty | `EmptyState` with the one thing to do next, which is what's really missing. On Board (0.22.2): an account, an addon with catalogs, a row that isn't hidden, or titles from the addons there are. Before, it said *Sign in* to whoever was signed in too, and Discover led to the account |
 | One part failed | What failed and why in that part's place, with *Try again*; the rest works. On a title's page one press asks for all that's missing (0.21.0) |
 | AIOStreams down | A slim banner naming it, and playback that says why |

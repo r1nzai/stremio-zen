@@ -32,6 +32,9 @@ it has to be put there first.
 It's a made-up GitHub too, with three new versions of the app. While there's a file called
 `github-is-gone` in FOLDER it only answers with an error.
 
+While there's a file called `addons-wait` in FOLDER no addon answers, and with `pictures-wait` no picture
+comes: what stands in for either can be looked at for as long as it takes.
+
 Once there's a file called `something-new` in FOLDER, every other series in the library has a new
 episode. The app asks for those every six hours.
 
@@ -449,6 +452,9 @@ class Server(BaseHTTPRequestHandler):
         ]})
 
     def answer(self, parts):
+        held = "pictures-wait" if parts[0] in ("poster", "wide", "logo") or "posters" in parts else "addons-wait"
+        while os.path.exists(os.path.join(sys.argv[1], held)):
+            time.sleep(0.1)
         if parts[0] in ("poster", "wide"):
             size = (300, 450) if parts[0] == "poster" else (640, 360)
             return self.send(picture(int(parts[1][:-4]), *size), "image/png")

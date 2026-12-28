@@ -4,8 +4,8 @@ use std::collections::HashMap;
 
 use bridge::{Plugin, PluginList, addon_link, look_at};
 use gpui::{
-    AnyElement, App, ClipboardItem, ClipboardKind, Context, EventEmitter, FontWeight, IntoElement,
-    ScrollHandle, SharedString, Window, div, prelude::*, px, size,
+    AnyElement, App, ClipboardItem, ClipboardKind, Context, Div, EventEmitter, FontWeight,
+    IntoElement, ScrollHandle, SharedString, Window, div, prelude::*, px, size,
 };
 use zen::{
     ActiveTheme, Alert, Badge, BadgeVariant, Button, ButtonSize, ButtonTone, ButtonVariant, Card,
@@ -15,11 +15,13 @@ use zen::{
 };
 
 use crate::{
+    art::Look,
     buttons::hint,
-    card::{look, picture},
-    look::{Lines, round, round_card},
+    card::look,
+    look::{Lines, round},
     place::{HasSheet, Sheet, room},
     shared::{Shared, Wants},
+    waits,
 };
 
 /// An addon's card, and what's between two.
@@ -344,72 +346,50 @@ impl AddonsPage {
             .truncate()
             .text(TextSize::Sm)
             .child(plugin.brings().join(" · "));
-        Card::new()
-            .size_full()
-            .overflow_hidden()
-            .flex()
-            .flex_col()
-            .gap(px(14.0))
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(14.0))
-                    .child(self.logo(plugin, window, cx))
-                    .child(div().flex_1().min_w_0().child(name).child(brings)),
-            )
-            .child(
-                div().flex_1().min_h_0().child(
+        let says = div()
+            .lines(2)
+            .text(TextSize::Sm)
+            .text_color(muted)
+            .child(about.join(" "));
+        laid(
+            self.logo(plugin, window, cx),
+            div().child(name).child(brings),
+            says,
+            div()
+                .child(
                     div()
-                        .lines(2)
-                        .text(TextSize::Sm)
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .text(TextSize::Xs)
                         .text_color(muted)
-                        .child(about.join(" ")),
-                ),
-            )
-            .child(
-                div()
-                    .h(px(32.0))
-                    .flex()
-                    .flex_none()
-                    .items_center()
-                    .gap(px(8.0))
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .truncate()
-                            .text(TextSize::Xs)
-                            .text_color(muted)
-                            .child(format!("{} · {}", plugin.version(), plugin.host())),
-                    )
-                    .child(hint(
-                        SharedString::from(format!("share {at}")),
-                        "Copy its link",
-                        act("share", ButtonVariant::Ghost)
-                            .size(ButtonSize::IconSm)
-                            .label(format!("Copy the link of {}", plugin.name()))
-                            .child(Icon::path("link.svg").size(px(16.0)))
-                            .on_click(move |_, window, cx| {
-                                cx.write_clipboard(
-                                    ClipboardKind::Standard,
-                                    ClipboardItem::new_string(link.to_string()),
-                                );
-                                let copied = Toast::new("Link copied");
-                                let copied = if own {
-                                    copied.description(
-                                        "Your own setup is in it: keep it to yourself.",
-                                    )
-                                } else {
-                                    copied
-                                };
-                                copied.show(window, cx);
-                            }),
-                    ))
-                    .children(does)
-                    .children(setup),
-            )
-            .into_any_element()
+                        .child(format!("{} · {}", plugin.version(), plugin.host())),
+                )
+                .child(hint(
+                    SharedString::from(format!("share {at}")),
+                    "Copy its link",
+                    act("share", ButtonVariant::Ghost)
+                        .size(ButtonSize::IconSm)
+                        .label(format!("Copy the link of {}", plugin.name()))
+                        .child(Icon::path("link.svg").size(px(16.0)))
+                        .on_click(move |_, window, cx| {
+                            cx.write_clipboard(
+                                ClipboardKind::Standard,
+                                ClipboardItem::new_string(link.to_string()),
+                            );
+                            let copied = Toast::new("Link copied");
+                            let copied = if own {
+                                copied.description("Your own setup is in it: keep it to yourself.")
+                            } else {
+                                copied
+                            };
+                            copied.show(window, cx);
+                        }),
+                ))
+                .children(does)
+                .children(setup),
+        )
+        .into_any_element()
     }
 
     /// Its own, or an icon for what it brings.
@@ -424,7 +404,8 @@ impl AddonsPage {
         let own = plugin
             .logo()
             .map(|link| look(&self.shared.art, link, area, window, cx))
-            .and_then(|look| picture(look, area, round(cx)));
+            .filter(|look| !matches!(look, Look::Missing))
+            .map(|look| waits::picture("logo", look, area, round(cx), cx));
         let brings = plugin.brings();
         let icon = if brings.contains(&"Streams") {
             Icon::new(IconName::Play)
@@ -631,6 +612,61 @@ impl AddonsPage {
     }
 }
 
+/// An addon's card: its logo, what it's called and brings, what it does, and what's done with it.
+fn laid(logo: impl IntoElement, name: Div, says: Div, foot: Div) -> Card {
+    let head = div()
+        .flex()
+        .items_center()
+        .gap(px(14.0))
+        .child(logo)
+        .child(name.flex_1().min_w_0());
+    Card::new()
+        .size_full()
+        .overflow_hidden()
+        .flex()
+        .flex_col()
+        .gap(px(14.0))
+        .child(head.debug_selector(|| "addon-head".into()))
+        .child(div().flex_1().min_h_0().child(says))
+        .child(
+            foot.debug_selector(|| "addon-foot".into())
+                .h(px(32.0))
+                .flex()
+                .flex_none()
+                .items_center()
+                .gap(px(8.0)),
+        )
+}
+
+/// In place of one that's on its way.
+fn waiting(at: usize, cx: &App) -> Card {
+    let line = |n: &str, wide: f32, size: TextSize| {
+        let name = SharedString::from(format!("addon-{n}-{at}"));
+        waits::words(name, wide, size.line_height())
+    };
+    let some = (at * 47 % 80) as f32;
+    let logo = Skeleton::new(("addon-logo", at));
+    laid(
+        logo.flex_none().size(px(LOGO)).rounded(round(cx)),
+        div()
+            .child(line("name", 110.0 + some, TextSize::Base))
+            .child(line("brings", 130.0, TextSize::Sm)),
+        div().child(line("says", 340.0, TextSize::Sm)).child(line(
+            "more",
+            160.0 + some,
+            TextSize::Sm,
+        )),
+        div()
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .child(line("from", 150.0, TextSize::Xs)),
+            )
+            .child(Skeleton::new(("addon-does", at)).w(px(84.0)).h(px(32.0))),
+    )
+}
+
 impl HasSheet for AddonsPage {
     fn sheet(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Sheet {
         let page = &self.page;
@@ -665,15 +701,15 @@ impl HasSheet for AddonsPage {
                 .mb(px(BETWEEN))
         };
         let body = match &listed {
-            Some(None | Some(Listed::Waiting)) => div()
-                .children((0..3).map(|line| {
-                    row().children((0..across).map(|at| {
-                        Skeleton::new(("addon-wait", line * across + at))
-                            .size_full()
-                            .rounded(round_card(cx))
-                    }))
-                }))
-                .into_any_element(),
+            Some(None | Some(Listed::Waiting)) => {
+                let tall = window.viewport_size().height;
+                let lines = 0..waits::enough(tall, ADDON, BETWEEN);
+                let line = |line| {
+                    let all = (0..across).map(|at| waiting(line * across + at, cx));
+                    row().children(all)
+                };
+                div().children(lines.map(line)).into_any_element()
+            }
             Some(Some(Listed::Failed(why))) => nothing("The list didn't load", why.clone()),
             _ if all.is_empty() && !words.is_empty() => {
                 nothing("No addon like that", "Try part of its name.".into())

@@ -10,16 +10,20 @@ use gpui::{
 };
 use serde::{Deserialize, Serialize};
 use zen::{
-    ActiveTheme, Alert, Button, ButtonVariant, Card, Input, Spinner, TextSize, Toast, Toggle,
+    ActiveTheme, Alert, Button, ButtonVariant, Card, Input, Skeleton, TextSize, Toast, Toggle,
     ToggleGroup, ToggleGroupItem, Tone, ZenTextExt,
 };
 
 use crate::{
-    place::{Block, HasSheet, Sheet, columns, lines, listed, part, titled},
+    place::{Block, HasSheet, Sheet, columns, lines, listed, part, switch_waits, titled, waiting},
     secrets,
     shared::{Page, Shared, Wants},
     tastes::{Setting, toggle},
+    waits,
 };
+
+/// How wide the switches for the resolutions are together.
+const RESOLUTIONS_WIDE: f32 = 450.0;
 
 /// Kept so that only this Windows account can read it.
 #[derive(Clone, Serialize, Deserialize)]
@@ -31,6 +35,9 @@ struct Mine {
     posters: Option<Posters>,
     /// Whether they're shown everywhere.
     rated: bool,
+    /// How many debrids and sources there were when it was read last: as many stand in for them.
+    #[serde(default)]
+    many: [usize; 2],
 }
 
 #[derive(Default)]
@@ -167,12 +174,14 @@ impl SourcesPage {
                 this.sources.doing = None;
                 match answer {
                     Ok(config) => {
+                        let switches = config.switches();
                         let rated = this.sources.mine.as_ref().is_some_and(|mine| mine.rated);
                         this.sources.mine = Some(Mine {
                             uuid: client.account().uuid().to_owned(),
                             password,
                             posters: client.posters(&config),
                             rated,
+                            many: [switches.debrids.len(), switches.sources.len()],
                         });
                         this.sources.typed.clear();
                         this.sources.take(&config);
@@ -317,29 +326,31 @@ impl SourcesPage {
             Setting::new("Password", forget).says("Kept on this PC, encrypted."),
         ];
         parts.push(part("Your configuration", account, cx));
-        if self.sources.had.is_none() {
-            if self.sources.is(Doing::Reading) {
-                let waits = div().flex().justify_center().py(px(24.0));
-                parts.push(Block::new(80.0, waits.child(Spinner::new())));
-            }
+        let is_there = self.sources.had.is_some();
+        if !is_there && !self.sources.is(Doing::Reading) {
             return parts;
         }
         let now = &self.sources.now;
         let busy = self.sources.is(Doing::Saving);
-        let mut more = vec![
-            Setting::new(
+        let (cached, resolutions) = if is_there {
+            let cached = toggle(
+                "cached-only",
                 "Cached releases only",
-                toggle(
-                    "cached-only",
-                    "Cached releases only",
-                    now.cached_only,
-                    cx,
-                    |this, on, _| this.sources.now.cached_only = on,
-                ),
-            )
-            .says("Hides what your debrid would have to download first."),
-            Setting::new("Resolutions", self.resolutions(busy, cx))
-                .says("Those that are off aren't shown."),
+                now.cached_only,
+                cx,
+                |this, on, _| this.sources.now.cached_only = on,
+            );
+            let resolutions = self.resolutions(busy, cx).into_any_element();
+            (cached.into_any_element(), resolutions)
+        } else {
+            let all = Skeleton::new("resolutions-wait");
+            let all = all.w(px(RESOLUTIONS_WIDE)).h(px(waits::CONTROL));
+            (switch_waits("cached-waits"), all.into_any_element())
+        };
+        let mut more = vec![
+            Setting::new("Cached releases only", cached)
+                .says("Hides what your debrid would have to download first."),
+            Setting::new("Resolutions", resolutions).says("Those that are off aren't shown."),
         ];
         let mine = self.sources.mine.as_ref();
         if let Some(posters) = mine.and_then(|mine| mine.posters.as_ref()) {
@@ -362,17 +373,22 @@ impl SourcesPage {
             );
         }
         parts.push(part("Releases", more, cx));
-        for (name, what) in [("Debrids", What::Debrids), ("Sources", What::Sources)] {
+        let many = self.sources.mine.as_ref().map(|mine| mine.many);
+        let kinds = [("Debrids", What::Debrids), ("Sources", What::Sources)];
+        for ((name, what), many) in kinds.into_iter().zip(many.unwrap_or_default()) {
             let all = what.of(&self.sources.now);
-            if !all.is_empty() {
+            let (count, rows) = if is_there {
                 let rows = all.iter().enumerate();
-                let rows: Vec<_> = rows
-                    .map(|(at, one)| switch(what, at, one, busy, cx))
-                    .collect();
+                let rows = rows.map(|(at, one)| switch(what, at, one, busy, cx));
+                (all.len(), lines(rows.collect(), cx))
+            } else {
+                (many, waiting(name, many, cx))
+            };
+            if count > 0 {
                 let scroll = window.use_keyed_state(name, cx, |_, _| ScrollHandle::new());
                 let scroll = scroll.read(cx).clone();
-                let whole = rows.len() as f32 * 60.0 - 10.0;
-                parts.push(listed(name, whole, &scroll, lines(rows, cx), window));
+                let whole = count as f32 * 60.0 - 10.0;
+                parts.push(listed(name, whole, &scroll, rows, window));
             }
         }
         parts

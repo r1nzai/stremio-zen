@@ -16,12 +16,18 @@ use super::*;
 
 /// No wider than this is a title's logo.
 const LOGO: f32 = 420.0;
+/// A line of what it's about.
+const ABOUT: f32 = 24.0;
+/// The least that Play has where an episode's number comes on it.
+const PLAY: f32 = 168.0;
 
-/// A title's name as its own lettering, no larger than `area`, or in words.
+/// A title's name as its own lettering, no larger than `area`, or in words. Those stay until the
+/// lettering is there if they're `said` already.
 pub fn lettering(
     art: &Entity<Art>,
     logo: Option<&Url>,
     name: &str,
+    said: bool,
     area: Size<Pixels>,
     window: &Window,
     cx: &mut App,
@@ -40,11 +46,16 @@ pub fn lettering(
                 .opacity(faded)
                 .into_any_element()
         }
-        // Not the name for a moment and then the logo.
-        Some(Look::Loading) => div().into_any_element(),
+        // Not the name for a moment and then the logo. Most are about so wide for their height.
+        Some(Look::Loading) if !said => {
+            Skeleton::new(SharedString::from(format!("logo-waits {name}")))
+                .w((area.height * 2.5).min(area.width))
+                .h(area.height * 0.75)
+                .into_any_element()
+        }
         _ if name.is_empty() => Skeleton::new("name-waits")
             .w(px(280.0))
-            .h(px(40.0))
+            .h(px(TextSize::Xl4.line_height()))
             .into_any_element(),
         _ => div()
             // A very long one is smaller, so that all of it can be read somewhere.
@@ -68,6 +79,10 @@ impl TitlePage {
             .details()
             .and_then(|details| details.title.about.clone())
             .or_else(|| page.title.about.clone());
+        let waits = (about.is_none() && page.details.is_none()).then(|| {
+            let lines = [740.0, 700.0, 420.0].into_iter().enumerate();
+            lines.map(|(at, wide)| waits::words(("about-waits", at), wide, ABOUT))
+        });
         div()
             .max_w(px(WORDS))
             .flex()
@@ -78,12 +93,12 @@ impl TitlePage {
             .child(self.play_row(cx))
             .child(
                 div()
-                    .min_h(px(72.0))
+                    .min_h(px(3.0 * ABOUT))
                     .text(TextSize::Base)
-                    .line_height(px(24.0))
+                    .line_height(px(ABOUT))
                     .text_color(t.foreground.color(0.82))
-                    .lines(3)
-                    .children(about),
+                    .children(waits.into_iter().flatten())
+                    .children(about.map(|about| div().lines(3).child(about))),
             )
             .children(self.credits(wide, window, cx))
             .into_any_element()
@@ -98,7 +113,9 @@ impl TitlePage {
     ) -> impl IntoElement + use<> {
         let area = size(px(LOGO), px(NAME));
         let logo = page.details().and_then(|details| details.logo.as_ref());
-        let name = lettering(&self.shared.art, logo, &page.title.name, area, window, cx);
+        let words = &page.title.name;
+        let said = page.waited.get() && !words.is_empty();
+        let name = lettering(&self.shared.art, logo, words, said, area, window, cx);
         div()
             .h(px(NAME))
             .flex()
@@ -144,6 +161,12 @@ impl TitlePage {
             .text(TextSize::Sm)
             .text_color(muted)
             .children(facts)
+            // What else there is comes after what's known already.
+            .children(
+                page.details
+                    .is_none()
+                    .then(|| waits::words("facts-wait", 180.0, 20.0)),
+            )
     }
 
     /// The one bright button, and what it will play.
@@ -208,6 +231,8 @@ impl TitlePage {
             .size(ButtonSize::Lg)
             .disabled(!able && !page.play_soon)
             .loading(page.play_soon)
+            // As wide with an episode's number as before that's known: the others stay put.
+            .when(has_episodes(&page.title), |play| play.min_w(px(PLAY)))
             .child(Icon::new(IconName::Play).size(px(20.0)))
             .child(label)
             .on_click(cx.listener(|this, _, window, cx| this.play(None, window, cx)));
@@ -219,13 +244,13 @@ impl TitlePage {
             .items_center()
             .gap(px(12.0))
             .child(play)
-            .child(self.keeps(page, cx))
             .children(page.one_pane.then(|| {
                 Button::new("releases")
                     .variant(ButtonVariant::Outline)
                     .child("Releases")
                     .on_click(cx.listener(|this, _, _, cx| this.show_releases(cx)))
-            }));
+            }))
+            .child(self.keeps(page, cx));
         div()
             .flex()
             .flex_col()
@@ -242,8 +267,9 @@ impl TitlePage {
             .into_any_element()
     }
 
-    /// Its trailer, whether it's in the library, what's thought of it, and with Trakt whether
-    /// it's in the watchlist and rated.
+    /// Whether it's in the library and watched, what's thought of it, with Trakt whether it's in
+    /// the watchlist and rated, and its trailer. What isn't known yet has its button already, and
+    /// the trailer is last: nobody knows of one before it's there, and it moves none of the others.
     fn keeps(&self, page: &Opened, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let title = &page.title;
         let tone = cx.theme().tokens.primary.color(1.0);
@@ -322,7 +348,9 @@ impl TitlePage {
         let watched = if title.kind == "movie" {
             Some(self.shared.titles.read(cx).standing(title).watched)
         } else {
-            self.all_seen(None, cx).filter(|_| has_episodes(title))
+            let waits = page.details.is_none().then_some(false);
+            let seen = self.all_seen(None, cx).or(waits);
+            seen.filter(|_| has_episodes(title))
         };
         let seen = watched.map(|watched| {
             let (id, says, button) = button(
@@ -332,6 +360,8 @@ impl TitlePage {
                 watched,
             );
             let title = title.clone();
+            let known = title.kind == "movie" || page.details.is_some();
+            let button = button.disabled(!known);
             let button = button.on_click(cx.listener(move |this, _, window, cx| {
                 let title = title.clone();
                 let titles = &this.shared.titles;
@@ -353,9 +383,11 @@ impl TitlePage {
             let button = button.on_click(move |_, _, cx| cx.open_url(link.as_str()));
             hint(id, says, button)
         });
-        // None while Stremio hasn't said what it is.
-        let opinion = self.shared.bridge.read(|model| model.opinion());
-        let thinks = opinion.map(|now| {
+        let (opinion, asked) = self
+            .shared
+            .bridge
+            .read(|model| (model.opinion(), model.is_asked_for_opinion()));
+        let thinks = opinion.or(asked.then_some(Opinion::None)).map(|now| {
             [
                 (
                     Opinion::Liked,
@@ -377,6 +409,7 @@ impl TitlePage {
                 let (id, says, button) = button(id, says.into(), icon, on);
                 let next = if on { Opinion::None } else { this };
                 let button = button
+                    .disabled(opinion.is_none())
                     .pressed(on)
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.shared.bridge.set_opinion(next);
@@ -390,11 +423,11 @@ impl TitlePage {
             .flex()
             .items_center()
             .gap(px(4.0))
-            .children(trailer)
             .child(library)
             .children(seen)
             .children(thinks.into_iter().flatten())
             .children(watchlist)
             .children(rating)
+            .children(trailer)
     }
 }

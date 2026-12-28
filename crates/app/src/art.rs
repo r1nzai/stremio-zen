@@ -206,6 +206,10 @@ impl Art {
     }
 
     fn ask(&self, key: Key, used: Used, cx: &mut Context<Self>) {
+        // A page on its stage has no server to ask, and what came would come at any time.
+        if cfg!(test) {
+            return;
+        }
         let loader = self.loader.clone();
         let job = loader.tokio.clone().spawn({
             let key = key.clone();

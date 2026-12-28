@@ -1,17 +1,23 @@
 //! The episodes of a series, under what's said of it.
 
 use bridge::plain_name;
-use gpui::{WeakEntity, canvas};
+use gpui::{Div, WeakEntity, canvas};
 use zen::{Input, MenuEntry, MenuItem, NumberField};
 
-use super::*;
+use super::{about::words_wide, *};
 use crate::{
+    art::Look,
     look::Lines,
     menus::{Titles, episode_mark, icon, series_mark},
+    waits::{BODY, CONTROL},
 };
 
 /// With more than this in a season, the one it goes on at may be far down.
 const FAR: usize = 8;
+/// How wide what chooses the season is, what finds an episode, and an episode's day.
+const SEASON: f32 = 180.0;
+const FIND: f32 = 200.0;
+const DAY: f32 = 88.0;
 
 /// What finds an episode: its number, its season with it, or a part of its name or its day.
 #[derive(Default)]
@@ -141,17 +147,13 @@ impl TitlePage {
         };
         let height = still.height + px(16.0);
         let list = match &page.details {
-            None => div()
-                .flex()
-                .flex_col()
-                .gap(px(8.0))
-                .children((0..5).map(|n| {
-                    Skeleton::new(("episode-wait", n as usize))
-                        .w_full()
-                        .h(height - px(8.0))
-                        .rounded(round(cx))
-                }))
-                .into_any_element(),
+            // A channel on the air has none.
+            None if !has_episodes(&page.title) => return None,
+            None => {
+                let some = waits::enough(window.viewport_size().height, height.into(), 0.0);
+                let rows = (0..some).map(|at| waiting(at, still, cx));
+                laid(head_waits(page.season, room, window), div().children(rows)).into_any_element()
+            }
             Some(Err(why)) => EmptyState::new("The episodes didn't load")
                 .description(why.clone())
                 .child(
@@ -199,22 +201,13 @@ impl TitlePage {
                         .text_color(cx.theme().tokens.muted_foreground.color(1.0))
                         .child("No episode like that")
                 });
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap(px(12.0))
-                    .child(self.episodes_head(page, room, height, cx))
-                    // The stills' edge lines up with the words above them.
-                    .child(
-                        div()
-                            .mx(px(-8.0))
-                            .child(measure.w_full().h_0())
-                            .child(div().h(rows.before))
-                            .children(lines)
-                            .children(none)
-                            .child(div().h(rows.after)),
-                    )
-                    .into_any_element()
+                let lines = div()
+                    .child(measure.w_full().h_0())
+                    .child(div().h(rows.before))
+                    .children(lines)
+                    .children(none)
+                    .child(div().h(rows.after));
+                laid(self.episodes_head(page, room, height, cx), lines).into_any_element()
             }
         };
         Some(div().relative().pt(px(24.0)).child(list).into_any_element())
@@ -227,7 +220,7 @@ impl TitlePage {
         room: Pixels,
         height: Pixels,
         cx: &mut Context<Self>,
-    ) -> impl IntoElement + use<> {
+    ) -> Div {
         let mut seasons: Vec<u32> = page.episodes().iter().map(|e| e.season).collect();
         seasons.dedup();
         // A channel's videos have none.
@@ -247,18 +240,16 @@ impl TitlePage {
                     cx.notify();
                 }
             }))
-            .w(px(180.0));
+            .w(px(SEASON));
         let seen = self
             .all_seen(Some(page.season), cx)
             .filter(|_| has_episodes(&page.title));
         let mark = seen.map(|seen| {
             let (title, season) = (page.title.clone(), page.season);
-            let name = season_name(season).to_lowercase();
-            let says = if seen { "unwatched" } else { "watched" };
             Button::new("mark-season")
                 .variant(ButtonVariant::Ghost)
                 .child(Icon::path(if seen { "undone.svg" } else { "watched.svg" }).size(px(18.0)))
-                .child(format!("Mark {name} as {says}"))
+                .child(marks_season(season, seen))
                 .on_click(cx.listener(move |this, _, window, cx| {
                     let (titles, title) = (&this.shared.titles, title.clone());
                     titles.update(cx, |titles, cx| {
@@ -287,17 +278,12 @@ impl TitlePage {
                 page.finding.text = text.trim().to_lowercase();
                 cx.notify();
             }))
-            .w(px(200.0));
-        let wide = room > px(820.0);
-        div()
-            .flex()
-            .flex_wrap()
-            .items_center()
-            .gap(px(8.0))
+            .w(px(FIND));
+        let chooses = div()
             .children(counted.then_some(choose))
             .children(mark)
-            .children(far)
-            .child(div().when(wide, |last| last.ml_auto()).child(find))
+            .children(far);
+        head_laid(chooses, find, room)
     }
 
     /// Of a series whose addon tells of no episodes: which one it's to be.
@@ -366,7 +352,7 @@ impl TitlePage {
             .still
             .as_ref()
             .map(|link| still_of(&self.shared.art, link, area, line.hidden, window, cx))
-            .and_then(|look| picture(look, area, round_inside(cx)));
+            .unwrap_or(Look::Missing);
         let day = at
             .released
             .map(|released| released.format("%b %-d, %Y").to_string());
@@ -402,66 +388,57 @@ impl TitlePage {
                 }));
             hint(name, says, button)
         });
-        let row = div()
-            .id(SharedString::from(format!("episode {}", at.id)))
-            .pressable(at.name.clone(), cx)
-            .h(area.height + px(16.0))
-            .p(px(8.0))
-            .flex()
-            .items_center()
-            .gap(px(16.0))
-            .rounded(round(cx))
-            .when(line.chosen, |row| row.bg(t.primary.color(0.15)))
-            .when(!out, |row| row.opacity(0.5))
-            .hover(|s| s.bg(t.tint.color(0.07)))
-            .child(
-                div()
-                    .relative()
-                    .flex_none()
-                    .w(area.width)
-                    .h(area.height)
-                    .rounded(round_inside(cx))
-                    .bg(t.muted.color(0.5))
-                    .children(still)
-                    .children(left.map(|left| progress(left.progress, 8.0, cx)))
-                    .children(watched.then(|| tick().top(px(4.0)).right(px(4.0)))),
-            )
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .child(div().truncate().font_weight(FontWeight::MEDIUM).child(name))
-                    .child(
-                        div()
-                            .pt(px(2.0))
-                            .text(TextSize::Sm)
-                            .text_color(muted)
-                            .lines(2)
-                            .children(at.about.clone()),
-                    ),
-            )
-            .child(
-                div()
-                    .flex_none()
-                    .w(px(88.0))
-                    .text_right()
-                    .text(TextSize::Xs)
-                    .text_color(muted)
-                    .children(day)
-                    .children(note.map(|note| {
-                        let note = div().child(note);
-                        note.when(left.is_some(), |note| note.text_color(t.primary.color(1.0)))
-                    })),
-            )
-            .children(mark)
-            .on_click(
-                cx.listener(move |this, event: &gpui::ClickEvent, window, cx| {
-                    this.pick(id.clone(), window, cx);
-                    if event.click_count() > 1 {
-                        this.play(None, window, cx);
-                    }
-                }),
-            );
+        let row = line_laid(
+            area,
+            div().id(SharedString::from(format!("episode {}", at.id))),
+        )
+        .pressable(at.name.clone(), cx)
+        .rounded(round(cx))
+        .when(line.chosen, |row| row.bg(t.primary.color(0.15)))
+        .when(!out, |row| row.opacity(0.5))
+        .hover(|s| s.bg(t.tint.color(0.07)))
+        .child(
+            still_laid(area, at.number as usize)
+                .child(waits::picture("still", still, area, round_inside(cx), cx))
+                .children(left.map(|left| progress(left.progress, 8.0, cx)))
+                .children(watched.then(|| tick().top(px(4.0)).right(px(4.0)))),
+        )
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .child(div().truncate().font_weight(FontWeight::MEDIUM).child(name))
+                .child(
+                    div()
+                        .pt(px(2.0))
+                        .text(TextSize::Sm)
+                        .text_color(muted)
+                        .lines(2)
+                        .children(at.about.clone()),
+                ),
+        )
+        .child(
+            div()
+                .flex_none()
+                .w(px(DAY))
+                .text_right()
+                .text(TextSize::Xs)
+                .text_color(muted)
+                .children(day)
+                .children(note.map(|note| {
+                    let note = div().child(note);
+                    note.when(left.is_some(), |note| note.text_color(t.primary.color(1.0)))
+                })),
+        )
+        .children(mark)
+        .on_click(
+            cx.listener(move |this, event: &gpui::ClickEvent, window, cx| {
+                this.pick(id.clone(), window, cx);
+                if event.click_count() > 1 {
+                    this.play(None, window, cx);
+                }
+            }),
+        );
         with_menu(
             SharedString::from(format!("episode-menu {}", at.id)),
             round(cx),
@@ -478,6 +455,105 @@ impl TitlePage {
             cx,
         )
     }
+}
+
+/// What chooses among the episodes, over them. The stills' edge lines up with the words above.
+fn laid(head: Div, lines: Div) -> Div {
+    div()
+        .flex()
+        .flex_col()
+        .gap(px(12.0))
+        .child(head.debug_selector(|| "episodes-head".into()))
+        .child(
+            div()
+                .mx(px(-8.0))
+                .debug_selector(|| "episodes".into())
+                .child(lines),
+        )
+}
+
+/// What chooses a season, and at the end what finds an episode.
+fn head_laid(chooses: Div, find: impl IntoElement, room: Pixels) -> Div {
+    let wide = room > px(820.0);
+    let one = |of: Div| of.flex().flex_wrap().items_center().gap(px(8.0));
+    one(div())
+        .child(one(chooses))
+        .child(div().when(wide, |last| last.ml_auto()).child(find))
+}
+
+fn line_laid<E: Styled>(still: Size<Pixels>, line: E) -> E {
+    line.h(still.height + px(16.0))
+        .p(px(8.0))
+        .flex()
+        .items_center()
+        .gap(px(16.0))
+}
+
+/// Of the episode with this number.
+fn still_laid(area: Size<Pixels>, number: usize) -> Div {
+    div()
+        .relative()
+        .flex_none()
+        .w(area.width)
+        .h(area.height)
+        .debug_selector(move || format!("still-{number}"))
+}
+
+/// Until the seasons are known.
+fn head_waits(season: u32, room: Pixels, window: &Window) -> Div {
+    // As wide as what marks it will be, or the line would break somewhere else.
+    let marks = marks_season(season, false);
+    let mark = words_wide(&marks, TextSize::Sm.size(), window) + px(2.0 * 16.0 + 18.0 + 8.0);
+    let control = |id: &'static str, wide: f32| Skeleton::new(id).w(px(wide)).h(px(CONTROL));
+    let chooses = div().child(control("season-waits", SEASON)).child(
+        waits::words("mark-waits", f32::from(mark) - 32.0, CONTROL / 2.0)
+            .w(mark)
+            .h(px(CONTROL))
+            .px(px(16.0)),
+    );
+    head_laid(chooses, control("find-waits", FIND), room)
+}
+
+/// In place of the episode `at`.
+fn waiting(at: usize, still: Size<Pixels>, cx: &App) -> AnyElement {
+    let line = |n: &str, wide: f32, high: f32| {
+        waits::words(SharedString::from(format!("{n}-waits-{at}")), wide, high)
+    };
+    // As names are: no two of one length.
+    let name = 150.0 + (at * 53 % 90) as f32;
+    line_laid(still, div())
+        .child(
+            still_laid(still, at + 1).child(
+                Skeleton::new(("still-waits", at))
+                    .size_full()
+                    .rounded(round_inside(cx)),
+            ),
+        )
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .child(line("episode", name, BODY))
+                .child(line("about", 320.0, TextSize::Sm.line_height()).mt(px(2.0))),
+        )
+        .child(
+            div()
+                .flex_none()
+                .w(px(DAY))
+                .flex()
+                .justify_end()
+                .child(line("day", 64.0, TextSize::Xs.line_height())),
+        )
+        // Where what marks it comes.
+        .child(div().flex_none().size(px(CONTROL)))
+        .into_any_element()
+}
+
+/// What marking a season is called, by whether all of it was watched.
+fn marks_season(season: u32, seen: bool) -> String {
+    let name = season_name(season).to_lowercase();
+    let to = if seen { "unwatched" } else { "watched" };
+    format!("Mark {name} as {to}")
 }
 
 /// `season` is whether all of the episode's own was watched.
@@ -503,11 +579,7 @@ fn episode_menu(
                     });
                 })
         };
-        let whole = format!(
-            "Mark {} as {}",
-            season_name(of).to_lowercase(),
-            if season { "unwatched" } else { "watched" }
-        );
+        let whole = marks_season(of, season);
         vec![
             plays.into(),
             MenuEntry::separator(),

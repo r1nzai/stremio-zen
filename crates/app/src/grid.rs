@@ -13,12 +13,13 @@ use gpui::{
     AnyElement, App, Div, FocusHandle, IntoElement, KeyDownEvent, Pixels, ScrollHandle,
     SharedString, Window, div, point, prelude::*, px,
 };
-use zen::{ScrollArea, Skeleton, VirtualList, virtual_rows};
+use zen::{ScrollArea, VirtualList, virtual_rows};
 
 use crate::{
     card,
-    look::{MARGIN, TOP, round},
+    look::{MARGIN, TOP},
     shelf::GAP,
+    waits,
 };
 
 /// Under a line of posters.
@@ -188,11 +189,8 @@ impl Grid {
         let lines = (f32::from(room.height) / (h + UNDER)).ceil() as usize;
         let poster = |line: usize| {
             move |at: usize| {
-                Skeleton::new(SharedString::from(format!("{id}-{line}-{at}")))
-                    .flex_none()
-                    .w(px(w))
-                    .h(px(h))
-                    .rounded(round(cx))
+                let name = SharedString::from(format!("{id}-{line}-{at}"));
+                waits::poster(name, (w, h), cx)
             }
         };
         let line = |at: usize| {
@@ -311,6 +309,7 @@ pub fn over(page: AnyElement, why: impl IntoElement) -> AnyElement {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::stage::{self, Only, Stage};
 
     #[test]
     fn fills_the_line() {
@@ -337,5 +336,44 @@ mod tests {
         assert_eq!(go("up", 11), Some(6));
         assert_eq!((go("home", 7), go("end", 7)), (Some(0), Some(11)));
         assert_eq!(onward("right", 0, 5, 0), None);
+    }
+
+    #[gpui::test]
+    fn posters_come_where_something_stood_for_them(cx: &mut gpui::TestAppContext) {
+        let waits = Rc::new(Cell::new(true));
+        let asked = waits.clone();
+        let mut stage = Stage::new(cx, move |shared, _, _| {
+            let (grid, shared) = (Grid::default(), shared.clone());
+            Only(Box::new(move |window, cx| {
+                let head = (div(), head_height(true));
+                if asked.get() {
+                    return grid.waiting("wait", head, window, cx);
+                }
+                let title = stage::title("tt1", "movie", "Paper Harbour");
+                let poster = |at: usize, size, focus, window: &mut Window, cx: &mut App| {
+                    let card = shared.grid_card(&format!("at{at}"), &title, size, focus, cx);
+                    shared.with_title_menu(card, &title, None, window, cx)
+                };
+                grid.draw("there", 60, head, None, px(0.0), poster, window, cx)
+                    .0
+            }))
+        });
+        for scale in [70, 100, 130] {
+            card::set_scale(scale);
+            for wide in [2560.0, 1600.0, 720.0] {
+                stage.resize(wide);
+                waits.set(true);
+                stage.change(|_, _, cx| cx.notify());
+                let before = stage.places(&["wait-0-0", "wait-0-1", "wait-1-0"]);
+                waits.set(false);
+                stage.change(|_, _, cx| cx.notify());
+                let there = stage.places(&["at0-movie-tt1", "at1-movie-tt1"]);
+                assert_eq!(before[..2], there, "{scale} at {wide}");
+                let columns = lay(wide - 2.0 * MARGIN).0;
+                let under = &*format!("at{columns}-movie-tt1").leak();
+                assert_eq!(before[2..], stage.places(&[under]), "{scale} at {wide}");
+            }
+        }
+        card::set_scale(100);
     }
 }

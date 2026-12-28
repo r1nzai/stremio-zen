@@ -4,14 +4,14 @@
 
 use aiostreams::{Again, Known, Stream};
 use gpui::{
-    App, Context, EventEmitter, Hsla, IntoElement, Render, Subscription, Window, div, prelude::*,
-    px,
+    App, Context, Div, EventEmitter, Hsla, IntoElement, Render, Subscription, Window, div,
+    prelude::*, px,
 };
 use zen::{Button, ButtonVariant, EmptyState, ScrollArea, Spinner, virtual_rows};
 
 use crate::{
     look::quiet,
-    releases::{Listing, Lists, RELEASE, Row, release, waits},
+    releases::{Listing, Lists, RELEASE, Row, choices, choices_wait, release, waits},
     remembered::habits,
     shared::{Shared, Wants},
     streams::{Says, Streams, take_over},
@@ -140,6 +140,8 @@ impl Lists for Others {
 impl Render for Others {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let whole = div().flex_1().min_h_0().w_full().flex().flex_col();
+        let head = |choices: Div| choices.mx(px(SIDES)).my(px(10.0));
+        let room = px(WIDE - 2.0 * SIDES);
         let notice = |says: &'static str, why: String| {
             let empty = EmptyState::new(says).description(why);
             div().flex_1().flex().items_center().child(empty)
@@ -152,13 +154,10 @@ impl Render for Others {
         };
         let data = match &self.streams {
             Streams::None | Streams::Waiting => {
-                return whole.child(
-                    div()
-                        .px(px(SIDES))
-                        .pt(px(12.0))
-                        .overflow_hidden()
-                        .child(waits(cx)),
-                );
+                let list = div().flex_1().min_h_0().overflow_hidden().px(px(SIDES));
+                return whole
+                    .child(head(choices_wait(None)))
+                    .child(list.child(waits(room, window, cx)));
             }
             Streams::Nobody => {
                 let why = "None of your addons has releases.".to_owned();
@@ -181,7 +180,6 @@ impl Render for Others {
         let finder = &self.shared.finder;
         let more = finder.read(cx).still_asked(Some(&self.plays.keep.video));
         let rows = virtual_rows(&self.listing.scroll, shown.rows.len(), px(RELEASE), window);
-        let room = px(WIDE - 2.0 * SIDES);
         let caching = |stream| {
             let caching = &finder.read(cx).caching;
             caching.state(&self.plays.keep.video, stream)
@@ -203,16 +201,8 @@ impl Render for Others {
             div().h(px(RELEASE)).child(row)
         });
         let each: Vec<_> = each.collect();
-        let head = div()
-            .flex_none()
-            .px(px(SIDES))
-            .py(px(10.0))
-            .flex()
-            .items_center()
-            .gap(px(12.0))
-            .child(shown.pills(cx))
-            .children((more > 0).then(|| Spinner::new().size(px(14.0))));
-        whole.child(head).child(
+        let still = (more > 0).then(|| Spinner::new().size(px(14.0)).into_any_element());
+        whole.child(head(choices(shown.pills(cx), still))).child(
             ScrollArea::new("others")
                 .track_scroll(&self.listing.scroll)
                 .flex_1()

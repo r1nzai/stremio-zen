@@ -14,15 +14,22 @@ use zen::{
 use crate::{
     caching::State,
     grid::rows_below,
-    look::round,
+    look::{MARGIN, round},
     menus::{icon, ours, with_menu},
     remembered::{Showing, change_habits},
     shared::{Page, Shared, Wants},
     streams::Streams,
     title::{Opened, Takes, TitlePage},
+    waits::{self, CONTROL},
 };
 
 pub const RELEASE: f32 = 80.0;
+/// In a release's box: what its resolution has, its sound, its size with how it stands, and its
+/// first line.
+const RESOLUTION: f32 = 60.0;
+const SOUND: f32 = 170.0;
+const SIZES: f32 = 100.0;
+const FIRST: f32 = 22.0;
 /// Wide enough for the sound to have a column of its own.
 const COLUMNS: f32 = 700.0;
 
@@ -131,19 +138,89 @@ pub trait Lists: Sized + 'static {
     }
 }
 
-/// Takes the place of the list while there's none.
-pub fn waits(cx: &App) -> AnyElement {
+/// Over a list, which of its releases show; `from` is what chooses an addon.
+pub fn choices(pills: impl IntoElement, from: Option<AnyElement>) -> Div {
     div()
+        .flex_none()
+        .h(px(CONTROL))
+        .debug_selector(|| "release-choices".into())
         .flex()
-        .flex_col()
-        .gap(px(6.0))
-        .children((0..8).map(|n| {
-            Skeleton::new(("release-wait", n as usize))
-                .w_full()
-                .h(px(RELEASE - 6.0))
-                .rounded(round(cx))
-        }))
-        .into_any_element()
+        .items_center()
+        .justify_between()
+        .gap(px(12.0))
+        .child(pills)
+        .children(from)
+}
+
+/// How wide what chooses an addon is, in so much `room`.
+fn from_wide(room: Pixels) -> f32 {
+    if room < px(480.0) { 130.0 } else { 170.0 }
+}
+
+/// Takes the place of [`choices`] while there's nothing to choose from.
+pub fn choices_wait(from: Option<Pixels>) -> Div {
+    let control = |id: &'static str, wide: f32| Skeleton::new(id).w(px(wide)).h(px(CONTROL));
+    let from = from.map(|room| control("from-waits", from_wide(room)).into_any_element());
+    choices(control("showing-waits", 230.0).rounded_full(), from)
+}
+
+/// The box of one release.
+fn laid<E: Styled + InteractiveElement>(row: E, at: usize, cx: &App) -> E {
+    let t = cx.theme().tokens;
+    row.h(px(RELEASE - 6.0))
+        .debug_selector(move || format!("release-{at}"))
+        .px(px(16.0))
+        .flex()
+        .items_center()
+        .gap(px(12.0))
+        .rounded(round(cx))
+        .bg(t.tint.color(0.04))
+        .border_1()
+        .border_color(t.tint.color(0.06))
+}
+
+/// Takes the place of the list while there's none, `room` across: as many as the window is high.
+pub fn waits(room: Pixels, window: &Window, cx: &App) -> Div {
+    let line = |n: &str, at: usize, wide: f32, high: f32| {
+        waits::words(SharedString::from(format!("{n}-waits-{at}")), wide, high)
+    };
+    let row = move |at: usize| {
+        let some = (at * 61 % 120) as f32;
+        let row = laid(div(), at, cx)
+            .child(
+                line("resolution", at, 32.0, 28.0)
+                    .flex_none()
+                    .w(px(RESOLUTION)),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .child(line("made", at, 180.0 + some, FIRST))
+                    .child(line("file", at, 340.0 - some, TextSize::Xs.line_height()))
+                    .child(line("from", at, 220.0, TextSize::Xs.line_height())),
+            )
+            .children((room >= px(COLUMNS)).then(|| {
+                div()
+                    .flex_none()
+                    .w(px(SOUND))
+                    .child(line("sound", at, 110.0, FIRST))
+                    .child(line("spoken", at, 70.0, TextSize::Xs.line_height()))
+            }))
+            .child(
+                div()
+                    .flex_none()
+                    .w(px(SIZES))
+                    .flex()
+                    .flex_col()
+                    .items_end()
+                    .child(line("size", at, 56.0, FIRST))
+                    .child(line("state", at, 48.0, TextSize::Xs.line_height())),
+            );
+        div().flex_none().h(px(RELEASE)).child(row)
+    };
+    let some = waits::enough(window.viewport_size().height, RELEASE, 0.0);
+    div().children((0..some).map(row))
 }
 
 impl TitlePage {
@@ -202,7 +279,14 @@ impl TitlePage {
                 }),
             );
         let body = match &page.streams {
-            Streams::None | Streams::Waiting => waits(cx),
+            Streams::None | Streams::Waiting => div()
+                .when(alone, |pane| pane.flex_1().min_h_0().overflow_hidden())
+                .flex()
+                .flex_col()
+                .gap(px(12.0))
+                .child(choices_wait(Some(room)))
+                .child(waits(room, window, cx))
+                .into_any_element(),
             Streams::Nobody => EmptyState::new("None of your addons has releases")
                 .description("Install one that does, like AIOStreams.")
                 .child(
@@ -266,6 +350,13 @@ impl TitlePage {
                 .title("Some sources had trouble")
                 .child(sources.join("\n"))
         });
+        // At the foot of a pane it pushes nothing down as it comes. A list that's part of its page
+        // has its foot far down, and nobody would see it there.
+        let (over, under) = if alone && !kept.is_empty() {
+            (None, trouble)
+        } else {
+            (trouble, None)
+        };
         let foot = self.shared.now.foot();
         let mut draw = |rows: std::ops::Range<usize>| {
             let drawn: Vec<_> = rows
@@ -314,47 +405,41 @@ impl TitlePage {
                 // To the pane's edge, so the bar is there and not over the sizes.
                 .mr(px(-10.0))
                 .stable_gutter()
-                .child(draw(rows).pb(foot))
+                .child(draw(rows).when(under.is_none(), |list| list.pb(foot)))
                 .into_any_element()
         } else {
             let above = window.viewport_size().height + px(400.0);
             let rows = rows_below(above, &page.scroll, kept.len(), px(RELEASE), window);
             draw(rows.range).into_any_element()
         };
+        let from = (shown.addons.len() > 1).then(|| {
+            let each = shown.addons.iter();
+            let each = each.map(|addon| SelectItem::new(addon.clone(), addon.clone()));
+            Select::new("from-addon")
+                .value(Some(shown.from.clone().unwrap_or_default()))
+                .item(SelectItem::new("", "Every addon"))
+                .items(each)
+                .on_change(cx.listener(|this, to: &SharedString, _, cx| {
+                    let page = &mut this.page;
+                    page.listing.from = (!to.is_empty()).then(|| to.to_string());
+                    page.listing.scroll.set_offset(Point::default());
+                    cx.notify();
+                }))
+                .w(px(from_wide(room)))
+                .into_any_element()
+        });
         div()
             .when(alone, |pane| pane.flex_1().min_h_0())
             .flex()
             .flex_col()
             .gap(px(12.0))
-            .children(trouble)
-            .child(
-                div()
-                    .flex_none()
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .gap(px(12.0))
-                    .child(shown.pills(cx))
-                    .children((shown.addons.len() > 1).then(|| {
-                        Select::new("from-addon")
-                            .value(Some(shown.from.clone().unwrap_or_default()))
-                            .item(SelectItem::new("", "Every addon"))
-                            .items(
-                                shown
-                                    .addons
-                                    .iter()
-                                    .map(|addon| SelectItem::new(addon.clone(), addon.clone())),
-                            )
-                            .on_change(cx.listener(|this, to: &SharedString, _, cx| {
-                                let page = &mut this.page;
-                                page.listing.from = (!to.is_empty()).then(|| to.to_string());
-                                page.listing.scroll.set_offset(Point::default());
-                                cx.notify();
-                            }))
-                            .w(px(if room < px(480.0) { 130.0 } else { 170.0 }))
-                    })),
-            )
+            .children(over)
+            .child(choices(shown.pills(cx), from))
             .child(list)
+            .children(under.map(|trouble| {
+                let clear = foot - px(MARGIN - 16.0);
+                div().flex_none().pb(clear).child(trouble)
+            }))
             .into_any_element()
     }
 }
@@ -573,26 +658,15 @@ pub fn release<L: Lists>(
                 }),
             )
     };
-    row.h(px(RELEASE - 6.0))
-        .px(px(16.0))
-        .flex()
-        .items_center()
-        .gap(px(12.0))
-        .rounded(round(cx))
-        .bg(if on.is_some() {
-            t.primary.color(0.15)
-        } else {
-            t.tint.color(0.04)
-        })
-        .border_1()
-        .border_color(t.tint.color(0.06))
+    laid(row, at, cx)
+        .when(on.is_some(), |row| row.bg(t.primary.color(0.15)))
         .when(playable.is_err() && stream.page().is_none(), |row| {
             row.opacity(0.45)
         })
         .child(
             div()
                 .flex_none()
-                .w(px(60.0))
+                .w(px(RESOLUTION))
                 .text(TextSize::Lg)
                 .font_weight(FontWeight::SEMIBOLD)
                 .child(resolution),
@@ -603,7 +677,7 @@ pub fn release<L: Lists>(
                 .min_w_0()
                 .child(
                     div()
-                        .h(px(22.0))
+                        .h(px(FIRST))
                         .flex()
                         .items_center()
                         .gap(px(6.0))
@@ -634,16 +708,16 @@ pub fn release<L: Lists>(
         .children(columns.then(|| {
             div()
                 .flex_none()
-                .w(px(170.0))
-                .child(div().h(px(22.0)).truncate().child(sound))
+                .w(px(SOUND))
+                .child(div().h(px(FIRST)).truncate().child(sound))
                 .child(line(spoken))
         }))
         .child(
             div()
                 .flex_none()
-                .w(px(if playable.is_ok() { 100.0 } else { 134.0 }))
+                .w(px(if playable.is_ok() { SIZES } else { 134.0 }))
                 .text_right()
-                .child(div().h(px(22.0)).children(stream.size_label()))
+                .child(div().h(px(FIRST)).children(stream.size_label()))
                 .child(state),
         )
 }

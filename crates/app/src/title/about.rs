@@ -31,7 +31,7 @@ const MORE: &str = "More";
 const LONG: usize = 230;
 
 /// How wide `words` are among the names on the page.
-fn words_wide(words: &str, size: f32, window: &Window) -> Pixels {
+pub(super) fn words_wide(words: &str, size: f32, window: &Window) -> Pixels {
     // An addon can send anything, and only one line can be measured.
     let words = SharedString::from(words.replace(['\n', '\r'], " "));
     let run = TextRun {
@@ -129,6 +129,9 @@ impl TitlePage {
         let (muted, told) = (t.muted_foreground.color(1.0), t.foreground.color(0.82));
         let lines = |credits: Option<AnyElement>, cast: Option<AnyElement>| {
             div()
+                // The same whatever there is of it, or what's under it would move as it comes.
+                .h(px((MADE + 2.0) + 8.0 + (FACE + 2.0)))
+                .debug_selector(|| "credits".into())
                 .flex()
                 .flex_col()
                 .gap(px(8.0))
@@ -137,10 +140,31 @@ impl TitlePage {
                 .children(cast)
                 .into_any_element()
         };
+        let line = |high: f32, gap: f32| {
+            div()
+                .flex()
+                .flex_wrap()
+                .text_color(told)
+                .content_start()
+                .line_height(px(MADE))
+                .gap_x(px(gap))
+                // With room for a face's glow.
+                .h(px(high + 2.0))
+                .overflow_hidden()
+        };
         let Some(details) = page.details() else {
-            // It has its room from the start, so that nothing moves as it comes.
+            // Names, as most addons send them: whether there are faces isn't known.
+            let words = |at: usize, wide| waits::words(("credits-wait", at), wide, MADE);
             let waits = page.details.is_none();
-            return waits.then(|| div().h(px(MADE + 8.0 + FACE)).into_any_element());
+            return waits.then(|| {
+                let cast = line(FACE, GAP)
+                    .child(words(1, 640.0))
+                    .child(words(2, 480.0));
+                lines(
+                    Some(line(MADE, 8.0).child(words(0, 300.0)).into_any_element()),
+                    Some(cast.into_any_element()),
+                )
+            });
         };
         let credits = &details.credits;
         let mut made = vec![];
@@ -177,18 +201,6 @@ impl TitlePage {
                     cx.notify();
                 }))
         });
-        let line = |high: f32, gap: f32| {
-            div()
-                .flex()
-                .flex_wrap()
-                .text_color(told)
-                .content_start()
-                .line_height(px(MADE))
-                .gap_x(px(gap))
-                // With room for a face's glow.
-                .h(px(high + 2.0))
-                .overflow_hidden()
-        };
         let made = (!made.is_empty()).then(|| line(MADE, 8.0).children(made).into_any_element());
         let more_wide = more.as_ref().map(|_| words_wide(MORE, NAME_SIZE, window));
         let wide = wide.min(px(WORDS));
@@ -218,7 +230,8 @@ impl TitlePage {
         } else if let Some(why) = without_cast(&details.tellers) {
             first.push((why, None));
         } else if made.is_none() && more.is_none() {
-            return None;
+            // It keeps its room: somebody may say it yet.
+            return Some(lines(None, None));
         }
         let names = credits.cast.iter().enumerate();
         let names = names.map(|(at, who)| (who.name.clone().into(), Some((at, who))));

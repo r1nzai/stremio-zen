@@ -16,7 +16,8 @@ use zen::{
 use url::Url;
 
 use crate::{
-    card::{self, look, picture},
+    art::Look,
+    card::{self, look},
     keys,
     look::{round, round_card},
     place::{Block, GAP, HasSheet, Sheet, columns, part, sheet, titled},
@@ -26,6 +27,7 @@ use crate::{
     sources::SourcesPage,
     tastes::{self, HasTastes, Setting, toggle},
     update::COMMIT,
+    waits,
     watch::OWN_OPTIONS,
     zoom,
 };
@@ -564,7 +566,6 @@ impl SettingsPage {
     /// Some of Board's, as large as they are there.
     fn some_posters(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let area = size(px(card::width(Shape::Poster)), px(card::height()));
-        let empty = cx.theme().tokens.muted.color(0.5);
         let links = &self.of_board.posters;
         let all = (0..6).map(|at| {
             let link = links.get(at).cloned().flatten();
@@ -574,9 +575,13 @@ impl SettingsPage {
                 .flex_none()
                 .w(area.width)
                 .h(area.height)
-                .rounded(round(cx))
-                .bg(empty)
-                .children(look.and_then(|look| picture(look, area, round(cx))))
+                .child(waits::picture(
+                    ("sample", at),
+                    look.unwrap_or(Look::Missing),
+                    area,
+                    round(cx),
+                    cx,
+                ))
         });
         let all: Vec<_> = all.collect();
         div()

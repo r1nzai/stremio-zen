@@ -3,8 +3,8 @@
 
 use bridge::{Details, Episode, Title};
 use gpui::{
-    AnyElement, Context, FontWeight, IntoElement, Pixels, Point, ScrollHandle, SharedString, Size,
-    Window, div, prelude::*, px, size, white,
+    AnyElement, App, Context, Div, FontWeight, IntoElement, Pixels, Point, ScrollHandle,
+    SharedString, Size, Window, div, prelude::*, px, size, white,
 };
 use player::Phase;
 use zen::{
@@ -14,8 +14,10 @@ use zen::{
 
 use super::{Asked, Asks, BAR, Happened, Watch, bar::ROUND_IT, named, side::Side};
 use crate::{
-    card::{picture, progress, still_of, tick},
+    art::Look,
+    card::{progress, still_of, tick},
     look::{Lines, TOP, ink, quiet, round, round_card, round_inside},
+    waits,
 };
 
 const ROW: f32 = 84.0;
@@ -377,7 +379,6 @@ impl Watch {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        let t = cx.theme().tokens;
         let next = self.up_next()?;
         let ended = self.state.phase == Phase::Ended;
         let when = if ended {
@@ -387,14 +388,10 @@ impl Watch {
             format!("Next episode in {}", format_duration(left.ceil()))
         };
         let shown = size(px(152.0), px(86.0));
-        let still = next
-            .still
-            .as_ref()
-            .map(|link| {
-                let hidden = self.hides_unseen && !next.watched;
-                still_of(&self.art, link, shown, hidden, window, cx)
-            })
-            .and_then(|look| picture(look, shown, round_inside(cx)));
+        let still = next.still.as_ref().map(|link| {
+            let hidden = self.hides_unseen && !next.watched;
+            still_of(&self.art, link, shown, hidden, window, cx)
+        });
         let aside = self.aside();
         Some(
             div()
@@ -407,15 +404,7 @@ impl Watch {
                 .p(px(12.0))
                 .flex()
                 .gap(px(14.0))
-                .child(
-                    div()
-                        .flex_none()
-                        .w(shown.width)
-                        .h(shown.height)
-                        .rounded(round_inside(cx))
-                        .bg(t.tint.color(0.07))
-                        .children(still),
-                )
+                .child(still_box("next-still", still, shown, cx))
                 .child(
                     div()
                         .flex_1()
@@ -512,14 +501,10 @@ impl Watch {
                 let playing = at.id == self.asked.keep.video;
                 let wanted = self.wants.as_ref() == Some(&at.id);
                 let out = at.is_out(now);
-                let still = at
-                    .still
-                    .as_ref()
-                    .map(|link| {
-                        let hidden = self.hides_unseen && !at.watched && !playing;
-                        still_of(&self.art, link, STILL, hidden, window, cx)
-                    })
-                    .and_then(|look| picture(look, STILL, round_inside(cx)));
+                let still = at.still.as_ref().map(|link| {
+                    let hidden = self.hides_unseen && !at.watched && !playing;
+                    still_of(&self.art, link, STILL, hidden, window, cx)
+                });
                 let done = left
                     .as_ref()
                     .filter(|left| left.video == at.id && left.at > 0.0)
@@ -547,14 +532,7 @@ impl Watch {
                     .when(!out, |row| row.opacity(0.5))
                     .hover(|s| s.bg(t.tint.color(0.07)))
                     .child(
-                        div()
-                            .relative()
-                            .flex_none()
-                            .w(STILL.width)
-                            .h(STILL.height)
-                            .rounded(round_inside(cx))
-                            .bg(t.tint.color(0.07))
-                            .children(still)
+                        still_box("still", still, STILL, cx)
                             .children(done.map(|done| progress(done, 8.0, cx)))
                             .when(at.watched, |still| {
                                 still.child(tick().top(px(4.0)).right(px(4.0)))
@@ -642,5 +620,19 @@ impl Watch {
                     ),
             );
         Some((head.into_any_element(), body.into_any_element()))
+    }
+}
+/// An episode's still over a film: where there's none, a tint of what's behind.
+fn still_box(id: &'static str, look: Option<Look>, area: Size<Pixels>, cx: &App) -> Div {
+    let corners = round_inside(cx);
+    let whole = div()
+        .relative()
+        .flex_none()
+        .w(area.width)
+        .h(area.height)
+        .rounded(corners);
+    match look.filter(|look| !matches!(look, Look::Missing)) {
+        Some(look) => whole.child(waits::picture(id, look, area, corners, cx)),
+        None => whole.bg(cx.theme().tokens.tint.color(0.07)),
     }
 }

@@ -2,31 +2,31 @@
 
 use std::{collections::HashMap, ops::Range};
 
-use bridge::{Field, Lead, Resume, Row, RowState, Rows, Shape, Title, keep_ready};
+use bridge::{Field, Lead, Resume, Row, RowState, Rows, Title, keep_ready};
 use gpui::{
-    AnyElement, App, Context, Entity, EventEmitter, FontWeight, IntoElement, Pixels, ScrollHandle,
-    SharedString, Window, div, prelude::*, px,
+    AnyElement, App, Context, Div, Entity, EventEmitter, FontWeight, IntoElement, Pixels,
+    ScrollHandle, SharedString, Window, div, prelude::*, px,
 };
 use zen::{
-    ActiveTheme, Button, ButtonSize, ButtonVariant, EmptyState, Icon, ScrollArea, Skeleton,
-    TextSize, ZenTextExt, virtual_rows,
+    ActiveTheme, Button, ButtonSize, ButtonVariant, EmptyState, Icon, ScrollArea, TextSize,
+    ZenTextExt, virtual_rows,
 };
 
 use crate::{
     art::Art,
     buttons::alone,
     card::{self, Card, episode, still},
-    look::{MARGIN, TOP, round},
+    look::{MARGIN, TOP},
     menus::What,
     people::Follows,
+    remembered::{Shapes, change_habits, habits},
     shared::{Drawn, Page, Section, Shared, Wants},
-    shelf::{GAP, Shelf},
+    shelf::Shelf,
     spotlight::{Spotlight, height},
+    waits,
 };
 
 const HEAD: f32 = 44.0;
-/// How high it stands, that some of the addons had trouble.
-const NOTE: f32 = 56.0;
 
 fn row_height() -> f32 {
     HEAD + card::height() + 32.0
@@ -48,8 +48,6 @@ pub struct Board {
     pub spotlight: Spotlight,
     /// The catalogs that the spotlight is from have their row too.
     repeats: bool,
-    /// It says over the rows that some didn't come.
-    noted: bool,
 }
 
 /// A row of Board: one of Trakt's, which come first, or an addon's.
@@ -142,6 +140,7 @@ pub struct BoardPage {
     pub board: Board,
     /// Trakt's rows, which come first.
     trakts: Vec<Row>,
+    shapes: Shapes,
 }
 
 impl EventEmitter<Wants> for BoardPage {}
@@ -162,12 +161,14 @@ impl BoardPage {
             shared: shared.clone(),
             board: Board::default(),
             trakts: vec![],
+            shapes: habits(&shared.bridge).shapes,
         }
     }
 
     /// For somebody else's rows.
     pub fn begin_again(&mut self) {
         self.board = Board::default();
+        self.shapes = habits(&self.shared.bridge).shapes;
     }
 
     pub fn read(&mut self, cx: &App) {
@@ -181,6 +182,11 @@ impl BoardPage {
         self.board.repeats = repeats;
         self.board.spotlight.read(&self.shared.bridge);
         self.board.rows = keep_ready(&self.board.rows, rows);
+        if self.shapes.learn(&self.board.rows) {
+            change_habits(&self.shared.bridge, |habits| {
+                habits.shapes = self.shapes.clone();
+            });
+        }
         let seen = |title: &Title| {
             let left = self.shared.bridge.read(|model| model.left(title));
             left.and_then(|left| left.when)
@@ -276,6 +282,31 @@ impl BoardPage {
             }))
     }
 
+    /// Which addons had trouble, and a way to ask them again. It stands at the end of the first
+    /// heading there is, where it moves nothing when it comes.
+    fn trouble(&self, cx: &mut Context<Self>) -> Option<Div> {
+        let (names, why) = self.board.silent()?;
+        let muted = cx.theme().tokens.muted_foreground.color(1.0);
+        Some(
+            div()
+                .flex_1()
+                .min_w_0()
+                .flex()
+                .items_center()
+                .justify_end()
+                .gap(px(8.0))
+                .child(
+                    div()
+                        .min_w_0()
+                        .truncate()
+                        .text(TextSize::Sm)
+                        .text_color(muted)
+                        .child(format!("{}. {why}", silence(&names))),
+                )
+                .child(self.board_again(cx).flex_none()),
+        )
+    }
+
     fn resume_row(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         if self.board.resumes.is_empty() {
             return None;
@@ -310,10 +341,11 @@ impl BoardPage {
             window,
             cx,
         );
+        let trouble = self.trouble(cx);
         Some(
             div()
                 .pb(px(32.0))
-                .child(head("Continue watching", "", cx))
+                .child(head("Continue watching", "", cx).children(trouble))
                 .child(row)
                 .into_any_element(),
         )
@@ -322,6 +354,8 @@ impl BoardPage {
     fn board_row(
         &mut self,
         which: Which,
+        // What's said at the end of its heading.
+        trouble: Option<Div>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -362,31 +396,36 @@ impl BoardPage {
                     .into_any_element()
             }
             RowState::Failed(_) | RowState::Waiting | RowState::Loading => {
-                waiting(&format!("wait-{at}"), cx)
+                let shape = self.shapes.of(row);
+                let size = (card::width(shape), card::height());
+                waits::shelf(&format!("wait-{at}"), size, window, cx).into_any_element()
             }
         };
+        // Only an addon's has more than the row does.
+        let all = matches!(which, Which::Addon(_)).then(|| {
+            // Its words end where the row does.
+            div().ml_auto().mr(px(-12.0)).flex_none().child(
+                Button::new(SharedString::from(format!("see-all-{at}")))
+                    .variant(ButtonVariant::Ghost)
+                    .size(ButtonSize::Sm)
+                    .label(format!("See all of {}", row.name))
+                    .child("See all")
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        let bridge = &this.shared.bridge;
+                        let place = bridge.read(|model| model.place_of_row(&key));
+                        if let Some(place) = place {
+                            cx.emit(Wants::LookAt(place));
+                        }
+                    })),
+            )
+        });
         div()
             .h(px(row_height()))
-            .child(head(row.name.clone(), row.addon.clone(), cx).children(
-                // Only an addon's has more than the row does.
-                matches!(which, Which::Addon(_)).then(|| {
-                    // Its words end where the row does.
-                    div().flex_1().mr(px(-12.0)).flex().justify_end().child(
-                        Button::new(SharedString::from(format!("see-all-{at}")))
-                            .variant(ButtonVariant::Ghost)
-                            .size(ButtonSize::Sm)
-                            .label(format!("See all of {}", row.name))
-                            .child("See all")
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                let bridge = &this.shared.bridge;
-                                let place = bridge.read(|model| model.place_of_row(&key));
-                                if let Some(place) = place {
-                                    cx.emit(Wants::LookAt(place));
-                                }
-                            })),
-                    )
-                }),
-            ))
+            .child(
+                head(row.name.clone(), row.addon.clone(), cx)
+                    .children(trouble)
+                    .children(all),
+            )
             .child(body)
             .into_any_element()
     }
@@ -411,33 +450,10 @@ impl Drawn for BoardPage {
             return self.nothing(cx);
         }
         let resumes = self.resume_row(window, cx);
-        let silent = self.board.silent().map(|(names, why)| {
-            div()
-                .h(px(NOTE))
-                .px(px(MARGIN))
-                .flex()
-                .items_start()
-                .gap(px(12.0))
-                .child(
-                    div()
-                        .min_w_0()
-                        .pt(px(6.0))
-                        .truncate()
-                        .text(TextSize::Sm)
-                        .text_color(cx.theme().tokens.muted_foreground.color(1.0))
-                        .child(format!("{}. {why}", silence(&names))),
-                )
-                .child(self.board_again(cx))
-        });
-        // It comes and goes over what's being looked at, which stays where it is.
-        if self.board.noted != silent.is_some() {
-            self.board.noted = silent.is_some();
-            let mut to = self.board.scroll.offset();
-            if to.y < -window.viewport_size().height {
-                to.y += px(if self.board.noted { -NOTE } else { NOTE });
-                self.board.scroll.set_offset(to);
-            }
-        }
+        let mut trouble = self.trouble(cx).filter(|_| resumes.is_none());
+        // Under a spotlight alone there's no heading for it.
+        let itself = trouble.take_if(|_| shown.is_empty());
+        let itself = itself.map(|trouble| div().px(px(MARGIN)).flex().child(trouble));
         let rows = virtual_rows(&self.board.scroll, shown.len(), px(row_height()), window);
         // They begin under the spotlight, so some more of those that have just gone still show.
         let over = spotlight.as_ref().map_or(px(0.0), |_| height(window));
@@ -461,7 +477,10 @@ impl Drawn for BoardPage {
             shelves.filter(|(key, _)| !key.is_empty() && !near.iter().any(|near| near == key));
         let away = far.find_map(|(_, shelf)| shelf.away(window));
         let drawn: Vec<_> = range
-            .map(|at| self.board_row(shown[at], window, cx))
+            .map(|at| {
+                let trouble = trouble.take_if(|_| at == 0);
+                self.board_row(shown[at], trouble, window, cx)
+            })
             .collect();
         let edge = self.spotlight_edge(window, cx);
         let page = ScrollArea::new("board")
@@ -473,7 +492,7 @@ impl Drawn for BoardPage {
                     .pb(self.shared.now.foot())
                     .children(spotlight.map(|spotlight| div().pb(px(20.0)).child(spotlight)))
                     .children(resumes)
-                    .children(silent)
+                    .children(itself)
                     .children(away)
                     .child(div().h(px(row_height()) * before as f32))
                     .children(drawn)
@@ -532,23 +551,6 @@ fn left(resume: &Resume) -> String {
     parts.join(" · ")
 }
 
-/// A row of nothing yet, in the shape of what's coming.
-fn waiting(id: &str, cx: &gpui::App) -> AnyElement {
-    div()
-        .px(px(MARGIN))
-        .flex()
-        .gap(px(GAP))
-        .overflow_hidden()
-        .children((0..12).map(|n| {
-            Skeleton::new(SharedString::from(format!("{id}-{n}")))
-                .flex_none()
-                .w(px(card::width(Shape::Poster)))
-                .h(px(card::height()))
-                .rounded(round(cx))
-        }))
-        .into_any_element()
-}
-
 pub fn head(
     name: impl Into<SharedString>,
     from: impl Into<SharedString>,
@@ -577,13 +579,14 @@ pub fn head(
 
 #[cfg(test)]
 mod tests {
-    use bridge::Resume;
-    use gpui::TestAppContext;
+    use bridge::{Resume, Row, RowState, Shape, Title};
+    use gpui::{TestAppContext, px};
 
     use super::{BoardPage, Lacks};
     use crate::{
+        card,
         shared::{Page, Wants},
-        stage::Stage,
+        stage::{self, Stage},
     };
 
     #[test]
@@ -623,5 +626,76 @@ mod tests {
         // There for a new episode alone.
         assert_eq!(super::left(&resume(0.0, None, 1)), "New episode");
         assert_eq!(super::left(&resume(0.0, None, 0)), "Next: S2 E5");
+    }
+
+    #[gpui::test]
+    fn a_row_waits_in_the_shape_it_will_have(cx: &mut TestAppContext) {
+        let row = |state| Row {
+            key: "a".into(),
+            name: "Popular".into(),
+            addon: "Cinema One".into(),
+            state,
+            short: false,
+            more: false,
+        };
+        let titles = |shape| {
+            let title = |at| Title {
+                shape,
+                ..stage::title(&format!("tt{at}"), "movie", "Paper Harbour")
+            };
+            RowState::Ready((0..40).map(title).collect())
+        };
+        let mut stage = Stage::new(cx, |shared, _, _| BoardPage::new(shared));
+        for (shape, scale) in [
+            (Shape::Poster, 70),
+            (Shape::Poster, 100),
+            (Shape::Landscape, 100),
+            (Shape::Square, 130),
+        ] {
+            card::set_scale(scale);
+            for wide in [2560.0, 720.0] {
+                stage.resize(wide);
+                // Once it was there its shape is known.
+                let ready = vec![row(titles(shape))];
+                stage.change(|page, _, _| {
+                    page.shapes.learn(&ready);
+                    page.board.rows = ready;
+                });
+                let there = stage.places(&["0-0", "0-1", "0-2"][..2]);
+                let (one, next) = (there[0], there[1]);
+                stage.change(|page, _, _| page.board.rows = vec![row(RowState::Loading)]);
+                assert_eq!(stage.places(&["wait-0-0", "wait-0-1"]), there, "{shape:?}");
+                // To the end of the window, and no more than one past it.
+                let step = next.left() - one.left();
+                let last = ((px(wide) - one.left()) / step).ceil().max(1.0) as usize - 1;
+                let name = |at: usize| &*format!("wait-0-{at}").leak();
+                assert!(stage.place(name(last)).is_some(), "{shape:?} at {wide}");
+                assert!(stage.place(name(last + 2)).is_none(), "{shape:?} at {wide}");
+            }
+        }
+        card::set_scale(100);
+    }
+
+    #[gpui::test]
+    fn an_addon_that_had_trouble_moves_no_row(cx: &mut TestAppContext) {
+        let row = |key: &str, state| Row {
+            key: key.into(),
+            name: "Popular".into(),
+            addon: "Cinema One".into(),
+            state,
+            short: false,
+            more: false,
+        };
+        let mut stage = Stage::new(cx, |shared, _, _| BoardPage::new(shared));
+        let put = |stage: &mut Stage<BoardPage>, last| {
+            let title = stage::title("tt1", "movie", "Paper Harbour");
+            let first = RowState::Ready(vec![title]);
+            stage.change(|page, _, _| page.board.rows = vec![row("a", first), row("b", last)]);
+            stage.places(&["0-0"])
+        };
+        let before = put(&mut stage, RowState::Loading);
+        assert!(stage.place("board-again").is_none());
+        assert_eq!(put(&mut stage, RowState::Failed("Gone.".into())), before);
+        assert!(stage.place("board-again").is_some());
     }
 }

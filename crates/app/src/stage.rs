@@ -13,9 +13,9 @@ use std::{
 use bridge::{Bridge, Change, Title};
 use futures::channel::mpsc::UnboundedReceiver;
 use gpui::{
-    AppContext, Bounds, Context, Entity, EventEmitter, IntoElement, KeyUpEvent, Keystroke,
-    ParentElement, Pixels, Render, Styled, TestAppContext, VisualTestContext, Window, div, px,
-    size,
+    AnyElement, App, AppContext, Bounds, Context, Entity, EventEmitter, IntoElement, KeyUpEvent,
+    Keystroke, ParentElement, Pixels, Render, Styled, TestAppContext, VisualTestContext, Window,
+    div, px, size,
 };
 use serde_json::{Value, json};
 
@@ -73,6 +73,19 @@ impl<P: Drawn> Render for Alone<P> {
     }
 }
 
+type Draws = dyn FnMut(&mut Window, &mut App) -> AnyElement;
+
+/// For what's part of several pages: a page with nothing else on it.
+pub struct Only(pub Box<Draws>);
+
+impl EventEmitter<Wants> for Only {}
+
+impl Drawn for Only {
+    fn draw(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        (self.0)(window, cx)
+    }
+}
+
 /// A page on its stage.
 pub struct Stage<P> {
     pub page: Entity<P>,
@@ -125,6 +138,12 @@ impl<P: Drawn + EventEmitter<Wants>> Stage<P> {
     /// Where the button with this id is.
     pub fn place(&mut self, id: &'static str) -> Option<Bounds<Pixels>> {
         self.cx.debug_bounds(id)
+    }
+
+    /// Where each of these is, all of which have to be there.
+    pub fn places(&mut self, ids: &[&'static str]) -> Vec<Bounds<Pixels>> {
+        let place = |id| self.place(id).unwrap_or_else(|| panic!("{id} isn't there"));
+        ids.iter().copied().map(place).collect()
     }
 
     pub fn resize(&mut self, wide: f32) {

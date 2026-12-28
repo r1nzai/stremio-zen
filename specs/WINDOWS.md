@@ -213,6 +213,9 @@ Each line is something only the PC can tell. Write what you see beside it, or ju
 - [ ] Minimize, maximize and close work by the mouse as before, with snap layouts on maximize. With Narrator on, each says its name.
 - [ ] During an update, the ring in the title bar has a round glow and no square.
 
+**While it loads** (0.22.3)
+- [ ] Board, a title's page, Search and Addons: what stands in turns into the real thing without anything moving. If something still jumps, a screenshot of just before it says which.
+
 **Windows' media panel** (0.18.0)
 - [ ] While something plays, the panel over the volume shows the title, the episode and the poster. The keyboard's media keys pause, play and change the episode, also from another program.
 - [ ] With an NVIDIA RTX card: Settings, Playback, *Upscale with NVIDIA RTX*, then a 1080p film. `log.txt` has no complaint about `d3d11vpp`, and the picture is as smooth as before.

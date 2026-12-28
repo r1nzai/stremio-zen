@@ -1,7 +1,9 @@
 //! What's as it was left the next time the app starts, beyond what's chosen for one title. Which
 //! things are, and which aren't, is in `specs/design.md`.
 
-use bridge::Bridge;
+use std::collections::BTreeMap;
+
+use bridge::{Bridge, Row, RowState, Shape};
 use gpui::{App, Bounds, DisplayId, Pixels, Size, Window, WindowBounds, bounds, point, px, size};
 use serde::{Deserialize, Serialize};
 
@@ -63,6 +65,40 @@ pub struct Habits {
     pub lines: Option<String>,
     /// The spotlight was put on Board once. From then on it's as they leave it.
     pub knows_spotlight: bool,
+    pub shapes: Shapes,
+}
+
+/// The rows of Board whose pictures aren't posters, by their names: what stands in for a row has
+/// its shape before any of it is there.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct Shapes(BTreeMap<String, Shape>);
+
+impl Shapes {
+    /// Not by its key, which can hold an addon's link, and that a password.
+    fn name(row: &Row) -> String {
+        format!("{} · {}", row.addon, row.name)
+    }
+
+    pub fn of(&self, row: &Row) -> Shape {
+        self.0.get(&Self::name(row)).copied().unwrap_or_default()
+    }
+
+    /// Takes note of the shapes of those that are there. Whether any is another than it was.
+    pub fn learn(&mut self, rows: &[Row]) -> bool {
+        let before = self.0.clone();
+        for row in rows {
+            let RowState::Ready(titles) = &row.state else {
+                continue;
+            };
+            match titles.first().map(|title| title.shape) {
+                Some(Shape::Poster) => self.0.remove(&Self::name(row)),
+                Some(shape) => self.0.insert(Self::name(row), shape),
+                None => None,
+            };
+        }
+        self.0 != before
+    }
 }
 
 pub fn habits(bridge: &Bridge) -> Habits {

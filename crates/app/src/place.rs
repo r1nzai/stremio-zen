@@ -12,13 +12,14 @@ use gpui::{
 };
 use zen::{
     ActiveTheme, Card, CardHeader, CardTitle, Icon, IconName, Input, PageHeader, PageTransition,
-    Pill, Pills, ScrollArea, SideNav, SideNavGroup, SideNavLink, TextSize, ZenTextExt,
+    Pill, Pills, ScrollArea, SideNav, SideNavGroup, SideNavLink, Skeleton, TextSize, ZenTextExt,
 };
 
 use crate::{
     look::{MARGIN, TOP},
     now::{Now, Page, Section, Wants},
     tastes::Setting,
+    waits,
 };
 
 /// With this much width the ways stand beside the page; with less, over it.
@@ -320,11 +321,47 @@ pub fn titled(name: impl Into<SharedString>) -> Card {
 }
 
 pub fn lines(settings: Vec<Setting>, cx: &App) -> gpui::Div {
-    let t = cx.theme().tokens;
-    let muted = t.muted_foreground.color(1.0);
+    let muted = cx.theme().tokens.muted_foreground.color(1.0);
+    let settings = settings.into_iter().map(|setting| {
+        let words = div()
+            .child(div().font_weight(FontWeight::MEDIUM).child(setting.name))
+            .children(setting.says.map(|says| {
+                div()
+                    .pt(px(2.0))
+                    .text(TextSize::Sm)
+                    .text_color(muted)
+                    .child(says)
+            }));
+        (words, setting.control)
+    });
+    laid(settings.collect(), cx)
+}
+
+/// In place of so many settings that are on or off, whose names aren't known yet.
+pub fn waiting(id: &str, count: usize, cx: &App) -> gpui::Div {
+    let settings = (0..count).map(|at| {
+        let name = SharedString::from(format!("{id}-{at}"));
+        let some = 90.0 + (at * 41 % 90) as f32;
+        let words = waits::words(name.clone(), some, waits::BODY);
+        (words, switch_waits(format!("{name}-switch")))
+    });
+    laid(settings.collect(), cx)
+}
+
+/// In place of what a setting is switched with.
+pub fn switch_waits(id: impl Into<SharedString>) -> AnyElement {
+    let switch = Skeleton::new(id.into()).rounded_full();
+    switch.w(px(44.0)).h(px(24.0)).into_any_element()
+}
+
+/// Each with its words and what sets it.
+fn laid(settings: Vec<(gpui::Div, AnyElement)>, cx: &App) -> gpui::Div {
+    let line = cx.theme().tokens.tint.color(0.06);
     let last = settings.len().saturating_sub(1);
-    let rows = settings.into_iter().enumerate().map(|(at, setting)| {
+    let rows = settings.into_iter().enumerate();
+    div().children(rows.map(|(at, (words, control))| {
         div()
+            .debug_selector(|| "setting".into())
             .min_h(px(if at == last { 50.0 } else { 60.0 }))
             .py(px(10.0))
             .when(at == last, |row| row.pb_0())
@@ -332,25 +369,10 @@ pub fn lines(settings: Vec<Setting>, cx: &App) -> gpui::Div {
             .items_center()
             .justify_between()
             .gap(px(20.0))
-            .when(at > 0, |row| {
-                row.border_t_1().border_color(t.tint.color(0.06))
-            })
-            .child(
-                div()
-                    .min_w_0()
-                    .flex_1()
-                    .child(div().font_weight(FontWeight::MEDIUM).child(setting.name))
-                    .children(setting.says.map(|says| {
-                        div()
-                            .pt(px(2.0))
-                            .text(TextSize::Sm)
-                            .text_color(muted)
-                            .child(says)
-                    })),
-            )
-            .child(div().flex_none().child(setting.control))
-    });
-    div().children(rows)
+            .when(at > 0, |row| row.border_t_1().border_color(line))
+            .child(words.min_w_0().flex_1())
+            .child(div().flex_none().child(control))
+    }))
 }
 
 /// What's round the page that shows.
@@ -562,6 +584,7 @@ impl Places {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::stage::{Only, Stage};
 
     #[test]
     fn as_many_columns_as_there_is_room_and_cards_for() {
@@ -579,5 +602,30 @@ mod tests {
         assert_eq!(share(&[300.0, 100.0, 100.0, 100.0], 2), [0, 1, 1, 1]);
         assert_eq!(share(&[100.0, 100.0, 100.0, 100.0], 3), [0, 1, 2, 0]);
         assert_eq!(share(&[100.0, 100.0], 1), [0, 0]);
+    }
+
+    #[gpui::test]
+    fn settings_come_where_something_stood_for_them(cx: &mut gpui::TestAppContext) {
+        let waits = Rc::new(std::cell::Cell::new(true));
+        let asked = waits.clone();
+        let mut stage = Stage::new(cx, move |_, _, _| {
+            Only(Box::new(move |_, cx| {
+                let list = if asked.get() {
+                    waiting("some", 7, cx)
+                } else {
+                    let one = |at: usize| {
+                        let switch = zen::Toggle::new(("switch", at));
+                        Setting::new(format!("Setting {at}"), switch)
+                    };
+                    lines((0..7).map(one).collect(), cx)
+                };
+                let list = list.debug_selector(|| "list".into());
+                div().w(px(500.0)).child(list).into_any_element()
+            }))
+        });
+        let before = stage.places(&["list", "setting"]);
+        waits.set(false);
+        stage.change(|_, _, cx| cx.notify());
+        assert_eq!(stage.places(&["list", "setting"]), before);
     }
 }

@@ -28,6 +28,7 @@ use crate::{
     people::named,
     shared::{Page, Wants},
     title::lettering,
+    waits,
 };
 
 /// How long each is there.
@@ -46,6 +47,8 @@ const GONE: f32 = 0.35;
 const SLIDE: f32 = 96.0;
 const NAME: f32 = 88.0;
 const WORDS: f32 = 560.0;
+/// Of what it's about.
+const LINE: f32 = 22.0;
 
 /// From one to the next.
 #[derive(Clone, Copy)]
@@ -233,25 +236,69 @@ fn into_the_rows(cx: &App) -> Div {
     ))
 }
 
-/// Its place while addons are asked, so that the rows don't jump once it's here.
-fn awaited(tall: Pixels) -> AnyElement {
-    let line = |n: usize, wide: f32, high: f32| {
-        Skeleton::new(("spotlight-awaited", n))
-            .w(px(wide))
-            .h(px(high))
-    };
+/// A name at the foot of its box, the facts under it and two lines of what it's about, of which
+/// there's room for both also where there's one: names don't go up and down from one to the next.
+fn words_laid(name: impl IntoElement, facts: Div, about: Div) -> Div {
     div()
-        .h(tall)
-        .px(px(MARGIN))
-        .pb(px(32.0))
         .flex()
         .flex_col()
-        .justify_end()
-        .gap(px(16.0))
-        .child(line(0, 320.0, 48.0))
-        .child(line(1, 220.0, 16.0))
-        .child(line(2, 460.0, 16.0))
-        .child(line(3, 240.0, 44.0))
+        .gap(px(12.0))
+        .child(
+            div()
+                .h(px(NAME))
+                .debug_selector(|| "spotlight-name".into())
+                .flex()
+                .flex_col()
+                .justify_end()
+                .items_start()
+                .child(name),
+        )
+        .child(
+            facts
+                .h(px(20.0))
+                .debug_selector(|| "spotlight-facts".into()),
+        )
+        .child(
+            about
+                .h(px(2.0 * LINE))
+                .debug_selector(|| "spotlight-about".into()),
+        )
+}
+
+/// Where the words are, and the buttons under them.
+fn laid(words: impl IntoElement, ways: Div) -> Div {
+    div()
+        .absolute()
+        .left(px(MARGIN))
+        .bottom(px(32.0))
+        .w(px(WORDS))
+        .max_w(gpui::relative(0.8))
+        .child(words)
+        .child(ways.mt(px(16.0)).flex().items_center().gap(px(8.0)))
+}
+
+/// Its place while addons are asked, so that the rows don't jump once it's here. What turns it
+/// isn't there yet: whether there's more than one isn't known.
+fn awaited(tall: Pixels) -> AnyElement {
+    let name = Skeleton::new("spotlight-name").w(px(320.0)).h(px(40.0));
+    let about = [500.0, 380.0].into_iter().enumerate();
+    let about = about.map(|(at, wide)| waits::words(("spotlight-about", at), wide, LINE));
+    let button = |id: &'static str, wide: f32| {
+        let button = Skeleton::new(id).w(px(wide)).h(px(44.0));
+        div().debug_selector(move || id.into()).child(button)
+    };
+    let words = words_laid(
+        name,
+        div().child(waits::words("spotlight-facts", 200.0, 20.0)),
+        div().children(about),
+    );
+    let ways = div()
+        .child(button("spotlight-plays", 118.0))
+        .child(button("spotlight-opens", 84.0));
+    div()
+        .relative()
+        .h(tall)
+        .child(laid(words, ways))
         .into_any_element()
 }
 
@@ -262,7 +309,8 @@ fn lettering_of(
     cx: &mut Context<BoardPage>,
 ) -> AnyElement {
     let area = size(px(380.0), px(NAME));
-    lettering(art, one.logo.as_ref(), &one.title.name, area, window, cx)
+    let (logo, name) = (one.logo.as_ref(), &one.title.name);
+    lettering(art, logo, name, false, area, window, cx)
 }
 
 impl BoardPage {
@@ -512,24 +560,11 @@ impl BoardPage {
         };
         let words = self.words(&all[spot.at], true, window, cx).opacity(seen);
         let before = before.map(|(one, seen)| self.words(one, false, window, cx).opacity(seen));
-        div()
-            .absolute()
-            .left(px(MARGIN))
-            .bottom(px(32.0))
-            .w(px(WORDS))
-            .max_w(gpui::relative(0.8))
-            .child(noted(&spot.words))
-            .child(
-                div()
-                    .relative()
-                    .child(words)
-                    .children(before.map(|words| words.absolute().left_0().right_0().bottom_0())),
-            )
-            .child(
-                div()
-                    .pt(px(16.0))
-                    .child(self.spotlight_ways(&all[spot.at], cx)),
-            )
+        let words = div()
+            .relative()
+            .child(words)
+            .children(before.map(|words| words.absolute().left_0().right_0().bottom_0()));
+        laid(words, self.spotlight_ways(&all[spot.at], cx)).child(noted(&spot.words))
     }
 
     /// The name, the facts and what it's about. While it makes way its genres lead nowhere.
@@ -553,41 +588,28 @@ impl BoardPage {
             .into_iter()
             .enumerate()
             .flat_map(|(at, fact)| (at > 0).then(dot).into_iter().chain([fact]));
-        div()
-            .flex()
-            .flex_col()
-            .gap(px(12.0))
-            .child(
-                div()
-                    .h(px(NAME))
-                    .flex()
-                    .flex_col()
-                    .justify_end()
-                    .items_start()
-                    .child(lettering_of(&self.shared.art, one, window, cx)),
-            )
-            .child(
-                div()
-                    .h(px(20.0))
-                    .flex()
-                    .flex_wrap()
-                    .overflow_hidden()
-                    .gap_x(px(8.0))
-                    .text(TextSize::Sm)
-                    .text_color(t.muted_foreground.color(1.0))
-                    .children(facts),
-            )
-            .children(title.about.clone().map(|about| {
+        words_laid(
+            lettering_of(&self.shared.art, one, window, cx),
+            div()
+                .flex()
+                .flex_wrap()
+                .overflow_hidden()
+                .gap_x(px(8.0))
+                .text(TextSize::Sm)
+                .text_color(t.muted_foreground.color(1.0))
+                .children(facts),
+            div().children(title.about.clone().map(|about| {
                 div()
                     .text(TextSize::Sm)
-                    .line_height(px(22.0))
+                    .line_height(px(LINE))
                     .text_color(t.foreground.color(0.82))
                     .lines(2)
                     .child(about)
-            }))
+            })),
+        )
     }
 
-    fn spotlight_ways(&self, one: &Highlight, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    fn spotlight_ways(&self, one: &Highlight, cx: &mut Context<Self>) -> Div {
         let (plays, opens) = (one.title.clone(), one.title.clone());
         let mut watch = Button::new("spotlight-plays")
             .size(ButtonSize::Lg)
@@ -600,9 +622,6 @@ impl BoardPage {
             watch = watch.focus_handle(focus);
         }
         div()
-            .flex()
-            .items_center()
-            .gap(px(8.0))
             .child(watch)
             .child(
                 Button::new("spotlight-opens")
@@ -655,7 +674,10 @@ impl BoardPage {
 
 #[cfg(test)]
 mod tests {
+    use bridge::Title;
+
     use super::*;
+    use crate::stage::{self, Stage};
 
     #[test]
     fn a_fade_waits_for_the_next_picture_but_not_for_long() {
@@ -694,5 +716,50 @@ mod tests {
             .collect();
         assert_eq!(all, [1, 2, 3, 2, 1, 0, 1]);
         assert_eq!(next(0, 1, false).0, 0);
+    }
+
+    #[gpui::test]
+    fn what_stands_in_is_where_the_words_come(cx: &mut gpui::TestAppContext) {
+        let one = |about: &str| Highlight {
+            title: Title {
+                about: Some(about.into()),
+                ..stage::title("tt1", "movie", "Paper Harbour")
+            },
+            backdrop: "http://127.0.0.1:1/wide.png".parse().unwrap(),
+            logo: None,
+            runtime: None,
+            genres: vec![],
+            trailer: None,
+            row: String::new(),
+        };
+        let mut stage = Stage::new(cx, |shared, _, _| BoardPage::new(shared));
+        let parts = [
+            "spotlight-name",
+            "spotlight-facts",
+            "spotlight-about",
+            "spotlight-plays",
+            "spotlight-opens",
+        ];
+        for wide in [2560.0, 1600.0, 720.0] {
+            stage.resize(wide);
+            stage.change(|page, _, _| page.board.spotlight.shown = Highlights::Waiting);
+            let waits = stage.places(&parts);
+            for about in ["One line.", &"Many words. ".repeat(40)] {
+                let all = Highlights::Ready(vec![one(about)], String::new());
+                stage.change(|page, _, _| page.board.spotlight.shown = all);
+                let there = stage.places(&parts);
+                for (n, part) in parts.iter().enumerate() {
+                    let (waits, there) = (waits[n], there[n]);
+                    assert_eq!(waits.origin.y, there.origin.y, "{part} at {wide}");
+                    assert_eq!(waits.size.height, there.size.height, "{part} at {wide}");
+                    // A button is as wide as its word, which is measured and not known.
+                    let off = [waits.left() - there.left(), waits.right() - there.right()];
+                    assert!(
+                        off.iter().all(|off| off.abs() <= px(4.0)),
+                        "{part}: {off:?}"
+                    );
+                }
+            }
+        }
     }
 }

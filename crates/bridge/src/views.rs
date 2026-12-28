@@ -4,6 +4,7 @@ use std::collections::HashMap;
 
 use chrono::{DateTime, Utc};
 use percent_encoding::percent_decode_str;
+use serde::{Deserialize, Serialize};
 use stremio_core::{
     models::{
         catalogs_with_extra::CatalogsWithExtra,
@@ -83,7 +84,7 @@ impl Title {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Shape {
     #[default]
     Poster,

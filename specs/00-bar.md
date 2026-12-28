@@ -51,7 +51,7 @@ A missing year matches only if exactly one other result has that name. Different
 - One process and one look, from title bar to player.
 - A screen you've seen is there at once when you go back, where you left it: its state is kept, not loaded again.
 - A poster grows into its Details page (GPUI view transitions exist in the fork), and Details' backdrop stays up as the player opens until the first frame replaces it.
-- Space is held for everything before it loads. Placeholders only after 150 ms, so quick answers never flash one.
+- Space is held for everything before it loads, and what stands in for it has its place and shape from the first frame ([design.md](design.md#while-it-loads)). What was seen before comes from disk, so there it hardly shows.
 - No spinner covers a page. Ever.
 
 **Check.** A screen recording at the display's rate of: start, scroll Board, open a title, play, close, back. No blank frame, no jump of anything already on screen, no lost scroll position (M4, M13, M17).

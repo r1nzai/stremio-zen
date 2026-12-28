@@ -127,7 +127,7 @@ Built in 0.15.0. In code: `aiostreams/src/config.rs`, `app/src/sources.rs`; `art
 
 **Settings, AIOStreams** changes what's set up at AIOStreams itself, so it counts for every device that uses it, the official app too. The page says so.
 
-- **Its password** is asked for once: the link of the addon has an encrypted form only, which `GET` and `PUT /api/v1/user` refuse (*confirmed* in its source). It's kept encrypted, and *Forget the password* deletes it. That has an Undo too (0.22.2), for as long as its message shows.
+- **Its password** is asked for once: the link of the addon has an encrypted form only, which `GET` and `PUT /api/v1/user` refuse (*confirmed* in its source). It's kept encrypted, with how many debrids and sources there were last, and *Forget the password* deletes it. That has an Undo too (0.22.2), for as long as its message shows.
 - **What can be changed**: each source (the addons inside AIOStreams) on or off, each debrid service on or off, only cached results, and which resolutions to leave out. Everything else is on AIOStreams' own page, a button away.
 - **Nothing is sent until Save**, and Undo takes it all back. Saving reads the configuration again first, changes only what was switched, and sends the whole back: another change made meanwhile stays, and so does what this app doesn't know.
 - AIOStreams checks every source when it's saved, which can take a while, and refuses all of it if one doesn't answer. What it says is shown, and the switches stay as they were set.

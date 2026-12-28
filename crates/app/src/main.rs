@@ -53,6 +53,7 @@ mod title;
 mod trakt;
 mod tray;
 mod update;
+mod waits;
 mod watch;
 mod who;
 mod zoom;

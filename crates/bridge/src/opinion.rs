@@ -18,6 +18,11 @@ pub enum Opinion {
 }
 
 impl AppModel {
+    /// Whether Stremio was asked for it and hasn't said.
+    pub fn is_asked_for_opinion(&self) -> bool {
+        matches!(self.meta_details.rating_info, Some(Loadable::Loading))
+    }
+
     /// Of the title that's open. None while Stremio hasn't said, or takes none for it.
     pub fn opinion(&self) -> Option<Opinion> {
         let Some(Loadable::Ready(info)) = &self.meta_details.rating_info else {
