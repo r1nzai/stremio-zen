@@ -65,6 +65,8 @@ pub enum Happened {
     Shrunk,
     /// It has the whole window again.
     Grown,
+    /// Its other releases are to be listed over the film.
+    Releases,
     /// It wants to change to this episode, once there's a release of it.
     Episode(String),
     /// This episode is likely to be wanted soon.
@@ -422,13 +424,12 @@ impl Watch {
         Some(&self.asked.keep.video)
     }
 
-    /// Where it is, and in how long a file.
-    pub fn time(&self) -> (f64, Option<f64>) {
-        (self.state.time, self.state.duration)
-    }
-
     pub fn is_closing(&self) -> bool {
         self.player.is_none()
+    }
+
+    pub fn has_failed(&self) -> bool {
+        matches!(self.state.phase, Phase::Failed(_))
     }
 
     pub fn is_paused(&self) -> bool {
@@ -627,9 +628,19 @@ impl Watch {
     /// The same once more, from where it is.
     pub fn once_more(&self) -> Asked {
         let mut asked = self.asked.clone();
-        (asked.media.start, asked.media.start_of) = self.time();
-        asked.media.start_rough = false;
+        self.goes_on_in(&mut asked.media);
         asked
+    }
+
+    /// Has another release of it start where this one is, or where it would have.
+    pub fn goes_on_in(&self, media: &mut Media) {
+        let (start, of, rough) = if self.first_picture.is_some() {
+            (self.state.time, self.state.duration, false)
+        } else {
+            let asked = &self.asked.media;
+            (asked.start, asked.start_of, asked.start_rough)
+        };
+        (media.start, media.start_of, media.start_rough) = (start, of, rough);
     }
 
     /// How much of it was seen, 0 to 1.

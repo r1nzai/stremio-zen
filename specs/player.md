@@ -164,6 +164,22 @@ The next episode, and the list of all, without leaving the player (asked for on 
 - [x] A stream that breaks off, and a notice in the place of a film: `player/tests/plays.rs`.
 - [ ] *PC:* the same release group follows, with real releases.
 
+## Other releases
+
+Since 0.22.0 another release can be chosen without leaving the film. In code: `app/src/others.rs`, and the rows of the title's page (`app/src/releases.rs`).
+
+- **The list** opens over the right of the picture, which plays on: the button beside *About it* at the top, or O. What's on is first and marked. All, Cached and 4K, as on the title's page and with the same choice kept. It's what was found for the title's page within the last 10 minutes, or it's asked for again.
+- **Picking one** goes on from the same second. It counts as the release that was chosen, as from the title's page ([aiostreams.md](aiostreams.md)). The next episode follows it.
+- **What isn't cached** has *Start caching* and doesn't play, as everywhere ([aiostreams.md](aiostreams.md#what-isnt-cached)).
+- **While one loads or when it doesn't play** the list is there too. *Choose another* opens it, where it closed the player until then. The one that failed says so. Whatever is picked then starts where the first would have: until 0.22.0 *Try again* began such a film at its start.
+- **No right-click menu there**, and no choice of one addon: those are on the title's page. A pasted link has no other releases, and no button.
+
+**Checks** (Linux, made-up addons)
+- [x] By O and by the button, picking one with the mouse, on from the same second, the new one marked. *In the app.*
+- [x] While it loads, after it failed, in a window of 900 x 640, and over a real picture. *In the app.*
+- [x] What the list shows, and in which order: a test in `releases.rs`.
+- [ ] *PC:* with real releases, and how long the change takes.
+
 ## Subtitles and audio
 
 Asked for on 2026-12-24: a subtitles menu better than the official app's, with auto sync and a delay to set, and a choice of sound tracks that can be found (its button was a music note that said nothing). Built in 0.8.0. In code: `app/src/watch/tracks.rs` (what's chosen, and when they show), `side.rs` and `playback.rs` (the panel), `crates/subtitles` (files, languages, fitting), `player/src/hear.rs`, `bridge/src/{offered,choices}.rs`.
@@ -318,6 +334,7 @@ Read through in stremio-web's player (*confirmed in its source*, 2026-12-24), so
 | Audio track | More: languages, channels and codec named, the choice kept | 0.8.0 |
 | Speed 0.25 to 2, hold Space or the mouse for 2 times | Same, the mouse since 0.18.0 | 0.8.0 |
 | Picture: fit, fill, stretch | Same | 0.8.0 |
+| Another release of what's on: back to its page, and on from there | More: from the player itself ([Other releases](#other-releases)) | 0.22.0 |
 | Copy the stream's link, playback information | Same, with what matters for debrid: codec, HDR, decoder, bitrate, dropped frames | 0.8.0 |
 | Skip intro, recap and credits (premium) | Same condition; chapters as well | 0.9.0 |
 | Media keys and Windows' media panel | Same: name, episode and picture, play, pause, previous and next ([below](#windows-media-panel)) | 0.18.0 |
@@ -369,6 +386,7 @@ Since 0.18.0, `app/src/watch/media.rs`. While something plays, Windows knows wha
 | V | Fit, fill, stretch |
 | N, P | Next episode, the one before |
 | E | The list of episodes |
+| O | The other releases |
 | I | What it's about, and who is in it |
 | Enter | Take what's offered on the picture: skip the intro or recap, the next episode |
 | F, double click | Fullscreen |
@@ -377,4 +395,4 @@ Since 0.18.0, `app/src/watch/media.rs`. While something plays, Windows knows wha
 | Ctrl+Space, Ctrl+Enter | Pause the small player, and go back to it, from any page |
 | Media keys | Play, pause, stop, previous, next, from any program |
 
-**When it won't play.** Say which part failed in plain words (link expired, server refused, format not supported, no network), and offer Try again and the next release by name.
+**When it won't play.** Say which part failed in plain words (link expired, server refused, format not supported, no network), and offer *Try again* and *Choose another*, which lists the others beside it.

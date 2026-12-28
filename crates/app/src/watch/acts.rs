@@ -335,6 +335,7 @@ impl Watch {
             "n" => self.go_next(cx),
             "p" => self.go_back_one(cx),
             "e" => self.toggle_episodes(cx),
+            "o" => self.toggle_releases(cx),
             "i" => self.toggle_about(cx),
             "s" => self.toggle_side(Side::Subtitles, cx),
             "a" => self.toggle_side(Side::Sound, cx),

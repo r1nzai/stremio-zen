@@ -6,7 +6,7 @@ use gpui::{AnyElement, Context, IntoElement, black, div, prelude::*, px};
 use player::{Chapter, Phase};
 use zen::{Button, ButtonSize, ButtonVariant, Icon, IconName};
 
-use super::{BAR, Watch, bar::ROUND_IT, side::PANEL};
+use super::{BAR, Watch, bar::ROUND_IT};
 use crate::look::{round, tint};
 
 /// The button shows by itself this long, and after that with the bar.
@@ -224,7 +224,7 @@ impl Watch {
 
     pub(super) fn skip_button(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let part = self.offered_skip()?;
-        let aside = if self.side.is_some() { PANEL } else { 0.0 };
+        let aside = self.aside();
         Some(
             div()
                 .id("skip")

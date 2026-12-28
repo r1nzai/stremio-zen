@@ -53,8 +53,17 @@ GPUI has its own executor. Work from tokio reaches it through a channel that a G
 
 ## The app's own crate
 
-- **`Root`** (`root.rs`) is the window: which page shows, how it was reached, and every page's state. Each page's file adds what draws and changes it to `Root`. That's simple and has its price ([review-whole.md](review-whole.md#architecture), A1).
-- **`Watch`** (`watch.rs`, `watch/`) is what plays, a view of its own. It tells `Root` what happened with events.
+Since 0.22.0 each page stands alone. Before, all of them were parts of one type that held everything's state.
+
+- **`Root`** (`root.rs`) is the window: which page shows, how it was reached, the keys, and what each page asks for. `frame.rs` is its title bar, `playing.rs` its way to the player and from one episode to the next, `called.rs` what a link from outside opens. No page knows it.
+- **A page** is an entity with its own state: `BoardPage`, `DiscoverPage`, `LibraryPage`, `CalendarPage`, `SearchPage`, `TitlePage`, `AccountPage`, `AddonsPage`, `SettingsPage` (with `SourcesPage` and `ProfilesPage` in it), `UpdatesPage`, `SpeedPage`, `WhoPage`. It draws itself (`Drawn`, or `HasSheet` for those with the column of pages at the left, `place.rs`), and says with an event what it can't do by itself: `Wants`, in `now.rs`, as to open a title or go to another page. `Root::does` does it.
+- **`Shared`** (`shared.rs`) is what every page is given: `bridge`, the pictures, and
+  - `Now` (`now.rs`): how things stand outside of a page. Who is here, which page shows, what plays. Only the window changes it.
+  - `Titles` (`menus.rs`): what's done with a title anywhere, its menu, and its marks, with *Undo*.
+  - `Trakt` (`trakt.rs`), which is a page of Settings too.
+  - `Finder` (`streams.rs`, `caching.rs`): releases of a film or an episode, and what a debrid service was asked to get. Whoever asks gets what's there at once, and hears `Says` when more comes.
+- **`Watch`** (`watch.rs`, `watch/`) is what plays, a view of its own. It tells `Root` what happened with events (`Happened`), and knows nothing of releases: the list of others over the film (`others.rs`) is made by `Root` and given to it.
+- **Tried alone**: `stage.rs` shows a page in a window of a test's own, on a made-up account. A test goes to a button with Tab, presses it and looks at what the page wants. What the keyboard can't reach fails there too.
 - **What needs neither**: `look.rs` (measures, corners, colours), `card.rs`, `grid.rs`, `shelf.rs` (posters, and rows and grids of them), `arrows.rs` (the arrow keys), `art.rs` (pictures).
 - **The keys** go from what has the focus outwards: a list, a slider or a grid takes its arrows first, then `Root::key` does the app's, and what's left of the arrows goes to the nearest thing that way ([browse.md](browse.md#with-the-keyboard)).
 

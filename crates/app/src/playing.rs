@@ -9,7 +9,8 @@ use zen::{Toast, Tone};
 
 use crate::{
     menus::What,
-    root::Root,
+    others::{self, Others},
+    root::{Root, heard},
     streams::Streams,
     title::{Played, say_instead},
     trakt::{Following, SETTLES},
@@ -100,6 +101,14 @@ impl Root {
                         this.read_titles(window, cx);
                     }
                     Happened::Grown => {}
+                    Happened::Releases => {
+                        let plays = watch.read(cx).asked().clone();
+                        let others = cx.new(|cx| Others::new(&this.shared, plays, cx));
+                        let others = heard(others, window, cx);
+                        watch.update(cx, |watch, cx| {
+                            watch.show_releases(others.into(), others::WIDE, cx);
+                        });
+                    }
                     Happened::Leads(lead) => this.follow(lead.clone(), window, cx),
                     Happened::Episode(video) => this.change_episode(video.clone(), window, cx),
                     Happened::Again => {

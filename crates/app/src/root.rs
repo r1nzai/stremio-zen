@@ -971,7 +971,7 @@ impl Root {
 }
 
 /// `entity`, whose wishes are done from now on.
-fn heard<E: EventEmitter<Wants>>(
+pub fn heard<E: EventEmitter<Wants>>(
     entity: Entity<E>,
     window: &Window,
     cx: &mut Context<Root>,

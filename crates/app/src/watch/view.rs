@@ -27,7 +27,13 @@ impl Watch {
         let another = Button::new("another")
             .child("Choose another")
             .when(broke, |b| b.variant(ButtonVariant::Outline))
-            .on_click(cx.listener(|this, _, window, cx| this.close(window, cx)));
+            .on_click(cx.listener(|this, _, window, cx| {
+                if this.asked.title.is_pasted() {
+                    this.close(window, cx);
+                } else {
+                    this.toggle_releases(cx);
+                }
+            }));
         let ways = match failure {
             Failure::Broke => vec![again, another],
             // The same notice would come again.
@@ -174,6 +180,14 @@ impl Render for Watch {
                                     .child(self.asked.about.clone()),
                             ),
                     )
+                    .children((!self.asked.title.is_pasted()).then(|| {
+                        let icon = Icon::path("releases.svg");
+                        let button = icon_button("others", "Other releases", icon)
+                            .color(ink())
+                            .focusable(false)
+                            .on_click(cx.listener(|this, _, _, cx| this.toggle_releases(cx)));
+                        hint("others", "Other releases (O)", button)
+                    }))
                     .children(self.series.is_some().then(|| {
                         let button = icon_button("about", "About it", Icon::path("info.svg"))
                             .color(ink())

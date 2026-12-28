@@ -291,15 +291,18 @@ impl Finder {
         };
     }
 
-    /// Has the debrid service get `stream`, also when it was asked before without a sign of it.
-    /// `data` is all that was found with it.
+    /// Has the debrid service get the release at `at` in `data`, also when it was asked before
+    /// without a sign of it.
     pub fn start_caching(
         &mut self,
         asks: Asks,
-        stream: Stream,
+        at: usize,
         data: &SearchData,
         cx: &mut Context<Self>,
     ) {
+        let Some(stream) = data.results.get(at).cloned() else {
+            return;
+        };
         if !stream.is_to_be_cached() {
             return;
         }

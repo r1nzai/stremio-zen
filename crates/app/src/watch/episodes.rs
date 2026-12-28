@@ -12,12 +12,7 @@ use zen::{
     SelectItem, Spinner, TextSize, Toggle, ZenTextExt, format_duration, virtual_rows,
 };
 
-use super::{
-    Asks, BAR, Happened, Watch,
-    bar::ROUND_IT,
-    named,
-    side::{PANEL, Side},
-};
+use super::{Asked, Asks, BAR, Happened, Watch, bar::ROUND_IT, named, side::Side};
 use crate::{
     card::{picture, progress, still_of, tick},
     look::{Lines, TOP, ink, quiet, round, round_card, round_inside},
@@ -39,6 +34,10 @@ pub struct Panel {
 impl Watch {
     pub fn title(&self) -> &Title {
         &self.asked.title
+    }
+
+    pub fn asked(&self) -> &Asked {
+        &self.asked
     }
 
     /// The release it plays.
@@ -396,7 +395,7 @@ impl Watch {
                 still_of(&self.art, link, shown, hidden, window, cx)
             })
             .and_then(|look| picture(look, shown, round_inside(cx)));
-        let aside = if self.side.is_some() { PANEL } else { 0.0 };
+        let aside = self.aside();
         Some(
             div()
                 .id("up-next")

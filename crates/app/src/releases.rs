@@ -1,9 +1,9 @@
 //! What can be played: AIOStreams' results for the film or the episode picked, in its order.
 
-use aiostreams::{Stream, play_best};
+use aiostreams::{SearchData, Stream, play_best};
 use gpui::{
-    AnyElement, App, ClipboardItem, ClipboardKind, Context, FontWeight, IntoElement, Pixels,
-    SharedString, WeakEntity, Window, div, prelude::*, px,
+    AnyElement, App, ClipboardItem, ClipboardKind, Context, Div, FontWeight, Hsla, IntoElement,
+    Pixels, Point, ScrollHandle, SharedString, Stateful, WeakEntity, Window, div, prelude::*, px,
 };
 use zen::{
     ActiveTheme, Alert, Align, Badge, BadgeVariant, Button, ButtonSize, ButtonVariant, EmptyState,
@@ -17,14 +17,134 @@ use crate::{
     look::round,
     menus::{icon, ours, with_menu},
     remembered::{Showing, change_habits},
-    shared::{Page, Wants},
+    shared::{Page, Shared, Wants},
     streams::Streams,
     title::{Opened, Takes, TitlePage},
 };
 
-const RELEASE: f32 = 80.0;
+pub const RELEASE: f32 = 80.0;
 /// Wide enough for the sound to have a column of its own.
 const COLUMNS: f32 = 700.0;
+
+/// Which releases show in a list of them, and how far down.
+pub struct Listing {
+    pub showing: Showing,
+    /// Only this addon's.
+    pub from: Option<String>,
+    pub scroll: ScrollHandle,
+}
+
+impl Listing {
+    pub fn new(showing: Showing) -> Self {
+        Self {
+            showing,
+            from: None,
+            scroll: ScrollHandle::new(),
+        }
+    }
+
+    /// What shows of `data`, with the one at `first` before the others.
+    pub fn of(&self, data: &SearchData, first: Option<usize>) -> Shown {
+        let results = &data.results;
+        let mut addons: Vec<String> = vec![];
+        for addon in results.iter().filter_map(|one| one.addon.as_ref()) {
+            if !addons.contains(addon) {
+                addons.push(addon.clone());
+            }
+        }
+        // It may have none of the episode that was chosen since.
+        let from = self.from.as_ref().filter(|from| addons.contains(from));
+        let fitting = |showing| {
+            let fits = move |at: &usize| {
+                let one = &results[*at];
+                fits(one, showing) && from.is_none_or(|from| one.addon.as_ref() == Some(from))
+            };
+            (0..results.len()).filter(fits)
+        };
+        // Chosen for another title, it may leave nothing of this one.
+        let showing = match self.showing {
+            other if fitting(other).next().is_none() => Showing::All,
+            showing => showing,
+        };
+        let mut rows: Vec<usize> = fitting(showing).collect();
+        if let Some(at) = rows.iter().position(|at| Some(*at) == first) {
+            rows[..=at].rotate_right(1);
+        }
+        Shown {
+            showing,
+            counts: SHOWING.map(|(showing, _)| fitting(showing).count()),
+            from: from.cloned(),
+            addons,
+            rows,
+        }
+    }
+}
+
+const SHOWING: [(Showing, &str); 3] = [
+    (Showing::All, "All"),
+    (Showing::Cached, "Cached"),
+    (Showing::FourK, "4K"),
+];
+
+/// What a [`Listing`] shows of what was found.
+pub struct Shown {
+    showing: Showing,
+    /// How many each of [`SHOWING`] has.
+    counts: [usize; 3],
+    from: Option<String>,
+    addons: Vec<String>,
+    /// Places in what was found.
+    pub rows: Vec<usize>,
+}
+
+impl Shown {
+    /// All, what's cached, or what's 4K.
+    pub fn pills<L: Lists>(&self, cx: &mut Context<L>) -> Pills {
+        let mut counts = self.counts.into_iter();
+        let pills = SHOWING.map(|(showing, name)| {
+            Pill::new(name)
+                .active(self.showing == showing)
+                .child(format!("{name} {}", counts.next().unwrap_or_default()))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    let listing = this.listing();
+                    listing.showing = showing;
+                    listing.scroll.set_offset(Point::default());
+                    change_habits(&this.shared().bridge, |habits| habits.releases = showing);
+                    cx.notify();
+                }))
+        });
+        Pills::new("showing", pills)
+    }
+}
+
+/// A place that has a list of releases: a title's page, and the player.
+pub trait Lists: Sized + 'static {
+    fn shared(&self) -> &Shared;
+    fn listing(&mut self) -> &mut Listing;
+    /// Plays the one at `at` in what was found.
+    fn play_at(&mut self, at: usize, window: &mut Window, cx: &mut Context<Self>);
+    /// Has the debrid service get that one.
+    fn cache_at(&mut self, at: usize, cx: &mut Context<Self>);
+    /// The color of what's said by the way.
+    fn quiet(cx: &App) -> Hsla {
+        cx.theme().tokens.muted_foreground.color(1.0)
+    }
+}
+
+/// Takes the place of the list while there's none.
+pub fn waits(cx: &App) -> AnyElement {
+    div()
+        .flex()
+        .flex_col()
+        .gap(px(6.0))
+        .children((0..8).map(|n| {
+            Skeleton::new(("release-wait", n as usize))
+                .w_full()
+                .h(px(RELEASE - 6.0))
+                .rounded(round(cx))
+        }))
+        .into_any_element()
+}
 
 impl TitlePage {
     /// The releases, `room` across: scrolling by themselves if they stand `alone`, else part of
@@ -82,17 +202,7 @@ impl TitlePage {
                 }),
             );
         let body = match &page.streams {
-            Streams::None | Streams::Waiting => div()
-                .flex()
-                .flex_col()
-                .gap(px(6.0))
-                .children((0..8).map(|n| {
-                    Skeleton::new(("release-wait", n as usize))
-                        .w_full()
-                        .h(px(RELEASE - 6.0))
-                        .rounded(round(cx))
-                }))
-                .into_any_element(),
+            Streams::None | Streams::Waiting => waits(cx),
             Streams::Nobody => EmptyState::new("None of your addons has releases")
                 .description("Install one that does, like AIOStreams.")
                 .child(
@@ -130,7 +240,7 @@ impl TitlePage {
     fn release_list(
         &self,
         page: &Opened,
-        data: &aiostreams::SearchData,
+        data: &SearchData,
         room: Pixels,
         alone: bool,
         window: &mut Window,
@@ -140,47 +250,9 @@ impl TitlePage {
         let last = page.takes(data).filter(|(_, takes)| *takes == Takes::Again);
         let last = last.map(|(at, _)| at);
         let forgets = page.has_chosen();
-        let mut addons: Vec<&String> = vec![];
-        for addon in data.results.iter().filter_map(|one| one.addon.as_ref()) {
-            if !addons.contains(&addon) {
-                addons.push(addon);
-            }
-        }
-        // It may have none of the episode that was chosen since.
-        let from = page.from.as_ref().filter(|from| addons.contains(from));
-        let fitting = |showing| {
-            (0..data.results.len()).filter(move |&at| {
-                let one = &data.results[at];
-                fits(one, showing) && from.is_none_or(|from| one.addon.as_ref() == Some(from))
-            })
-        };
-        // Chosen for another title, it may leave nothing of this one.
-        let now = match page.showing {
-            other if fitting(other).next().is_none() => Showing::All,
-            showing => showing,
-        };
-        let pills = [
-            (Showing::All, "All"),
-            (Showing::Cached, "Cached"),
-            (Showing::FourK, "4K"),
-        ]
-        .map(|(showing, name)| {
-            Pill::new(name)
-                .active(now == showing)
-                .child(format!("{name} {}", fitting(showing).count()))
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    let page = &mut this.page;
-                    page.showing = showing;
-                    change_habits(&this.shared.bridge, |habits| habits.releases = showing);
-                    page.releases_scroll.set_offset(gpui::Point::default());
-                    cx.notify();
-                }))
-        });
         // The one used last is first: it's what's most often looked for.
-        let mut kept: Vec<usize> = fitting(now).collect();
-        if let Some(at) = kept.iter().position(|at| Some(*at) == last) {
-            kept[..=at].rotate_right(1);
-        }
+        let shown = page.listing.of(data, last);
+        let kept = &shown.rows;
         let trouble = (!data.errors.is_empty()).then(|| {
             let sources: Vec<_> = data
                 .errors
@@ -210,11 +282,23 @@ impl TitlePage {
                     let row = Row {
                         at,
                         marks,
-                        forgets,
                         caching,
                         room,
+                        on: None,
                     };
-                    release(row, stream, &page.title.name, cx)
+                    let link = stream.playable().ok().map(|link| link.to_string().into());
+                    let asks = asking(caching);
+                    let can = caching.is_none_or(|state| state == State::NoSign);
+                    let caches = stream.is_to_be_cached().then_some((asks, can));
+                    let row = release(row, stream, &page.title.name, cx);
+                    div().h(px(RELEASE)).child(with_menu(
+                        ("release-menu", at),
+                        round(cx),
+                        true,
+                        row.into_any_element(),
+                        release_menu(&cx.weak_entity(), at, link, caches, forgets),
+                        cx,
+                    ))
                 })
                 .collect();
             div()
@@ -223,9 +307,9 @@ impl TitlePage {
                 .child(div().h(px(RELEASE * (kept.len() - rows.end) as f32)))
         };
         let list = if alone {
-            let rows = virtual_rows(&page.releases_scroll, kept.len(), px(RELEASE), window).range;
+            let rows = virtual_rows(&page.listing.scroll, kept.len(), px(RELEASE), window).range;
             ScrollArea::new("releases")
-                .track_scroll(&page.releases_scroll)
+                .track_scroll(&page.listing.scroll)
                 .flex_1()
                 // To the pane's edge, so the bar is there and not over the sizes.
                 .mr(px(-10.0))
@@ -250,20 +334,21 @@ impl TitlePage {
                     .items_center()
                     .justify_between()
                     .gap(px(12.0))
-                    .child(Pills::new("showing", pills))
-                    .children((addons.len() > 1).then(|| {
+                    .child(shown.pills(cx))
+                    .children((shown.addons.len() > 1).then(|| {
                         Select::new("from-addon")
-                            .value(Some(from.cloned().unwrap_or_default()))
+                            .value(Some(shown.from.clone().unwrap_or_default()))
                             .item(SelectItem::new("", "Every addon"))
                             .items(
-                                addons
+                                shown
+                                    .addons
                                     .iter()
-                                    .map(|&addon| SelectItem::new(addon.clone(), addon.clone())),
+                                    .map(|addon| SelectItem::new(addon.clone(), addon.clone())),
                             )
                             .on_change(cx.listener(|this, to: &SharedString, _, cx| {
                                 let page = &mut this.page;
-                                page.from = (!to.is_empty()).then(|| to.to_string());
-                                page.releases_scroll.set_offset(gpui::Point::default());
+                                page.listing.from = (!to.is_empty()).then(|| to.to_string());
+                                page.listing.scroll.set_offset(Point::default());
                                 cx.notify();
                             }))
                             .w(px(if room < px(480.0) { 130.0 } else { 170.0 }))
@@ -309,14 +394,14 @@ fn file_name(stream: &Stream, title: &str) -> Option<String> {
 }
 
 /// How a release stands in the list.
-struct Row {
+pub struct Row {
     /// Its place in what was found.
-    at: usize,
-    marks: [Option<&'static str>; 2],
-    /// There's a choice of theirs to forget.
-    forgets: bool,
-    caching: Option<State>,
-    room: Pixels,
+    pub at: usize,
+    pub marks: [Option<&'static str>; 2],
+    pub caching: Option<State>,
+    pub room: Pixels,
+    /// What's said of the one that's on.
+    pub on: Option<&'static str>,
 }
 
 fn release_menu(
@@ -343,7 +428,7 @@ fn release_menu(
                 .icon(ours("cache.svg"))
                 .disabled(!can)
                 .on_select(move |_, cx| {
-                    let _ = this.update(cx, |this, cx| this.start_caching(at, cx));
+                    let _ = this.update(cx, |this, cx| this.cache_at(at, cx));
                 }),
         };
         let mut entries = vec![
@@ -378,22 +463,30 @@ fn release_menu(
     }
 }
 
+/// What asking the debrid service for it is called.
+fn asking(caching: Option<State>) -> &'static str {
+    match caching {
+        Some(State::NoSign) => "Ask again",
+        _ => "Start caching",
+    }
+}
+
 /// One release, read across like a table: the same thing at the same place in each.
-fn release(
+pub fn release<L: Lists>(
     row: Row,
     stream: &Stream,
     title: &str,
-    cx: &mut Context<TitlePage>,
-) -> impl IntoElement + use<> {
+    cx: &mut Context<L>,
+) -> Stateful<Div> {
     let Row {
         at,
         marks,
-        forgets,
         caching,
         room,
+        on,
     } = row;
     let t = cx.theme().tokens;
-    let muted = t.muted_foreground.color(1.0);
+    let muted = L::quiet(cx);
     let file = &stream.parsed_file;
     let playable = stream.playable();
     let resolution = match file.resolution.as_deref() {
@@ -436,10 +529,10 @@ fn release(
             .child(text)
     };
     let badge = |text: String| Badge::new().variant(BadgeVariant::Outline).child(text);
-    let again = caching == Some(State::NoSign);
-    let asks = if again { "Ask again" } else { "Start caching" };
+    let asks = asking(caching);
     let state = div().text(TextSize::Xs).text_color(muted);
     let state = match (&playable, stream.cached) {
+        _ if let Some(says) = on => state.child(says),
         (Err(why), _) => state.child(why.reason()),
         (_, Some(true)) => state
             .flex()
@@ -458,16 +551,15 @@ fn release(
                 .label(format!("{asks} {}", stream.summary()))
                 .child(asks)
                 .on_click(cx.listener(move |this, _, _, cx| {
-                    this.start_caching(at, cx);
+                    this.cache_at(at, cx);
                 })),
         ),
         (_, None) => state,
     };
-    let link = playable.as_ref().ok().map(|link| link.to_string().into());
     // What isn't there yet has a button for getting it, and doesn't play.
     let to_be_cached = stream.is_to_be_cached();
     let row = div().id(("release", at));
-    let row = if to_be_cached {
+    let row = if to_be_cached || on.is_some() {
         row
     } else {
         row.pressable(format!("Play {}", stream.summary()), cx)
@@ -476,19 +568,22 @@ fn release(
             .on_click(
                 cx.listener(move |this, event: &gpui::ClickEvent, window, cx| {
                     if event.click_count() < 2 {
-                        this.play(Some(at), window, cx);
+                        this.play_at(at, window, cx);
                     }
                 }),
             )
     };
-    let row = row
-        .h(px(RELEASE - 6.0))
+    row.h(px(RELEASE - 6.0))
         .px(px(16.0))
         .flex()
         .items_center()
         .gap(px(12.0))
         .rounded(round(cx))
-        .bg(t.tint.color(0.04))
+        .bg(if on.is_some() {
+            t.primary.color(0.15)
+        } else {
+            t.tint.color(0.04)
+        })
         .border_1()
         .border_color(t.tint.color(0.06))
         .when(playable.is_err() && stream.page().is_none(), |row| {
@@ -550,16 +645,7 @@ fn release(
                 .text_right()
                 .child(div().h(px(22.0)).children(stream.size_label()))
                 .child(state),
-        );
-    let caches = to_be_cached.then_some((asks, caching.is_none() || again));
-    div().h(px(RELEASE)).child(with_menu(
-        ("release-menu", at),
-        round(cx),
-        true,
-        row.into_any_element(),
-        release_menu(&cx.weak_entity(), at, link, caches, forgets),
-        cx,
-    ))
+        )
 }
 
 #[cfg(test)]
@@ -573,6 +659,36 @@ mod tests {
             ..Stream::default()
         };
         file_name(&stream, "The Quiet Harbor")
+    }
+
+    #[test]
+    fn lists_what_fits_with_the_first_one_first() {
+        let one = |cached, resolution: &str, addon: &str| {
+            let mut stream = Stream {
+                cached: Some(cached),
+                addon: Some(addon.to_owned()),
+                ..Stream::default()
+            };
+            stream.parsed_file.resolution = Some(resolution.to_owned());
+            stream
+        };
+        let data = SearchData {
+            results: vec![
+                one(true, "2160p", "A"),
+                one(false, "2160p", "B"),
+                one(true, "1080p", "A"),
+            ],
+            ..SearchData::default()
+        };
+        let mut listing = Listing::new(Showing::Cached);
+        let shown = listing.of(&data, Some(2));
+        assert_eq!((shown.rows, shown.counts), (vec![2, 0], [3, 2, 2]));
+        // B has none that's cached: all of its own show, and the choice stays for the next title.
+        listing.from = Some("B".into());
+        assert_eq!(listing.of(&data, Some(2)).rows, [1]);
+        // An addon that has none of this one doesn't count.
+        listing.from = Some("C".into());
+        assert_eq!(listing.of(&data, None).rows, [0, 2]);
     }
 
     #[test]

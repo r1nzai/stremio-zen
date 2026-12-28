@@ -29,6 +29,7 @@ use crate::{
     grid::rows_below,
     look::{MARGIN, TOP, round, round_card, round_inside},
     menus::{What, has_episodes, mark_words, season_name, with_menu},
+    releases::{Listing, Lists},
     remembered::{Showing, habits},
     shared::{Drawn, Page, Shared, Wants},
     streams::{Says, Streams, take_over},
@@ -60,11 +61,8 @@ pub struct Opened {
     pub streams: Streams,
     /// Play was pressed before there was anything to play.
     pub play_soon: bool,
-    pub showing: Showing,
-    /// Only this addon's releases show.
-    pub from: Option<String>,
+    pub listing: Listing,
     pub scroll: ScrollHandle,
-    pub releases_scroll: ScrollHandle,
     /// One pane fits, and it's a series: its releases show in place of its episodes.
     one_pane: bool,
     on_releases: bool,
@@ -148,10 +146,8 @@ impl Opened {
             played,
             streams: Streams::None,
             play_soon: false,
-            showing,
-            from: None,
+            listing: Listing::new(showing),
             scroll: ScrollHandle::new(),
-            releases_scroll: ScrollHandle::new(),
             one_pane: false,
             on_releases: false,
             guessed: false,
@@ -410,7 +406,7 @@ impl TitlePage {
     pub fn choose(&mut self, video: String, window: &mut Window, cx: &mut Context<Self>) {
         self.page.video = Some(video);
         self.page.play_soon = false;
-        self.page.releases_scroll.set_offset(Point::default());
+        self.page.listing.scroll.set_offset(Point::default());
         self.find(window, cx);
     }
 
@@ -475,20 +471,6 @@ impl TitlePage {
         self.shared.bridge.open_title(&title.kind, title.key());
         self.find(window, cx);
         self.read(window, cx);
-    }
-
-    /// The release at `at` in the list is to be got by the debrid service.
-    pub fn start_caching(&mut self, at: usize, cx: &mut Context<Self>) {
-        let Streams::Ready(data) = &self.page.streams else {
-            return;
-        };
-        let Some(stream) = data.results.get(at).cloned() else {
-            return;
-        };
-        let (asks, data) = (self.page.asks(), data.clone());
-        self.shared.finder.update(cx, |finder, cx| {
-            finder.start_caching(asks, stream, &data, cx)
-        });
     }
 
     /// An episode was pressed: its releases show, beside the list or in its place.
@@ -566,12 +548,7 @@ impl TitlePage {
         }
         let mut asked = match self.shared.finder.read(cx).made(page.asks(), stream) {
             Ok(asked) => asked,
-            Err(why) => {
-                Toast::new("This one can't be played")
-                    .description(why)
-                    .show(window, cx);
-                return;
-            }
+            Err(why) => return cant_play(why, window, cx),
         };
         asked.media.start = page.start();
         asked.media.start_of = page.left.as_ref().and_then(|left| left.whole);
@@ -590,8 +567,7 @@ impl TitlePage {
         });
         // Another release of what's playing goes on from the same second.
         if let Some(watch) = self.watching(cx) {
-            (asked.media.start, asked.media.start_of) = watch.read(cx).time();
-            asked.media.start_rough = false;
+            watch.read(cx).goes_on_in(&mut asked.media);
         }
         cx.emit(Wants::Watch(Box::new(asked)));
     }
@@ -614,6 +590,30 @@ impl TitlePage {
         let video = self.page.video.as_deref()?;
         let watch = self.shared.now.watch()?;
         (watch.read(cx).video() == Some(video)).then_some(watch)
+    }
+}
+
+impl Lists for TitlePage {
+    fn shared(&self) -> &Shared {
+        &self.shared
+    }
+
+    fn listing(&mut self) -> &mut Listing {
+        &mut self.page.listing
+    }
+
+    fn play_at(&mut self, at: usize, window: &mut Window, cx: &mut Context<Self>) {
+        self.play(Some(at), window, cx);
+    }
+
+    fn cache_at(&mut self, at: usize, cx: &mut Context<Self>) {
+        let Streams::Ready(data) = &self.page.streams else {
+            return;
+        };
+        let (asks, data) = (self.page.asks(), data.clone());
+        self.shared
+            .finder
+            .update(cx, |finder, cx| finder.start_caching(asks, at, &data, cx));
     }
 }
 
@@ -759,6 +759,12 @@ impl Opened {
             _ => still(&self.title),
         }
     }
+}
+
+pub fn cant_play(why: String, window: &mut Window, cx: &mut App) {
+    Toast::new("This one can't be played")
+        .description(why)
+        .show(window, cx);
 }
 
 /// Says so when it isn't the release that was chosen.

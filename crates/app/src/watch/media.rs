@@ -75,7 +75,7 @@ impl Watch {
         if !matches!(self.state.phase, Phase::Showing | Phase::Ended) {
             return;
         }
-        let (says, time) = (self.says(), self.time());
+        let (says, time) = (self.says(), (self.state.time, self.state.duration));
         if let Some(panel) = &mut self.panel {
             panel.tell(says, time);
         }

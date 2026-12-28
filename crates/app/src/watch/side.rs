@@ -1,12 +1,12 @@
-//! What opens at the right, over the picture: the episodes, the subtitles, the sound and how it
-//! plays. One at a time, and the picture plays on beside it.
+//! What opens at the right, over the picture: the episodes, the releases, the subtitles, the
+//! sound and how it plays. One at a time, and the picture plays on beside it.
 
 use std::path::Path;
 
 use bridge::{Tastes, Timing};
 use gpui::{
-    AnyElement, Context, FontWeight, IntoElement, PathPromptOptions, ScrollHandle, SharedString,
-    Window, div, prelude::*, px, white,
+    AnyElement, AnyView, Context, FontWeight, IntoElement, PathPromptOptions, ScrollHandle,
+    SharedString, Window, div, prelude::*, px, white,
 };
 use player::Look;
 use subtitles::language;
@@ -17,7 +17,7 @@ use zen::{
 };
 
 use super::{
-    BAR, Watch,
+    BAR, Happened, Watch,
     bar::ROUND_IT,
     episodes::Panel,
     tracks::{Fitting, Key, Variant, in_words},
@@ -35,6 +35,8 @@ const AROUND: f64 = 75.0;
 pub enum Side {
     About,
     Episodes(Panel),
+    /// What else there is of it. Drawn by whoever knows of releases, and so wide.
+    Releases(AnyView, f32),
     Subtitles,
     Sound,
     Playback,
@@ -45,6 +47,7 @@ impl Side {
         match self {
             Self::About => "about",
             Self::Episodes(_) => "episodes",
+            Self::Releases(..) => "releases",
             Self::Subtitles => "subtitles",
             Self::Sound => "sound",
             Self::Playback => "playback",
@@ -107,6 +110,28 @@ impl Watch {
         }
     }
 
+    /// It lists the other releases, or stops. They come from outside.
+    pub(super) fn toggle_releases(&mut self, cx: &mut Context<Self>) {
+        if matches!(self.side, Some(Side::Releases(..))) {
+            self.close_side(cx);
+        } else if !self.asked.title.is_pasted() {
+            cx.emit(Happened::Releases);
+        }
+    }
+
+    pub fn show_releases(&mut self, list: AnyView, wide: f32, cx: &mut Context<Self>) {
+        self.toggle_side(Side::Releases(list, wide), cx);
+    }
+
+    /// How much of the right is under what's open there.
+    pub(super) fn aside(&self) -> f32 {
+        match &self.side {
+            Some(Side::Releases(_, wide)) => wide + ROUND_IT,
+            Some(_) => PANEL,
+            None => 0.0,
+        }
+    }
+
     pub(super) fn side_panel(
         &self,
         window: &mut Window,
@@ -115,6 +140,13 @@ impl Watch {
         let (head, body) = match self.side.as_ref()? {
             Side::About => self.about_panel(window, cx)?,
             Side::Episodes(panel) => self.episodes_panel(panel, window, cx)?,
+            Side::Releases(list, _) => {
+                let head = div()
+                    .text(TextSize::Lg)
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child("Releases");
+                (head.into_any_element(), list.clone().into_any_element())
+            }
             Side::Subtitles => (self.tabs("subtitles", cx), self.subtitles_panel(cx)),
             Side::Sound => (self.tabs("sound", cx), self.sound_panel(cx)),
             Side::Playback => (self.tabs("playback", cx), self.playback_panel(cx)),
@@ -127,7 +159,8 @@ impl Watch {
                 .top(px(TOP + 8.0))
                 .right(px(ROUND_IT))
                 .bottom(px(BAR + 12.0))
-                .w(px(PANEL - ROUND_IT))
+                .w(px(self.aside() - ROUND_IT))
+                .max_w(window.viewport_size().width - px(2.0 * ROUND_IT))
                 .flex()
                 .flex_col()
                 .child(

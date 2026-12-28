@@ -58,6 +58,11 @@ Each line is something only the PC can tell. Write what you see beside it, or ju
 - [ ] Turn the network off. Search, Board and a title's page say so, and *Try again* works once it's back on.
 - [ ] If a line over Board's rows says that an addon had trouble: which one, and how often it's there.
 
+**Other releases, over the film** (0.22.0)
+- [ ] O, or the button beside *About it*: the list over the film, with what's on first. Another one goes on from the same second. How long is it dark in between?
+- [ ] One that doesn't play: *Choose another* opens the same list, and what's picked starts where the first would have.
+- [ ] The spotlight fades from one title to the next, without a jerk, and its buttons stay where they are.
+
 **In the taskbar, Alt+Tab and a dock** (0.16.0). For each: one Stremio Zen, with its name and icon, and a small picture that isn't empty.
 - [ ] On Board, with nothing playing.
 - [ ] While a film plays: the small picture is of the film with its controls, and moves. Also in fullscreen.

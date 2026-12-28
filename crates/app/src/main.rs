@@ -28,6 +28,7 @@ mod measure;
 mod menus;
 mod mini;
 mod now;
+mod others;
 mod people;
 mod place;
 mod playing;
@@ -99,6 +100,7 @@ assets!(
     "star-full.svg",
     "people.svg",
     "person.svg",
+    "releases.svg",
     "restore.svg",
     "settings.svg",
     "next.svg",

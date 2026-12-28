@@ -37,6 +37,7 @@ pub const PLAYER: &Keys = &[
             ("Back and forward, a little", &["Shift", "← →"]),
             ("Next and previous episode", &["N", "P"]),
             ("Episode list", &["E"]),
+            ("Other releases", &["O"]),
             ("What it's about, and who is in it", &["I"]),
             ("Skip the intro, or what's offered", &["Enter"]),
             ("Slower, faster, normal speed", &["[", "]", "R"]),
