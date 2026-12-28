@@ -1,12 +1,12 @@
 //! The spotlight over Board's rows: a few titles with large pictures, one after another. It turns
-//! by itself, but not while it's pointed at, has been stopped, or can't be seen.
+//! by itself, but not while its words or buttons are pointed at, has been stopped, or can't be seen.
 
-use std::time::Duration;
+use std::{cell::Cell, rc::Rc, time::Duration};
 
 use bridge::{Bridge, FROM, Highlight, Highlights, Lacks, Source};
 use gpui::{
-    AnyElement, Context, IntoElement, Pixels, SharedString, Task, Window, div, linear_color_stop,
-    linear_gradient, prelude::*, px, size,
+    AnyElement, App, Bounds, Context, IntoElement, Pixels, SharedString, Task, Window, canvas, div,
+    linear_color_stop, linear_gradient, prelude::*, px, size,
 };
 use zen::{
     ActiveTheme, Button, ButtonSize, ButtonVariant, Carousel, CarouselContent, CarouselControls,
@@ -17,7 +17,7 @@ use zen::{
 use crate::{
     card::{look, picture},
     frame::{MARGIN, hint},
-    look::ink,
+    look::{Lines, ink},
     menus::What,
     people::named,
     place::{Block, part},
@@ -29,7 +29,9 @@ use crate::{
 };
 
 /// How long each is there.
-const TURN: Duration = Duration::from_secs(9);
+const TURN: Duration = Duration::from_secs(8);
+/// How soon it's looked at again if somebody was at it when its time was up.
+const HELD: Duration = Duration::from_secs(2);
 /// Longer isn't waited for all of its titles.
 const PATIENCE: Duration = Duration::from_secs(5);
 const NAME: f32 = 88.0;
@@ -44,7 +46,10 @@ pub struct Spotlight {
     /// It's on its way back to the first.
     back: bool,
     stopped: bool,
-    pointed: bool,
+    /// Where it is, and what in it is read or pressed: what's pointed at there stays.
+    whole: Place,
+    words: Place,
+    controls: Place,
     turns: Option<Task<()>>,
     /// Until what's there by then has to do.
     patience: Option<Task<()>>,
@@ -52,7 +57,34 @@ pub struct Spotlight {
     hurries: bool,
 }
 
+/// Where something was drawn last.
+type Place = Rc<Cell<Bounds<Pixels>>>;
+
+/// Takes note of where what this is put in is.
+fn noted(place: &Place) -> impl IntoElement + use<> {
+    let place = place.clone();
+    canvas(move |bounds, _, _| place.set(bounds), |_, _, _, _| {})
+        .absolute()
+        .inset_0()
+}
+
 impl Spotlight {
+    /// Whether somebody is at its words or buttons, with the pointer or the keyboard. Anywhere else
+    /// on it the pointer only rests: it's as wide as the window.
+    fn is_held(&self, window: &Window, cx: &App) -> bool {
+        let pointer = window.mouse_position();
+        let pointed = window.is_window_hovered()
+            && [&self.words, &self.controls]
+                .iter()
+                .any(|place| place.get().contains(&pointer));
+        let focused = window
+            .focused(cx)
+            .filter(|_| window.last_input_was_keyboard())
+            .and_then(|focused| window.focus_bounds(&focused))
+            .is_some_and(|at| at.is_contained_within(&self.whole.get()));
+        pointed || focused
+    }
+
     pub fn read(&mut self, bridge: &Bridge) {
         let now = bridge.highlights(!self.hurries);
         if now == Highlights::Waiting {
@@ -166,7 +198,8 @@ impl Root {
                 self.highlight(n, one, near, tall, window, cx)
             })
             .collect();
-        let stopped = self.board.spotlight.stopped;
+        let spot = &self.board.spotlight;
+        let (stopped, whole, buttons) = (spot.stopped, spot.whole.clone(), spot.controls.clone());
         let (says, icon) = if stopped {
             ("Turn by itself", IconName::Play)
         } else {
@@ -198,15 +231,14 @@ impl Root {
                 .id("spotlight")
                 .relative()
                 .h(tall)
-                .on_hover(cx.listener(|this, over: &bool, _, _| {
-                    this.board.spotlight.pointed = *over;
-                }))
+                .child(noted(&whole))
                 .child(slides)
                 .children((all.len() > 1).then(|| {
                     div()
                         .absolute()
                         .right(px(MARGIN))
                         .bottom(px(28.0))
+                        .child(noted(&buttons))
                         .child(controls)
                 }))
                 .into_any_element(),
@@ -230,18 +262,20 @@ impl Root {
 
     fn turn_later(&mut self, window: &Window, cx: &mut Context<Self>) {
         self.board.spotlight.turns = Some(cx.spawn_in(window, async move |this, cx| {
+            let mut wait = TURN;
             loop {
-                cx.background_executor().timer(TURN).await;
-                let goes_on = this.update_in(cx, |this, window, cx| this.turn(window, cx));
-                if !matches!(goes_on, Ok(true)) {
+                cx.background_executor().timer(wait).await;
+                let again = this.update_in(cx, |this, window, cx| this.turn(window, cx));
+                let Ok(Some(after)) = again else {
                     return;
-                }
+                };
+                wait = after;
             }
         }));
     }
 
-    /// Goes to the next one, if there's somebody to see it. Whether to come back later.
-    fn turn(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+    /// Goes to the next one, if there's somebody to see it. How long until it's asked again.
+    fn turn(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<Duration> {
         let seen = -self.board.scroll_offset() < height(window) / 2.0;
         let on_board =
             self.page == Page::Board && self.watch.as_ref().is_none_or(|w| w.read(cx).is_small());
@@ -249,10 +283,14 @@ impl Root {
         if !on_board || spot.stopped || cx.reduce_motion() {
             // Drawn again, it begins again.
             spot.turns = None;
-            return false;
+            return None;
         }
-        if spot.pointed || !seen || !window.is_window_active() {
-            return true;
+        // Behind another window, or beside it, it's still looked at.
+        if !seen || !window.is_visible() {
+            return Some(TURN);
+        }
+        if spot.is_held(window, cx) {
+            return Some(HELD);
         }
         if let Some(carousel) = &spot.carousel {
             let (to, back) = next(spot.at, carousel.stops(), spot.back);
@@ -260,7 +298,7 @@ impl Root {
             carousel.scroll_to(to, window, cx);
             cx.notify();
         }
-        true
+        Some(TURN)
     }
 
     fn highlight(
@@ -330,6 +368,7 @@ impl Root {
                 hint(format!("spotlight-trailer {n}"), "Trailer", trailer)
             }));
         let words = div()
+            .children((n == self.board.spotlight.at).then(|| noted(&self.board.spotlight.words)))
             .absolute()
             .left(px(MARGIN))
             .bottom(px(32.0))
@@ -370,7 +409,7 @@ impl Root {
                     .text(TextSize::Sm)
                     .line_height(px(22.0))
                     .text_color(t.foreground.color(0.82))
-                    .line_clamp(2)
+                    .lines(2)
                     .child(about)
             }))
             .child(div().pt(px(4.0)).child(buttons));

@@ -7,7 +7,7 @@ use url::Url;
 
 use crate::{
     art::{Art, Look},
-    look::ink,
+    look::{Lines, ink},
     people::named,
 };
 
@@ -46,10 +46,13 @@ pub fn lettering(
             .h(px(40.0))
             .into_any_element(),
         _ => div()
-            .text(TextSize::Xl4)
+            // A very long one is smaller, so that all of it can be read somewhere.
+            .map(|words| match name.chars().count() {
+                ..=60 => words.text(TextSize::Xl4).lines(2),
+                _ => words.text(TextSize::Xl).lines(3),
+            })
             .font_weight(FontWeight::BOLD)
             .tracking_tight()
-            .line_clamp(2)
             .child(name.to_owned())
             .into_any_element(),
     }
@@ -80,7 +83,7 @@ impl Root {
                     .text(TextSize::Base)
                     .line_height(px(24.0))
                     .text_color(t.foreground.color(0.82))
-                    .line_clamp(3)
+                    .lines(3)
                     .children(about),
             )
             .children(self.credits(window, cx))

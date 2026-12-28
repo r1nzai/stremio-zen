@@ -14,7 +14,7 @@ use zen::{ActiveTheme, Badge, Icon, IconName, PressableExt, TextSize, ZenTextExt
 
 use crate::{
     art::{Art, Look},
-    look::{round, round_inside},
+    look::{Lines, round, round_inside},
 };
 
 /// In percent of the usual, everywhere posters are.
@@ -51,7 +51,7 @@ pub struct Card<'a> {
     pub marks: Marks,
     /// 0 to 1, for something left halfway.
     pub progress: Option<f32>,
-    /// Whether its name shows without pointing at it.
+    /// Whether its name shows on its picture without pointing at it.
     pub named: bool,
     pub note: Option<String>,
     /// Takes it away from here: a button on it, for the pointer over it and for Tab.
@@ -98,13 +98,13 @@ impl<'a> Card<'a> {
             .find(|look| !matches!(look, Look::Missing))
             .unwrap_or(Look::Missing);
         let bare = matches!(look, Look::Missing);
-        let note = self
+        let fact = self
             .note
             .or_else(|| self.title.year.map(|year| year.to_string()));
         // In words too, for whoever points at it or has it read out.
         let words = in_words(&self.marks);
         let said = words.clone().into_iter().filter(|_| !self.named);
-        let note = Some(note.into_iter().chain(said).collect::<Vec<_>>())
+        let note = Some(fact.clone().into_iter().chain(said).collect::<Vec<_>>())
             .filter(|parts| !parts.is_empty())
             .map(|parts| parts.join(" · "));
         let spoken = [vec![name.to_string()], words].concat().join(", ");
@@ -158,16 +158,22 @@ impl<'a> Card<'a> {
                         .inset_0()
                         .p(px(16.0))
                         .flex()
-                        .items_center()
+                        .flex_col()
                         .justify_center()
+                        .gap(px(4.0))
                         .text_center()
-                        .text(TextSize::Base)
-                        .font_weight(FontWeight::SEMIBOLD)
                         .text_color(t.muted_foreground.color(1.0))
-                        .child(name.clone()),
+                        .child(
+                            div()
+                                .text(TextSize::Base)
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .lines(lines_in(h))
+                                .child(name.clone()),
+                        )
+                        .children(fact.map(|fact| div().text(TextSize::Xs).lines(2).child(fact))),
                 )
             })
-            .when(!bare || always, |card| {
+            .when(!bare, |card| {
                 card.child(
                     div()
                         .absolute()
@@ -199,7 +205,7 @@ impl<'a> Card<'a> {
                             div()
                                 .text(TextSize::Sm)
                                 .font_weight(FontWeight::SEMIBOLD)
-                                .line_clamp(2)
+                                .lines(2)
                                 .child(name),
                         )
                         .children(note.map(|note| {
@@ -226,6 +232,13 @@ impl<'a> Card<'a> {
             .on_click(move |_, window, cx| open(window, cx))
             .into_any_element()
     }
+}
+
+/// How many lines of its name fit on a card as high as that, clear of the marks in its corners and
+/// of the line under it.
+fn lines_in(height: f32) -> usize {
+    let room = height - 2.0 * 40.0 - 20.0;
+    (room / TextSize::Base.line_height()).max(1.0) as usize
 }
 
 fn halfway(marks: &Marks) -> Option<f32> {
@@ -398,6 +411,13 @@ pub fn still(title: &Title) -> Option<Url> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_long_name_stays_on_its_card() {
+        assert_eq!(lines_in(252.0), 6);
+        assert_eq!(lines_in(189.0), 3);
+        assert_eq!(lines_in(60.0), 1);
+    }
 
     #[test]
     fn reads_an_episode_out_of_its_id() {

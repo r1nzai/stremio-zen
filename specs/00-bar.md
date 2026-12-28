@@ -173,7 +173,7 @@ Ours is **more** than theirs, the **same**, or **less**. Where a version stands,
 | Order and hide rows, with premium | `routes/Settings/Content/Content.tsx` | Same condition, 0.18.0: dragged on one page, with what's searched | `arrange.rs` |
 | New episodes marked, their notices turned off for a series | `common/useNotifications.js`, `routes/Details/Actions` | Same, 0.18.0 for turning them off | `card.rs`, `menus.rs` |
 | Marks for watched | `components/WatchedBadge` | More: a series' episode, how far, in the library | `card.rs` |
-| Spotlight: large pictures that change by themselves | `routes/Board/Spotlight` | **Same**, and it waits while it's pointed at, can be paused, and is still for whoever wants no animations | `spotlight.rs` |
+| Spotlight: large pictures that change by themselves | `routes/Board/Spotlight` | **Same**, and it waits while its words are pointed at and not the picture, and can be paused. Windows' setting for no animations isn't read yet | `spotlight.rs` |
 | Stremio's own announcements and event windows | `components/RemoteNotification`, `components/EventModal` | **None.** [Left out](#left-out) | |
 
 ### Discover, Search, Library, Calendar

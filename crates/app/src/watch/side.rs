@@ -23,7 +23,7 @@ use super::{
     tracks::{Fitting, Key, Variant, in_words},
 };
 use crate::frame::TOP;
-use crate::look::{on_film, quiet, round, round_card};
+use crate::look::{Lines, on_film, quiet, round, round_card};
 use crate::tastes::{self, HasTastes};
 
 /// With the space beside it.
@@ -638,7 +638,7 @@ impl Watch {
                             .min_w_0()
                             .text(TextSize::Sm)
                             .line_height(px(18.0))
-                            .line_clamp(2)
+                            .lines(2)
                             .child(cue.text.clone()),
                     )
                     .on_click(cx.listener(move |this, _, _, cx| this.heard_line(start, cx)))

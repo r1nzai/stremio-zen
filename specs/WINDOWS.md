@@ -171,6 +171,12 @@ Each line is something only the PC can tell. Write what you see beside it, or ju
 - [ ] An HDR film is as bright as before, and with hardware decoding (Speed, picture and details).
 - [ ] The time bar and the volume are thin lines that grow under the pointer, with the time in a bubble over the bar.
 
+**The spotlight by itself, and long titles** (0.20.3)
+- [ ] With the pointer resting on its picture, it changes every 8 s, also with another window in front of a part of it.
+- [ ] With the pointer on its words or buttons it stays, and goes on soon after.
+- [ ] Minimized for a while and back, it goes on.
+- [ ] A title without a poster and with a very long name stays in its card, in Search too.
+
 **The spotlight, the player's bar and what's left of an episode** (0.19.1)
 - [ ] With Trakt's Recommendations chosen in Settings, Rows, the spotlight shows. If not, that page says why under the catalog.
 - [ ] The bar over a film is a pane of glass: the film is soft behind it and moves with it. It fades in and out without a jump, in fullscreen too, and with an HDR film.

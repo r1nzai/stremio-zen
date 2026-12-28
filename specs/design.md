@@ -110,7 +110,9 @@ The part seen most, so it gets the most care.
 - 2:3, 168 px wide by default; Settings has 134, 202 and 227 beside it. Zen's card radius, hairline border.
 - At rest: artwork, and what the account knows of it ([below](#marks-on-a-poster)).
 - Hover or focus: lifts 2%, border lights, title and year appear on glass at the bottom with a round **Play** and a **⋯** menu (watchlist, library, mark watched, details). Neighbours don't move.
-- No poster: the title set in the card on a muted ground.
+- No poster: the title in the middle of the card on a muted ground, the year under it, and no caption, which would say the same twice. It has as many lines as fit clear of the marks, then "…" (0.20.3: a very long one ran out of its card).
+- Wherever text has so many lines at most, it ends in "…": `Lines` in `look.rs`. GPUI's `line_clamp` alone cuts the last line off in the middle of a word (*confirmed* in its `elements/text.rs`).
+- On a title's page and in the spotlight a name longer than 60 characters is smaller, on three lines, so that all of it can be read somewhere.
 - Landscape and square shapes keep the same height in a row.
 
 ### Marks on a poster
@@ -147,13 +149,14 @@ Checked on Linux: every mark, on dark, coloured and white posters; the menu, Und
 
 **The spotlight** (0.19.0, `spotlight.rs`). Up to six titles over Board's rows, each with its picture across the whole window, its name or lettering, the year, length, rating and genres, two lines of what it's about, and *Watch*, *More*, the library and the trailer. They're from the first catalog with films and the first with series, or from up to three chosen in Settings, Rows, where it's also turned off, and where the catalogs it's from can lose their row. The title bar is clear over it.
 
+*It turns by itself*, every 8 s, as the official one. Up to 0.20.2 it did only with the pointer off it and the app in front. It's as wide as the window and half as high, so the pointer nearly always lies on it, and it stood still. Since 0.20.3 it waits only while its words or buttons are pointed at or have the keyboard, and goes on 2 s after that at most; and it turns behind other windows too, where it may be seen. It rests while it's scrolled away, while the window is minimized, on other pages, under a film, and once it's been stopped with its button or motion is reduced in GPUI, which nothing does yet: neither GPUI nor the app reads that setting of Windows. At the last one it turns round.
+
 *Titles without a large picture* (0.19.1). In 0.19.0 there was no spotlight at all if its catalogs sent posters alone: core leaves out every title without a `background` (*confirmed* in `merge_spotlight_items`), and some addons send no other (*inferred* for Stremio's own Trakt addon, with which it was missed: what that sends wasn't seen). Now `bridge/src/spotlight.rs` works out the titles from the catalogs that core has asked for:
 - A catalog that has large pictures is taken as it is. For one without any, the first six titles are asked about, all at once, as when their pages are opened: the first addon that has a large picture of one says the rest too. That's kept on disk like every answer.
 - With nothing chosen, a catalog that has nothing makes way for the next one on Board of its kind that was asked for.
 - Its place is held for 5 s at most while titles are asked about. Then it's what's there. Settings says under a chosen catalog why it isn't in there, and the log why there's no spotlight.
 - Signing in for the first time turned it off: core begins its settings anew then. It's turned on again.
 
-- It goes on by itself after nine seconds, and back at the last one, through Zen's `Carousel`. Not while it's pointed at, scrolled away, paused, behind a film or another window, or when Windows is set to show no animations.
 - Only the pictures of the one that shows and its neighbours are in memory.
 - Core has it off for everyone. Here it's turned on once for each profile, and from then on it's as they leave it.
 

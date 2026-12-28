@@ -5,6 +5,7 @@ use gpui::canvas;
 use zen::{Input, NumberField};
 
 use super::*;
+use crate::look::Lines;
 
 /// With more than this in a season, the one it goes on at may be far down.
 const FAR: usize = 8;
@@ -415,7 +416,7 @@ impl Root {
                             .pt(px(2.0))
                             .text(TextSize::Sm)
                             .text_color(muted)
-                            .line_clamp(2)
+                            .lines(2)
                             .children(at.about.clone()),
                     ),
             )

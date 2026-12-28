@@ -54,6 +54,16 @@ pub fn on_film(element: impl IntoElement, cx: &App) -> Themed {
     Themed::new(theme, move |_, _| element)
 }
 
+pub trait Lines: Styled + Sized {
+    /// As many lines as that at most, and "…" where there's more. GPUI's `line_clamp` alone cuts
+    /// the last one off in the middle of a word.
+    fn lines(self, most: usize) -> Self {
+        self.line_clamp(most).text_ellipsis()
+    }
+}
+
+impl<E: Styled> Lines for E {}
+
 pub trait OnPicture: Styled + Sized {
     /// Under buttons that stand on a picture, one or a few together: dark enough for them where
     /// it's white, and with a light edge for where it's black.

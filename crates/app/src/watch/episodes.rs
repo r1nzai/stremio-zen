@@ -20,7 +20,7 @@ use super::{
 use crate::{
     card::{picture, progress, still_of, tick},
     frame::TOP,
-    look::{ink, quiet, round, round_card, round_inside},
+    look::{Lines, ink, quiet, round, round_card, round_inside},
     streams::{Asks, named},
 };
 
@@ -568,7 +568,7 @@ impl Watch {
                             .min_w_0()
                             .child(
                                 div()
-                                    .line_clamp(2)
+                                    .lines(2)
                                     .font_weight(FontWeight::MEDIUM)
                                     .child(format!("{}. {}", at.number, at.name)),
                             )

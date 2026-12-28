@@ -88,6 +88,15 @@ FIRST = "Silent Paper Hollow Amber Winter Glass Second Northern Velvet Broken Di
 LAST = "Harbour Kingdom Letters Orchard Signal Garden Machine River Lantern Meridian".split()
 FILMS = [f"{a} {b}" for a in FIRST for b in LAST]
 random.Random(7).shuffle(FILMS)
+# Names as long as any there are, and no pictures for the first few.
+LONG = {0: "The Night the Last Lamplighter of a Small Town by the Northern Sea Forgot His Ladder and Had to Ask "
+        "Every Neighbour on the Street for a Chair Until the Morning Came Without Anybody Noticing at All",
+        1: "Donaudampfschifffahrtselektrizitätenhauptbetriebswerkbauunterbeamtengesellschaft", 2: "Short",
+        3: "A Series With Quite a Long Name About Two Sisters and a Lighthouse",
+        4: "What the Old Clockmaker Said to the Travelling Circus on the Day That All of the Clocks in the City "
+        "Stopped at Once and Nobody Came to Ask Him Why"} if os.environ.get("LONG") else {}
+for n in LONG:
+    FILMS[n] = LONG[n]
 GENRES = ["Mystery", "Comedy", "Drama", "Science fiction"]
 
 ADDONS = {
@@ -126,6 +135,8 @@ def film(n, addon="one"):
         "genres": ["Drama", "Mystery"],
         "links": [{"name": g, "category": "Genres", "url": "stremio:///discover"} for g in ("Drama", "Mystery")],
     }
+    if n in LONG and n < 4:
+        del meta["poster"], meta["background"]
     if addon == "three" and n % 2:
         meta["links"].append({"name": "7.0", "category": "imdb", "url": f"https://imdb.com/title/{imdb}"})
     return meta
@@ -805,7 +816,7 @@ def theirs(whose, short):
     items = [film(n) for n in (at, at + 1)]
     day = "2026-12-20T20:00:00Z"
     return [[one["id"], 1766260800000] for one in items] if short else [{
-        "_id": one["id"], "name": one["name"], "type": one["type"], "poster": one["poster"], "posterShape": "poster",
+        "_id": one["id"], "name": one["name"], "type": one["type"], "poster": one.get("poster"), "posterShape": "poster",
         "removed": False, "temp": False, "_ctime": day, "_mtime": day,
         "state": {"lastWatched": day, "timeWatched": 1, "timeOffset": 900000, "overallTimeWatched": 1, "timesWatched": 0,
                   "flaggedWatched": 0, "duration": 6000000, "video_id": one["id"], "watched": None, "noNotif": False},
@@ -931,7 +942,7 @@ def library():
         about = film(n)
         day = f"2026-12-{20 - i}T20:00:00Z"
         items[about["id"]] = {
-            "_id": about["id"], "name": about["name"], "type": about["type"], "poster": about["poster"],
+            "_id": about["id"], "name": about["name"], "type": about["type"], "poster": about.get("poster"),
             "posterShape": "poster", "removed": False, "temp": False, "_ctime": day, "_mtime": day,
             "state": {
                 "lastWatched": day, "timeWatched": 1000000, "timeOffset": (i + 1) * 900000,
@@ -957,7 +968,7 @@ def library():
     ):
         about, day = film(n), "2026-11-20T20:00:00Z"
         items[about["id"]] = {
-            "_id": about["id"], "name": about["name"], "type": about["type"], "poster": about["poster"],
+            "_id": about["id"], "name": about["name"], "type": about["type"], "poster": about.get("poster"),
             "posterShape": "poster", "removed": removed, "temp": removed, "_ctime": day, "_mtime": day,
             "state": {
                 "lastWatched": day, "timeWatched": 0, "timeOffset": 0, "overallTimeWatched": 0, "timesWatched": 0,

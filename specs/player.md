@@ -78,7 +78,7 @@ What lies over the picture is glass ([design.md](design.md#glass-over-a-film)), 
 - **Where the panes are** goes to it as numbers (`glsl-shader-opts`), only when they change, and as they fade in and out with the controls. Nothing is compiled again for that. Without a pane the shader isn't run (`//!WHEN`).
 - **Only `gpu-next`** takes such numbers. With the older `gpu`, which mpv falls back to, there's no blur and the panes are dark. *Drawn by* in the player's details says which it is, and so does the log. The same if a graphics card doesn't take the shader: mpv says so, and the panes go dark.
 - One's own shaders in `mpv.conf` stay, before ours.
-- **What it costs**, on a processor in place of a graphics card, a 720p film in 2560 x 1440: 18 ms a frame beside 84 ms for the rest of mpv's drawing, where the glass of 0.20.0 took 16. Only while something lies over the film, and nothing otherwise. A graphics card does all this many times faster; how fast on the PC isn't measured.
+- **What it costs**, on a processor in place of a graphics card, a 720p film in 2560 x 1440: 18 ms a frame beside 84 ms for the rest of mpv's drawing, where the glass of 0.20.0 took 16. For a wide film 12 ms. Only while something lies over the film, and nothing otherwise. A graphics card does all this many times faster; how fast on the PC isn't measured.
 - *Seen* with mpv 0.37 on Linux, the app's window laid over mpv's by hand, and with the libmpv we ship under Wine in Direct3D, playing and paused. On the PC the blur of 0.20.0 was seen under the bar, in the app's window. *PC:* HDR.
 
 ## The bar and the pointer

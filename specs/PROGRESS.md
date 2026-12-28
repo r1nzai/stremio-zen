@@ -1,6 +1,6 @@
 # Progress
 
-**Phase 1, the spike.** Version 0.20.2. Last updated 2026-12-27.
+**Phase 1, the spike.** Version 0.20.3. Last updated 2026-12-28.
 
 The spike runs on the PC. Seen there in screenshots on 2026-12-24: the window with its own title bar, Board with real addons and posters, Continue Watching, a series with its episodes, and releases from a real AIOStreams. Films have been played there since: the controls, the audio and subtitle menus and the volume work. **Not told yet: how the picture itself behaves**, and everything else in [WINDOWS.md](WINDOWS.md).
 
@@ -115,6 +115,8 @@ Seen working on Linux, with the made-up addons of `tools/demo.py`, unless it say
 | The bar didn't look like glass: clearer, the film bent at its edge, and light from its coloured parts ([design.md](design.md#glass-over-a-film)) | 0.20.1 |
 | Seeking or changing the volume with the arrows doesn't bring a hidden bar back ([player.md](player.md#the-bar-and-the-pointer)) | 0.20.1 |
 | On a wide film the bar had a piece of the film in the wrong place: over black it's dark glass now ([design.md](design.md#glass-over-a-film)) | 0.20.2 |
+| A very long title without a poster ran out of its card, and stood there twice ([design.md](design.md#board)) | 0.20.3 |
+| The spotlight didn't change by itself: it waited while the pointer was anywhere on it, or another app in front ([design.md](design.md#board)) | 0.20.3 |
 
 ## What the review of 0.20.1 found
 

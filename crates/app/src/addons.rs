@@ -17,7 +17,7 @@ use zen::{
 use crate::{
     card::{look, picture},
     frame::hint,
-    look::{round, round_card},
+    look::{Lines, round, round_card},
     place::{Sheet, Spot, room},
     root::{Page, Root},
 };
@@ -495,7 +495,7 @@ impl Root {
             .child(
                 div().flex_1().min_h_0().child(
                     div()
-                        .line_clamp(2)
+                        .lines(2)
                         .text(TextSize::Sm)
                         .text_color(muted)
                         .child(about.join(" ")),
