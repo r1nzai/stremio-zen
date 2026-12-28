@@ -1,20 +1,20 @@
 //! Library: all that the account keeps, to look through.
 
 use bridge::{Kept, Order, Seen, kind_name, plain_name};
-use gpui::{AnyElement, Context, FontWeight, SharedString, Window, div, prelude::*, px};
+use gpui::{
+    AnyElement, App, Context, EventEmitter, FontWeight, SharedString, Window, div, prelude::*, px,
+};
 use zen::{
     ActiveTheme, Button, ButtonVariant, EmptyState, Icon, Input, Pill, Pills, Select, SelectItem,
     TextSize, ZenTextExt,
 };
 
-use serde::{Deserialize, Serialize};
-
 use crate::{
-    frame::alone,
+    buttons::alone,
     grid::{Grid, head_height, over},
     menus::What,
-    remembered::{Habits, change_habits},
-    root::{Page, Root},
+    remembered::{Habits, Which, change_habits, habits},
+    shared::{Drawn, Page, Shared, Wants},
 };
 
 const ORDERS: [(Order, &str, &str); 5] = [
@@ -24,16 +24,6 @@ const ORDERS: [(Order, &str, &str); 5] = [
     (Order::NameBackwards, "back", "Name, Z to A"),
     (Order::Most, "most", "Most watched"),
 ];
-
-/// How far it's watched, as the marks on the posters have it.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub enum Which {
-    #[default]
-    Any,
-    Unwatched,
-    Begun,
-    Watched,
-}
 
 const WHICH: [(Which, &str); 4] = [
     (Which::Any, "Any"),
@@ -124,13 +114,42 @@ impl Library {
     }
 }
 
-impl Root {
+/// The page of it.
+pub struct LibraryPage {
+    shared: Shared,
+    pub library: Library,
+    /// Goes up as its search box is to be emptied.
+    typed: usize,
+}
+
+impl EventEmitter<Wants> for LibraryPage {}
+
+impl LibraryPage {
+    pub fn new(shared: &Shared) -> Self {
+        let bridge = &shared.bridge;
+        Self {
+            library: Library::new(bridge.ours().library, habits(bridge)),
+            shared: shared.clone(),
+            typed: 0,
+        }
+    }
+
+    /// For somebody else's.
+    pub fn begin_again(&mut self) {
+        self.library = Library::new(
+            self.shared.bridge.ours().library,
+            habits(&self.shared.bridge),
+        );
+        self.typed += 1;
+    }
+
     /// Reads the library, while it's on screen or about to be.
-    pub fn read_library(&mut self) {
-        let mut all = self.bridge.library();
-        all.retain(|kept| !self.later.has(What::LeaveLibrary, &kept.title));
+    pub fn read(&mut self, cx: &App) {
+        let later = &self.shared.titles.read(cx).later;
+        let mut all = self.shared.bridge.library();
+        all.retain(|kept| !later.has(What::LeaveLibrary, &kept.title));
         for kept in &mut all {
-            match self.later.marked(&kept.title) {
+            match later.marked(&kept.title) {
                 Some(true) => kept.seen = Seen::All,
                 Some(false) => kept.seen = Seen::Not,
                 None => {}
@@ -139,73 +158,6 @@ impl Root {
         self.library.order.sort(&mut all);
         self.library.all = all;
         self.library.choose();
-    }
-
-    pub fn library_page(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        if self.library.all.is_empty() {
-            let signed_out = self.email.is_none();
-            let empty = EmptyState::new("Nothing in your library yet")
-                .icon(Icon::path("bookmark.svg"))
-                .description(if signed_out {
-                    "Sign in to bring yours here."
-                } else {
-                    "Add a film or series from its page, or with a right click on its poster."
-                });
-            let next = if signed_out {
-                Button::new("sign-in")
-                    .child("Sign in")
-                    .on_click(cx.listener(|this, _, window, cx| this.go(Page::Account, window, cx)))
-            } else {
-                Button::new("board")
-                    .variant(ButtonVariant::Outline)
-                    .child("Go to Board")
-                    .on_click(cx.listener(|this, _, window, cx| this.go(Page::Board, window, cx)))
-            };
-            return alone(empty.child(next));
-        }
-        let wide = window.viewport_size().width >= px(1100.0);
-        let head = self.library_head(wide, cx);
-        let foot = self.foot(window, cx);
-        let library = &self.library;
-        let (page, _) = library.grid.draw(
-            "library",
-            library.shown.len(),
-            (head, head_height(wide)),
-            None,
-            foot,
-            |at, size, focus, window, cx| {
-                let title = &library.all[library.shown[at]].title;
-                let mut card = self.grid_card("kept", title, size, focus);
-                // All of them are.
-                card.marks.in_library = false;
-                self.with_title_menu(card, title, window, cx)
-            },
-            window,
-            cx,
-        );
-        if !library.shown.is_empty() {
-            return page;
-        }
-        let everything = Button::new("show-all")
-            .variant(ButtonVariant::Outline)
-            .child("Show everything")
-            .on_click(cx.listener(|this, _, _, cx| {
-                this.library.show(|library| {
-                    library.kind = None;
-                    library.which = Which::Any;
-                    library.looked_for.clear();
-                });
-                change_habits(&this.bridge, |habits| {
-                    habits.library_kind = None;
-                    habits.library_which = Which::Any;
-                });
-                this.library_typed += 1;
-                cx.notify();
-            }));
-        over(
-            page,
-            EmptyState::new("Nothing like that in your library").child(everything),
-        )
     }
 
     /// What's shown and in which order: in one line, or in two where there isn't the room.
@@ -226,7 +178,7 @@ impl Root {
                 .on_click(cx.listener(move |this, _, _, cx| {
                     let kind = kind.clone();
                     this.library.show(|library| library.kind = kind.clone());
-                    change_habits(&this.bridge, |habits| habits.library_kind = kind);
+                    change_habits(&this.shared.bridge, |habits| habits.library_kind = kind);
                     cx.notify();
                 }))
         };
@@ -246,7 +198,7 @@ impl Root {
                     .child(name)
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.library.show(|library| library.which = which);
-                        change_habits(&this.bridge, |habits| habits.library_which = which);
+                        change_habits(&this.shared.bridge, |habits| habits.library_which = which);
                         cx.notify();
                     }))
             }),
@@ -261,7 +213,7 @@ impl Root {
                 let chosen = ORDERS.iter().find(|(_, own, _)| *own == value.as_ref());
                 let _ = this.update(cx, |this, cx| {
                     let Some((order, ..)) = chosen else { return };
-                    this.bridge.change_ours(|ours| ours.library = *order);
+                    this.shared.bridge.change_ours(|ours| ours.library = *order);
                     let library = &mut this.library;
                     library.order = *order;
                     order.sort(&mut library.all);
@@ -269,7 +221,7 @@ impl Root {
                     cx.notify();
                 });
             });
-        let find = Input::new(("find-kept", self.library_typed))
+        let find = Input::new(("find-kept", self.typed))
             .placeholder("Find in your library")
             .aria_label("Find in your library")
             .default_value(library.looked_for.clone())
@@ -304,6 +256,75 @@ impl Root {
             head.child(line().children(kinds).child(which))
                 .child(line().child(looks.justify_start()))
         }
+    }
+}
+
+impl Drawn for LibraryPage {
+    fn draw(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        if self.library.all.is_empty() {
+            let signed_out = !self.shared.now.is_signed_in();
+            let empty = EmptyState::new("Nothing in your library yet")
+                .icon(Icon::path("bookmark.svg"))
+                .description(if signed_out {
+                    "Sign in to bring yours here."
+                } else {
+                    "Add a film or series from its page, or with a right click on its poster."
+                });
+            let next = if signed_out {
+                Button::new("sign-in")
+                    .child("Sign in")
+                    .on_click(cx.listener(|_, _, _, cx| cx.emit(Wants::Go(Page::Account))))
+            } else {
+                Button::new("board")
+                    .variant(ButtonVariant::Outline)
+                    .child("Go to Board")
+                    .on_click(cx.listener(|_, _, _, cx| cx.emit(Wants::Go(Page::Board))))
+            };
+            return alone(empty.child(next));
+        }
+        let wide = window.viewport_size().width >= px(1100.0);
+        let head = self.library_head(wide, cx);
+        let foot = self.shared.now.foot();
+        let library = &self.library;
+        let (page, _) = library.grid.draw(
+            "library",
+            library.shown.len(),
+            (head, head_height(wide)),
+            None,
+            foot,
+            |at, size, focus, window, cx| {
+                let title = &library.all[library.shown[at]].title;
+                let mut card = self.shared.grid_card("kept", title, size, focus, cx);
+                // All of them are.
+                card.marks.in_library = false;
+                self.shared.with_title_menu(card, title, None, window, cx)
+            },
+            window,
+            cx,
+        );
+        if !library.shown.is_empty() {
+            return page;
+        }
+        let everything = Button::new("show-all")
+            .variant(ButtonVariant::Outline)
+            .child("Show everything")
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.library.show(|library| {
+                    library.kind = None;
+                    library.which = Which::Any;
+                    library.looked_for.clear();
+                });
+                change_habits(&this.shared.bridge, |habits| {
+                    habits.library_kind = None;
+                    habits.library_which = Which::Any;
+                });
+                this.typed += 1;
+                cx.notify();
+            }));
+        over(
+            page,
+            EmptyState::new("Nothing like that in your library").child(everything),
+        )
     }
 }
 

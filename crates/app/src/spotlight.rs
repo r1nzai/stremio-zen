@@ -7,29 +7,26 @@ use std::{
     time::{Duration, Instant},
 };
 
-use bridge::{Bridge, FROM, Highlight, Highlights, Lacks, Source};
+use bridge::{Bridge, Highlight, Highlights};
 use gpui::{
-    AnyElement, App, Bounds, Context, Div, Entity, FocusHandle, IntoElement, Pixels, SharedString,
-    Task, Window, canvas, div, linear_color_stop, linear_gradient, prelude::*, px, size,
+    AnyElement, App, Bounds, Context, Div, Entity, FocusHandle, IntoElement, Pixels, Task, Window,
+    canvas, div, linear_color_stop, linear_gradient, prelude::*, px, size,
 };
 use zen::{
     ActiveTheme, Button, ButtonSize, ButtonVariant, Carousel, CarouselContent, CarouselControls,
-    CarouselDots, CarouselItem, CarouselNext, CarouselPrevious, Icon, IconName, Select, SelectItem,
-    Skeleton, TextSize, ZenTextExt, use_carousel,
+    CarouselDots, CarouselItem, CarouselNext, CarouselPrevious, Icon, IconName, Skeleton, TextSize,
+    ZenTextExt, use_carousel,
 };
 
 use crate::{
     art::{Art, Look},
+    board::BoardPage,
+    buttons::hint,
     card::{look, picture},
-    frame::hint,
     look::{Lines, MARGIN, ink},
     menus::What,
     people::named,
-    place::{Block, part},
-    remembered::{change_habits, habits},
-    root::{Page, Root},
-    settings::toggle,
-    tastes::Setting,
+    shared::{Page, Wants},
     title::lettering,
 };
 
@@ -183,7 +180,7 @@ impl Spotlight {
     }
 
     /// Whether no addon had anything for it.
-    fn has_none(&self) -> bool {
+    pub fn has_none(&self) -> bool {
         matches!(&self.shown, Highlights::Ready(all, _) if all.is_empty())
     }
 
@@ -262,13 +259,13 @@ fn lettering_of(
     art: &Entity<Art>,
     one: &Highlight,
     window: &Window,
-    cx: &mut Context<Root>,
+    cx: &mut Context<BoardPage>,
 ) -> AnyElement {
     let area = size(px(380.0), px(NAME));
     lettering(art, one.logo.as_ref(), &one.title.name, area, window, cx)
 }
 
-impl Root {
+impl BoardPage {
     pub fn spotlight(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         if !self.board.spotlight.is_there() {
             return None;
@@ -363,8 +360,7 @@ impl Root {
             cx.background_executor().timer(PATIENCE).await;
             let _ = this.update(cx, |this, cx| {
                 this.board.spotlight.hurries = true;
-                this.board.spotlight.read(&this.bridge);
-                cx.notify();
+                cx.emit(Wants::Read);
             });
         }));
     }
@@ -386,8 +382,12 @@ impl Root {
     /// Goes to the next one, if there's somebody to see it. How long until it's asked again.
     fn turn(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<Duration> {
         let seen = -self.board.scroll_offset() < height(window) / 2.0;
-        let on_board =
-            self.page == Page::Board && self.watch.as_ref().is_none_or(|w| w.read(cx).is_small());
+        let on_board = self.shared.now.page() == Page::Board
+            && self
+                .shared
+                .now
+                .watch()
+                .is_none_or(|w| w.read(cx).is_small());
         let spot = &mut self.board.spotlight;
         if !on_board || spot.stopped || cx.reduce_motion() {
             // Drawn again, it begins again.
@@ -417,11 +417,11 @@ impl Root {
         let area = size(window.viewport_size().width, height(window));
         let mut there = false;
         for (n, one) in all.iter().enumerate().filter(|(n, _)| n.abs_diff(at) <= 1) {
-            let look = look(&self.art, &one.backdrop, area, window, cx);
+            let look = look(&self.shared.art, &one.backdrop, area, window, cx);
             if n == at {
                 there = !matches!(look, Look::Loading);
             }
-            lettering_of(&self.art, one, window, cx);
+            lettering_of(&self.shared.art, one, window, cx);
         }
         let Some(fade) = &mut self.board.spotlight.fade else {
             return;
@@ -438,7 +438,7 @@ impl Root {
         let spot = &self.board.spotlight;
         let area = size(window.viewport_size().width, height(window));
         let mut of = |n: usize, seen: f32| {
-            let look = look(&self.art, &all.get(n)?.backdrop, area, window, cx);
+            let look = look(&self.shared.art, &all.get(n)?.backdrop, area, window, cx);
             let picture = picture(look, area, px(0.0))?;
             Some(div().absolute().inset_0().opacity(seen).child(picture))
         };
@@ -547,7 +547,7 @@ impl Root {
                     .flex_col()
                     .justify_end()
                     .items_start()
-                    .child(lettering_of(&self.art, one, window, cx)),
+                    .child(lettering_of(&self.shared.art, one, window, cx)),
             )
             .child(
                 div()
@@ -576,8 +576,8 @@ impl Root {
             .size(ButtonSize::Lg)
             .child(Icon::new(IconName::Play).size(px(20.0)))
             .child("Watch")
-            .on_click(cx.listener(move |this, _, window, cx| {
-                this.open_and_play(plays.clone(), None, window, cx);
+            .on_click(cx.listener(move |_, _, _, cx| {
+                cx.emit(Wants::Play(plays.clone(), None));
             }));
         if let Some(focus) = &self.board.spotlight.play {
             watch = watch.focus_handle(focus);
@@ -592,8 +592,8 @@ impl Root {
                     .size(ButtonSize::Lg)
                     .variant(ButtonVariant::Outline)
                     .child("More")
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        this.open(opens.clone(), None, window, cx);
+                    .on_click(cx.listener(move |_, _, _, cx| {
+                        cx.emit(Wants::Open(opens.clone(), None));
                     })),
             )
             .child(self.highlight_kept(one, cx))
@@ -610,7 +610,7 @@ impl Root {
     }
 
     fn highlight_kept(&self, one: &Highlight, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let kept = self.standing(&one.title).in_library;
+        let kept = self.shared.titles.read(cx).standing(&one.title).in_library;
         let (says, icon) = if kept {
             ("Remove from library", "bookmark.svg")
         } else {
@@ -626,125 +626,13 @@ impl Root {
             .label(says)
             .child(if kept { icon.color(tone) } else { icon })
             .on_click(cx.listener(move |this, _, window, cx| {
-                if kept {
-                    this.change_later(What::LeaveLibrary, title.clone(), window, cx);
-                } else {
-                    this.add_to_library(title.clone(), window, cx);
-                }
+                let title = title.clone();
+                this.shared.titles.update(cx, |titles, cx| match kept {
+                    true => titles.change_later(What::LeaveLibrary, title, window, cx),
+                    false => titles.add_to_library(title, window, cx),
+                });
             }));
         hint("spotlight-keeps", says, button)
-    }
-
-    /// Core has it off for everyone. Here it's there until it's turned off.
-    pub fn begin_spotlight(&self) {
-        if !habits(&self.bridge).knows_spotlight {
-            change_habits(&self.bridge, |habits| habits.knows_spotlight = true);
-            self.bridge.show_spotlight(true);
-        }
-    }
-
-    pub fn spotlight_settings(&self, cx: &mut Context<Self>) -> Block {
-        let (shows, repeats) = self
-            .bridge
-            .read(|model| (model.has_spotlight(), model.repeats_spotlight()));
-        let (sources, chosen) = self.bridge.spotlight_sources();
-        let mut rows = vec![
-            Setting::new(
-                "Show it on Board",
-                toggle(
-                    "spotlight-shows",
-                    "Show it on Board",
-                    shows,
-                    cx,
-                    |this, on, _| {
-                        this.bridge.show_spotlight(on);
-                    },
-                ),
-            )
-            .says("A few titles with large pictures, over the rows."),
-        ];
-        if shows {
-            for place in 0..FROM.min(chosen.len() + 1) {
-                rows.push(self.spotlight_source(place, &sources, &chosen, cx));
-            }
-            rows.push(
-                Setting::new(
-                    "Keep their rows too",
-                    toggle(
-                        "spotlight-repeats",
-                        "Keep their rows too",
-                        repeats,
-                        cx,
-                        |this, on, _| this.bridge.repeat_spotlight(on),
-                    ),
-                )
-                .says("Without it, the catalogs that are in the spotlight have no row."),
-            );
-        }
-        part("Spotlight", rows, cx)
-    }
-
-    /// One of the catalogs that it's from.
-    fn spotlight_source(
-        &self,
-        place: usize,
-        sources: &[Source],
-        chosen: &[(usize, Option<Lacks>)],
-        cx: &mut Context<Self>,
-    ) -> Setting {
-        let this = cx.weak_entity();
-        let all = sources.to_vec();
-        let lacks = chosen.get(place).and_then(|(_, lacks)| *lacks);
-        let chosen: Vec<_> = chosen.iter().map(|(at, _)| *at).collect();
-        let had = chosen.clone();
-        let none = if place == 0 {
-            "The first films and series"
-        } else {
-            "None"
-        };
-        let now = chosen.get(place).map(ToString::to_string);
-        let others = |at: &usize| !chosen.contains(at) || chosen.get(place) == Some(at);
-        let items = (0..sources.len()).filter(others).map(|at| {
-            let source = &sources[at];
-            SelectItem::new(
-                at.to_string(),
-                format!("{} ({})", source.name, source.addon),
-            )
-        });
-        let list = Select::new(("spotlight-from", place))
-            .value(Some(now.unwrap_or_default()))
-            .item(SelectItem::new("", none))
-            .items(items)
-            .on_change(move |to: &SharedString, _, cx| {
-                let mut now = had.clone();
-                now.truncate(FROM);
-                match to.parse::<usize>() {
-                    Ok(to) if place < now.len() => now[place] = to,
-                    Ok(to) => now.push(to),
-                    Err(_) if place < now.len() => {
-                        now.remove(place);
-                    }
-                    Err(_) => {}
-                }
-                let from: Vec<_> = now.iter().filter_map(|at| all.get(*at)).collect();
-                let _ = this.update(cx, |this, cx| {
-                    this.bridge.take_spotlight_from(&from);
-                    cx.notify();
-                });
-            })
-            .w(px(260.0));
-        let setting = Setting::new(if place == 0 { "From" } else { "And from" }, list);
-        match lacks {
-            Some(Lacks::Answer) => setting.says("Its addon gave no answer, so it isn't in there."),
-            Some(Lacks::Titles) => setting.says("It has no titles now, so it isn't in there."),
-            Some(Lacks::Pictures) => {
-                setting.says("No large pictures were found of its titles, so it isn't in there.")
-            }
-            None if chosen.is_empty() && self.board.spotlight.has_none() => {
-                setting.says("They have no large pictures. Choose a catalog that has.")
-            }
-            None => setting,
-        }
     }
 }
 

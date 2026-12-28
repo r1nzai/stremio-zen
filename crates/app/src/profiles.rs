@@ -5,8 +5,8 @@ use std::time::Duration;
 
 use bridge::{Edit, Member, PICTURES, PIN, Plugin};
 use gpui::{
-    AnyElement, Context, FocusHandle, FontWeight, IntoElement, SharedString, Window, div,
-    prelude::*, px,
+    AnyElement, App, Context, EventEmitter, FocusHandle, FontWeight, IntoElement, ScrollHandle,
+    SharedString, Window, div, prelude::*, px,
 };
 use zen::{
     ActiveTheme, Button, ButtonTone, ButtonVariant, CodeInput, ConfirmDialog, Dialog, DialogFooter,
@@ -15,8 +15,8 @@ use zen::{
 
 use crate::{
     people::face,
-    place::{Block, Sheet, columns, lines, part, titled},
-    root::Root,
+    place::{Block, HasSheet, Sheet, columns, lines, part, titled},
+    shared::{Shared, Wants},
     tastes::Setting,
 };
 
@@ -57,7 +57,7 @@ struct Form {
     addons: Vec<(Plugin, bool)>,
 }
 
-pub struct Profiles {
+struct Profiles {
     /// What the others have was asked for.
     is_open: bool,
     form: Form,
@@ -72,7 +72,7 @@ pub struct Profiles {
 }
 
 impl Profiles {
-    pub fn new(cx: &mut Context<Root>) -> Self {
+    fn new(cx: &App) -> Self {
         Self {
             is_open: false,
             form: Form::default(),
@@ -132,15 +132,32 @@ impl Form {
     }
 }
 
-impl Root {
+/// The part of Settings that shows them.
+pub struct ProfilesPage {
+    shared: Shared,
+    pub scroll: ScrollHandle,
+    profiles: Profiles,
+}
+
+impl EventEmitter<Wants> for ProfilesPage {}
+
+impl ProfilesPage {
+    pub fn new(shared: &Shared, cx: &App) -> Self {
+        Self {
+            shared: shared.clone(),
+            profiles: Profiles::new(cx),
+            scroll: ScrollHandle::new(),
+        }
+    }
+
     /// Its page is there, or isn't any more.
-    pub fn open_profiles(&mut self, open: bool) {
+    pub fn open(&mut self, open: bool) {
         if self.profiles.is_open != open {
             self.profiles.is_open = open;
             if open {
-                self.bridge.look_at_profiles();
+                self.shared.bridge.look_at_profiles();
             } else {
-                self.bridge.leave_profiles();
+                self.shared.bridge.leave_profiles();
             }
         }
     }
@@ -159,45 +176,18 @@ impl Root {
         }
         let edit = form.edit();
         match &form.of {
-            None => self.bridge.add_profile(edit, form.with_addons),
+            None => self.shared.bridge.add_profile(edit, form.with_addons),
             Some(member) => {
                 if edit != Edit::default() {
-                    self.bridge.change_profile(member, edit);
+                    self.shared.bridge.change_profile(member, edit);
                 }
                 for (plugin, has) in std::mem::take(&mut form.addons) {
-                    self.bridge.give_addon(member, plugin, has);
+                    self.shared.bridge.give_addon(member, plugin, has);
                 }
             }
         }
         self.profiles.edits = false;
         cx.notify();
-    }
-
-    pub fn profile_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Sheet {
-        let (members, sees, has, most) = self.bridge.read(|model| {
-            (
-                model.members(),
-                model.sees_to_profiles(),
-                model.has_profiles(),
-                model.most_profiles(),
-            )
-        });
-        let adds = (sees && has).then(|| {
-            Button::new("add-profile")
-                .variant(ButtonVariant::Outline)
-                .disabled(members.len() >= most)
-                .child("Add profile")
-                .on_click(cx.listener(|this, _, _, cx| this.fill_in(Form::new(), cx)))
-        });
-        let mut blocks = vec![self.everyone(&members, sees, has, adds, window, cx)];
-        if sees && members.len() > 1 || members.iter().any(|one| one.is_here && one.has_pin) {
-            blocks.push(self.asking(sees, cx));
-        }
-        let body = div()
-            .child(columns(blocks, window))
-            .child(self.profile_form(&members, window, cx))
-            .child(self.profile_goes(cx));
-        Sheet::new(body)
     }
 
     fn everyone(
@@ -214,7 +204,7 @@ impl Root {
                 .variant(ButtonVariant::Outline)
                 .child("Open")
                 .on_click(|_, _, cx| cx.open_url("https://www.stremio.com/acc-settings"));
-            let (name, says) = match (self.email.is_some(), has) {
+            let (name, says) = match (self.shared.now.is_signed_in(), has) {
                 (true, true) => return nobody_yet(adds, cx),
                 (true, false) => (
                     "Profiles come with Stremio premium",
@@ -266,7 +256,7 @@ impl Root {
                     .items_center()
                     .gap(px(14.0))
                     .child(face(
-                        &self.art,
+                        &self.shared.art,
                         &member.name,
                         photo.as_ref(),
                         FACE,
@@ -313,7 +303,7 @@ impl Root {
     }
 
     fn asking(&self, sees: bool, cx: &mut Context<Self>) -> Block {
-        let now = self.bridge.read(|model| model.asks_who_after());
+        let now = self.shared.bridge.read(|model| model.asks_who_after());
         let now = now.map_or("never".to_owned(), |now| (now.as_secs() / 60).to_string());
         let this = cx.weak_entity();
         let after = Select::new("ask-who")
@@ -327,7 +317,7 @@ impl Root {
                     .ok()
                     .map(|minutes: u64| Duration::from_secs(60 * minutes));
                 let _ = this.update(cx, |this, cx| {
-                    this.bridge.ask_who_after(after);
+                    this.shared.bridge.ask_who_after(after);
                     cx.notify();
                 });
             })
@@ -350,7 +340,7 @@ impl Root {
             None => "New profile".to_owned(),
             Some(member) => member.name.clone(),
         };
-        let dialog = Dialog::new("profile-form", self.asks(page.edits), name)
+        let dialog = Dialog::new("profile-form", self.shared.now.asks(page.edits), name)
             .w(px(520.0))
             .on_open_change(move |open, _, cx| {
                 let _ = this.update(cx, |this, cx| {
@@ -458,7 +448,7 @@ impl Root {
             .rounded_full()
             .border_2()
             .border_color(t.primary.color(if chosen { 1.0 } else { 0.0 }))
-            .child(face(&self.art, " ", Some(&link), CHOICE, window, cx))
+            .child(face(&self.shared.art, " ", Some(&link), CHOICE, window, cx))
             .on_click(cx.listener(move |this, _, _, cx| {
                 this.profiles.form.picture = Some(picture);
                 cx.notify();
@@ -516,6 +506,7 @@ impl Root {
     /// Which addons somebody else has, to choose from what the account's own profile has.
     fn addons_of(&self, member: &Member, cx: &mut Context<Self>) -> Option<AnyElement> {
         let (mine, theirs) = self
+            .shared
             .bridge
             .read(|model| (model.plugins(), model.plugins_of(&member.id)));
         let theirs = theirs?;
@@ -567,7 +558,7 @@ impl Root {
         let (this, that) = (cx.weak_entity(), cx.weak_entity());
         ConfirmDialog::new(
             "profile-goes",
-            self.asks(page.leaves),
+            self.shared.now.asks(page.leaves),
             format!("Delete {name}?"),
             "Delete",
         )
@@ -582,15 +573,44 @@ impl Root {
         .on_confirm(move |_, cx| {
             let _ = that.update(cx, |this, _| {
                 if let Some(member) = &this.profiles.leaving {
-                    this.bridge.remove_profile(member);
+                    this.shared.bridge.remove_profile(member);
                 }
             });
         })
     }
 }
 
+impl HasSheet for ProfilesPage {
+    fn sheet(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Sheet {
+        let (members, sees, has, most) = self.shared.bridge.read(|model| {
+            (
+                model.members(),
+                model.sees_to_profiles(),
+                model.has_profiles(),
+                model.most_profiles(),
+            )
+        });
+        let adds = (sees && has).then(|| {
+            Button::new("add-profile")
+                .variant(ButtonVariant::Outline)
+                .disabled(members.len() >= most)
+                .child("Add profile")
+                .on_click(cx.listener(|this, _, _, cx| this.fill_in(Form::new(), cx)))
+        });
+        let mut blocks = vec![self.everyone(&members, sees, has, adds, window, cx)];
+        if sees && members.len() > 1 || members.iter().any(|one| one.is_here && one.has_pin) {
+            blocks.push(self.asking(sees, cx));
+        }
+        let body = div()
+            .child(columns(blocks, window))
+            .child(self.profile_form(&members, window, cx))
+            .child(self.profile_goes(cx));
+        Sheet::new(body, &self.scroll)
+    }
+}
+
 /// The account can have them, and hasn't one.
-fn nobody_yet(adds: Option<Button>, cx: &mut Context<Root>) -> Block {
+fn nobody_yet(adds: Option<Button>, cx: &mut Context<ProfilesPage>) -> Block {
     let row = Setting::new("It's only you so far", div().children(adds))
         .says("Each profile has a library, a history, addons and settings of its own.");
     part("Profiles", vec![row], cx)
@@ -600,7 +620,7 @@ fn switch(
     id: &'static str,
     name: &'static str,
     on: bool,
-    cx: &mut Context<Root>,
+    cx: &mut Context<ProfilesPage>,
     set: fn(&mut Form, bool),
 ) -> Toggle {
     let this = cx.weak_entity();

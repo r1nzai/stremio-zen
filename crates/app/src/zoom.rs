@@ -2,11 +2,9 @@
 
 use bridge::Bridge;
 use gpui::{
-    AnyElement, App, AvailableSpace, Bounds, Context, Element, ElementId, GlobalElementId,
+    AnyElement, App, AvailableSpace, Bounds, Element, ElementId, GlobalElementId,
     InspectorElementId, LayoutId, Pixels, Style, Window, point, px, relative,
 };
-
-use crate::root::Root;
 
 /// In percent, as the official app has them.
 pub const STEPS: [u8; 5] = [75, 100, 125, 150, 175];
@@ -22,7 +20,7 @@ pub fn of(bridge: &Bridge) -> f32 {
 }
 
 /// The step that's `by` from the one nearest to `now`.
-fn step(now: f32, by: isize) -> u8 {
+pub fn step(now: f32, by: isize) -> u8 {
     let near = |percent: &u8| ((f32::from(*percent) / 100.0 - now).abs() * 1000.0) as u32;
     let at = (0..STEPS.len())
         .min_by_key(|at| near(&STEPS[*at]))
@@ -107,18 +105,6 @@ impl Element for Zoomed {
         if let Some(drawn) = drawn {
             window.with_zoom(self.zoom, |window| drawn.paint(window, cx));
         }
-    }
-}
-
-impl Root {
-    pub fn zoom_by(&mut self, steps: isize, cx: &mut Context<Self>) {
-        self.set_zoom(step(self.zoom, steps), cx);
-    }
-
-    pub fn set_zoom(&mut self, percent: u8, cx: &mut Context<Self>) {
-        self.zoom = f32::from(percent) / 100.0;
-        self.bridge.set_zoom(percent);
-        cx.notify();
     }
 }
 

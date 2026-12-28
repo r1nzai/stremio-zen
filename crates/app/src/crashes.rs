@@ -10,10 +10,8 @@ use std::{
     thread,
 };
 
-use gpui::{Context, Window};
+use gpui::{App, Window};
 use zen::{Toast, Tone};
-
-use crate::root::Root;
 
 /// Written as the app goes down, and gone once it has been told.
 const NEWS: &str = "crashed";
@@ -57,18 +55,16 @@ fn take(folder: &Path) -> Option<PathBuf> {
     about.exists().then_some(about)
 }
 
-impl Root {
-    /// Says so if the app crashed last time.
-    pub fn tell_of_crash(folder: &Path, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(about) = take(folder) else { return };
-        tracing::warn!("it crashed last time: {}", about.display());
-        Toast::new("Stremio Zen crashed last time")
-            .description(format!("What happened is in {LAST}."))
-            .tone(Tone::Negative)
-            .timeout(30_000)
-            .action("Show the file", move |_, cx| cx.reveal_path(&about))
-            .show(window, cx);
-    }
+/// Says so if the app crashed last time.
+pub fn tell(folder: &Path, window: &mut Window, cx: &mut App) {
+    let Some(about) = take(folder) else { return };
+    tracing::warn!("it crashed last time: {}", about.display());
+    Toast::new("Stremio Zen crashed last time")
+        .description(format!("What happened is in {LAST}."))
+        .tone(Tone::Negative)
+        .timeout(30_000)
+        .action("Show the file", move |_, cx| cx.reveal_path(&about))
+        .show(window, cx);
 }
 
 #[cfg(test)]

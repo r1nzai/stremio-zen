@@ -10,7 +10,7 @@ use zen::{Button, ButtonSize, ButtonVariant, Card, Icon, IconName, SeekBar, Slid
 
 use super::{BAR, Watch, light::Lit, side::Side, tracks::sound_in_short};
 use crate::{
-    frame::hint,
+    buttons::hint,
     look::{ink, round_card, tint},
 };
 

@@ -1,14 +1,18 @@
 //! Which of the addons' rows are on Board, and in which order; and which catalogs are searched.
 
-use bridge::{Arranged, Rows};
+use bridge::{Arranged, FROM, Lacks, Rows, Source};
 use gpui::{
     Context, FontWeight, IntoElement, ScrollHandle, SharedString, Window, div, prelude::*, px,
 };
-use zen::{ActiveTheme, SortableHandle, SortableList, TextSize, Toggle, ZenTextExt, use_sortable};
+use zen::{
+    ActiveTheme, Select, SelectItem, SortableHandle, SortableList, TextSize, Toggle, ZenTextExt,
+    use_sortable,
+};
 
 use crate::{
-    place::{Block, listed, titled},
-    root::Root,
+    place::{Block, listed, part, titled},
+    settings::SettingsPage,
+    tastes::{Setting, toggle},
 };
 
 const LINE: f32 = 56.0;
@@ -25,9 +29,9 @@ fn moved<'a, T: PartialEq>(old: &'a [T], new: &[T]) -> Option<(&'a T, &'a T)> {
     })
 }
 
-impl Root {
+impl SettingsPage {
     pub fn arrange_settings(&self, window: &mut Window, cx: &mut Context<Self>) -> Vec<Block> {
-        let (can, board, search) = self.bridge.read(|model| {
+        let (can, board, search) = self.shared.bridge.read(|model| {
             (
                 model.can_arrange(),
                 model.arranged(Rows::Board),
@@ -69,7 +73,7 @@ impl Root {
                 let of = |id| before.iter().position(|own| own == id).map(|at| &all[at]);
                 if let (Some(row), Some(other)) = (of(from), of(to)) {
                     let _ = this.update(cx, |this, cx| {
-                        this.bridge.put_row(row, other);
+                        this.shared.bridge.put_row(row, other);
                         cx.notify();
                     });
                 }
@@ -105,7 +109,7 @@ impl Root {
             .label(format!("Show {name}"))
             .on_change(move |on, _, cx| {
                 let _ = this.update(cx, |this, cx| {
-                    this.bridge.show_row(&row, on);
+                    this.shared.bridge.show_row(&row, on);
                     cx.notify();
                 });
             });
@@ -130,6 +134,111 @@ impl Root {
                     ),
             )
             .child(switch)
+    }
+
+    pub fn spotlight_settings(&self, cx: &mut Context<Self>) -> Block {
+        let (shows, repeats) = self
+            .shared
+            .bridge
+            .read(|model| (model.has_spotlight(), model.repeats_spotlight()));
+        let (sources, chosen) = self.shared.bridge.spotlight_sources();
+        let mut rows = vec![
+            Setting::new(
+                "Show it on Board",
+                toggle(
+                    "spotlight-shows",
+                    "Show it on Board",
+                    shows,
+                    cx,
+                    |this, on, _| {
+                        this.shared.bridge.show_spotlight(on);
+                    },
+                ),
+            )
+            .says("A few titles with large pictures, over the rows."),
+        ];
+        if shows {
+            for place in 0..FROM.min(chosen.len() + 1) {
+                rows.push(self.spotlight_source(place, &sources, &chosen, cx));
+            }
+            rows.push(
+                Setting::new(
+                    "Keep their rows too",
+                    toggle(
+                        "spotlight-repeats",
+                        "Keep their rows too",
+                        repeats,
+                        cx,
+                        |this, on, _| this.shared.bridge.repeat_spotlight(on),
+                    ),
+                )
+                .says("Without it, the catalogs that are in the spotlight have no row."),
+            );
+        }
+        part("Spotlight", rows, cx)
+    }
+
+    /// One of the catalogs that it's from.
+    fn spotlight_source(
+        &self,
+        place: usize,
+        sources: &[Source],
+        chosen: &[(usize, Option<Lacks>)],
+        cx: &mut Context<Self>,
+    ) -> Setting {
+        let this = cx.weak_entity();
+        let all = sources.to_vec();
+        let lacks = chosen.get(place).and_then(|(_, lacks)| *lacks);
+        let chosen: Vec<_> = chosen.iter().map(|(at, _)| *at).collect();
+        let had = chosen.clone();
+        let none = if place == 0 {
+            "The first films and series"
+        } else {
+            "None"
+        };
+        let now = chosen.get(place).map(ToString::to_string);
+        let others = |at: &usize| !chosen.contains(at) || chosen.get(place) == Some(at);
+        let items = (0..sources.len()).filter(others).map(|at| {
+            let source = &sources[at];
+            SelectItem::new(
+                at.to_string(),
+                format!("{} ({})", source.name, source.addon),
+            )
+        });
+        let list = Select::new(("spotlight-from", place))
+            .value(Some(now.unwrap_or_default()))
+            .item(SelectItem::new("", none))
+            .items(items)
+            .on_change(move |to: &SharedString, _, cx| {
+                let mut now = had.clone();
+                now.truncate(FROM);
+                match to.parse::<usize>() {
+                    Ok(to) if place < now.len() => now[place] = to,
+                    Ok(to) => now.push(to),
+                    Err(_) if place < now.len() => {
+                        now.remove(place);
+                    }
+                    Err(_) => {}
+                }
+                let from: Vec<_> = now.iter().filter_map(|at| all.get(*at)).collect();
+                let _ = this.update(cx, |this, cx| {
+                    this.shared.bridge.take_spotlight_from(&from);
+                    cx.notify();
+                });
+            })
+            .w(px(260.0));
+        let setting = Setting::new(if place == 0 { "From" } else { "And from" }, list);
+        match lacks {
+            Some(Lacks::Answer) => setting.says("Its addon gave no answer, so it isn't in there."),
+            Some(Lacks::Titles) => setting.says("It has no titles now, so it isn't in there."),
+            Some(Lacks::Pictures) => {
+                setting.says("No large pictures were found of its titles, so it isn't in there.")
+            }
+            None if chosen.is_empty() && self.of_board.no_pictures => {
+                setting.says("They have no large pictures. Choose a catalog that has.")
+            }
+            None => setting,
+        }
     }
 }
 

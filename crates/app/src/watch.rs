@@ -27,7 +27,9 @@ use std::{
     time::{Duration, Instant},
 };
 
-use bridge::{Autoplay, Bridge, Details, Lead, Moment, Ours, Playback, Title, ToWatch, Watching};
+use bridge::{
+    Autoplay, Bridge, Details, Episode, Lead, Moment, Ours, Playback, Title, ToWatch, Watching,
+};
 use futures::{StreamExt, channel::mpsc::unbounded};
 use gpui::{
     AnyWindowHandle, Context, Entity, EventEmitter, FocusHandle, Pixels, Point, ScrollHandle, Task,
@@ -73,6 +75,29 @@ pub enum Happened {
     Leads(Lead),
     /// Nothing is watched any more, and mpv has let go of its window.
     Closed,
+}
+
+/// What's to be played, before there's a release of it.
+pub struct Asks {
+    pub title: Title,
+    /// The film's or the episode's id.
+    pub video: String,
+    pub name: String,
+    pub backdrop: Option<Url>,
+}
+
+/// An episode as the player's title bar has it.
+pub fn named(title: &Title, episode: &Episode) -> String {
+    let Episode {
+        season,
+        number,
+        name,
+        ..
+    } = episode;
+    if *number == 0 {
+        return format!("{} · {name}", title.name);
+    }
+    format!("{} · S{season} E{number} · {name}", title.name)
 }
 
 /// What to watch, and what it's called.

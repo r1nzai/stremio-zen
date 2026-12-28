@@ -9,10 +9,11 @@ use std::{cell::Cell, rc::Rc};
 use aiostreams::{Again, Known, SearchData, Stream, play_best};
 use serde::{Deserialize, Serialize};
 
-use bridge::{Details, Episode, Left, Title};
+use bridge::{Bridge, Details, Episode, Left, Title};
 use gpui::{
-    AnyElement, Context, FocusHandle, FontWeight, IntoElement, Pixels, Point, ScrollHandle,
-    SharedString, Size, Window, div, linear_color_stop, linear_gradient, prelude::*, px, size,
+    AnyElement, App, Context, Entity, EventEmitter, FocusHandle, FontWeight, IntoElement, Pixels,
+    Point, ScrollHandle, SharedString, Size, Subscription, Window, div, linear_color_stop,
+    linear_gradient, prelude::*, px, size,
 };
 use zen::{
     ActiveTheme, Button, ButtonSize, ButtonVariant, EmptyState, GlassExt, Icon, IconName,
@@ -23,14 +24,15 @@ use episodes::Finding;
 pub use hero::lettering;
 
 use crate::{
+    buttons::hint,
     card::{episode, look, picture, progress, still, still_of, tick},
-    frame::hint,
     grid::rows_below,
     look::{MARGIN, TOP, round, round_card, round_inside},
-    menus::{What, episode_menu, has_episodes, mark_words, season_name, with_menu},
-    root::Root,
-    streams::{Asks, Streams, named},
-    watch::Watch,
+    menus::{What, has_episodes, mark_words, season_name, with_menu},
+    remembered::{Showing, habits},
+    shared::{Drawn, Page, Shared, Wants},
+    streams::{Says, Streams, take_over},
+    watch::{Asks, Watch, named},
 };
 
 /// With this much width the releases stand beside the title; with less it's one or the other.
@@ -44,7 +46,8 @@ const NAME: f32 = 88.0;
 /// How far the name in the title bar takes to come in.
 const COMES_IN: f32 = 24.0;
 
-pub struct TitlePage {
+/// A title as it was opened, and what shows of it.
+pub struct Opened {
     pub title: Title,
     details: Option<Result<Details, String>>,
     /// The film, or the episode chosen.
@@ -99,6 +102,17 @@ pub enum Takes {
 }
 
 impl Played {
+    /// Remembers what's played of the title with this key. What was chosen from the list stays
+    /// until another is, also while it isn't there.
+    pub fn keep(bridge: &Bridge, key: &str, stream: &Stream, chosen: bool) {
+        let before = bridge.played_of(key);
+        if !chosen && before.is_some_and(|before: Self| before.chosen) {
+            return;
+        }
+        let what = stream.into();
+        bridge.set_played(key, Some(&Self { what, chosen }));
+    }
+
     /// What Play takes of `data`. What was chosen from the list counts from then on, for all of a
     /// series. What Play took by itself counts only while it's halfway: something better may have
     /// come by the next time.
@@ -116,15 +130,7 @@ impl Played {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
-pub enum Showing {
-    #[default]
-    All,
-    Cached,
-    FourK,
-}
-
-impl TitlePage {
+impl Opened {
     pub fn new(
         title: Title,
         video: Option<String>,
@@ -294,13 +300,65 @@ impl TitlePage {
     }
 }
 
-impl Root {
-    pub fn read_title(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(page) = &mut self.title else {
-            return;
+/// The page of a title.
+pub struct TitlePage {
+    pub shared: Shared,
+    pub page: Opened,
+    _hears: Subscription,
+}
+
+impl EventEmitter<Wants> for TitlePage {}
+
+impl TitlePage {
+    /// On the episode `from` or where it was left. `guessed` if only its id was given, and it may
+    /// be a series and no film.
+    pub fn new(
+        shared: &Shared,
+        title: Title,
+        from: Option<String>,
+        guessed: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let bridge = &shared.bridge;
+        let id = title.key().to_owned();
+        bridge.open_title(&title.kind, &id);
+        let film = title.kind == "movie";
+        let played = bridge.played_of(&id);
+        let showing = habits(bridge).releases;
+        let left = shared.titles.read(cx).left_of(&title, cx);
+        shared
+            .trakt
+            .update(cx, |trakt, cx| trakt.read_episodes(&title, cx));
+        let halfway = left.as_ref().filter(|left| left.at > 0.0);
+        let video = film
+            .then_some(id)
+            .or(from)
+            .or_else(|| halfway.map(|left| left.video.clone()));
+        let mut page = Opened::new(title, video, left, played, showing);
+        page.play = Some(cx.focus_handle());
+        page.guessed = guessed;
+        let mut this = Self {
+            _hears: cx.subscribe_in(&shared.finder, window, |this, _, says, window, cx| {
+                this.hear(says, window, cx);
+            }),
+            shared: shared.clone(),
+            page,
         };
+        this.find(window, cx);
+        this.read(window, cx);
+        this
+    }
+
+    pub fn title(&self) -> &Title {
+        &self.page.title
+    }
+
+    /// Of which title and which episode it is, and what's known of them by now.
+    pub fn read(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let page = &mut self.page;
         let was = page.details.is_some();
-        page.details = self.bridge.read(|model| model.details());
+        page.details = self.shared.bridge.read(|model| model.details());
         let kind = match &page.details {
             Some(Ok(details)) => Some(&*details.title.kind),
             // There's no such film.
@@ -311,8 +369,8 @@ impl Root {
             && let Some(kind) = kind.filter(|kind| *kind != page.title.kind)
         {
             let title = Title::unknown(kind.to_owned(), page.title.key().to_owned());
-            self.title = None;
-            return self.open(title, None, window, cx);
+            page.guessed = false;
+            return cx.emit(Wants::Instead(title));
         }
         // It was opened by its id alone.
         if page.title.name.is_empty()
@@ -323,58 +381,120 @@ impl Root {
                 ..details.title.clone()
             };
         }
-        let ours = self.bridge.read(|model| model.left(&page.title));
-        page.left = self.trakt.left(&page.title, ours);
+        page.left = self.shared.titles.read(cx).left_of(&page.title, cx);
         if !was && let Some(season) = page.chosen().map(|episode| episode.season) {
             page.season = season;
         }
-        let (nowhere, play_soon) = (page.video.is_none(), page.play_soon);
-        let plays = self.title.as_ref().filter(|_| nowhere);
-        if let Some(video) = plays.and_then(|page| page.details()?.plays.clone()) {
-            self.choose(video, window, cx);
-            if play_soon {
-                self.play(None, window, cx);
-            }
+        if self.page.video.is_some() {
             return;
         }
-        let next = self.title.as_ref().filter(|_| nowhere).and_then(|page| {
-            let next = page.next_up(|episode| self.has_seen(&page.title, episode))?;
-            Some((next.id.clone(), next.season))
-        });
-        if let Some((id, season)) = next
-            && let Some(page) = &mut self.title
-        {
-            page.season = season;
-            self.choose(id, window, cx);
-            if play_soon {
-                self.play(None, window, cx);
-            }
-        }
-    }
-
-    /// The title that was just opened as a film was only given by its id.
-    pub fn may_be_a_series(&mut self) {
-        if let Some(page) = &mut self.title {
-            page.guessed = true;
-        }
-    }
-
-    pub fn choose(&mut self, video: String, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(page) = &mut self.title else {
+        let play_soon = self.page.play_soon;
+        let plays = self.page.details().and_then(|told| told.plays.clone());
+        let next = || {
+            let next = self.page.next_up(|episode| self.has_seen(episode, cx))?;
+            Some((next.id.clone(), Some(next.season)))
+        };
+        let Some((video, season)) = plays.map(|video| (video, None)).or_else(next) else {
             return;
         };
-        page.video = Some(video.clone());
-        page.play_soon = false;
-        page.releases_scroll.set_offset(Point::default());
-        self.find_streams(video, window, cx);
+        if let Some(season) = season {
+            self.page.season = season;
+        }
+        self.choose(video, window, cx);
+        if play_soon {
+            self.play(None, window, cx);
+        }
+    }
+
+    /// It's about this film or episode from now on.
+    pub fn choose(&mut self, video: String, window: &mut Window, cx: &mut Context<Self>) {
+        self.page.video = Some(video);
+        self.page.play_soon = false;
+        self.page.releases_scroll.set_offset(Point::default());
+        self.find(window, cx);
+    }
+
+    /// Finds releases of what's chosen. They show as they come.
+    fn find(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(video) = self.page.video.clone() else {
+            return;
+        };
+        let (finder, kind) = (&self.shared.finder, &self.page.title.kind);
+        let streams = finder.update(cx, |finder, cx| finder.ask(kind, &video, cx));
+        self.found(streams, window, cx);
+    }
+
+    fn found(&mut self, streams: Streams, window: &mut Window, cx: &mut Context<Self>) {
+        let there = !matches!(streams, Streams::Waiting);
+        self.page.streams = streams;
+        if there && std::mem::take(&mut self.page.play_soon) {
+            self.play(None, window, cx);
+        }
         cx.notify();
+    }
+
+    fn hear(&mut self, says: &Says, window: &mut Window, cx: &mut Context<Self>) {
+        let of_it = |video: &String| self.page.video.as_ref() == Some(video);
+        match says {
+            Says::Found(video, streams) if of_it(video) => {
+                self.found(streams.clone(), window, cx);
+            }
+            Says::Cached(video, both) if of_it(video) => {
+                let (what, there) = &**both;
+                if let Streams::Ready(data) = &mut self.page.streams {
+                    take_over(data, what, there);
+                }
+                cx.notify();
+            }
+            _ => {}
+        }
+    }
+
+    /// Asks once more for whatever didn't come.
+    pub fn again(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.page.is_untold() {
+            let title = &self.page.title;
+            self.shared
+                .bridge
+                .open_title_again(&title.kind, title.key());
+        }
+        if matches!(self.page.streams, Streams::Failed(_)) {
+            self.find(window, cx);
+        }
+        cx.notify();
+    }
+
+    /// Another takes its place. What was asked of it isn't wanted any more.
+    pub fn leave(&mut self) {
+        self.page.play_soon = false;
+    }
+
+    /// It's gone back to, as it was left.
+    pub fn come_back(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let title = &self.page.title;
+        self.shared.bridge.open_title(&title.kind, title.key());
+        self.find(window, cx);
+        self.read(window, cx);
+    }
+
+    /// The release at `at` in the list is to be got by the debrid service.
+    pub fn start_caching(&mut self, at: usize, cx: &mut Context<Self>) {
+        let Streams::Ready(data) = &self.page.streams else {
+            return;
+        };
+        let Some(stream) = data.results.get(at).cloned() else {
+            return;
+        };
+        let (asks, data) = (self.page.asks(), data.clone());
+        self.shared.finder.update(cx, |finder, cx| {
+            finder.start_caching(asks, stream, &data, cx)
+        });
     }
 
     /// An episode was pressed: its releases show, beside the list or in its place.
     fn pick(&mut self, video: String, window: &mut Window, cx: &mut Context<Self>) {
-        self.show_releases(window, cx);
-        let already = |page: &TitlePage| page.video.as_ref() == Some(&video);
-        if !self.title.as_ref().is_some_and(already) {
+        self.show_releases(cx);
+        if self.page.video.as_ref() != Some(&video) {
             self.choose(video, window, cx);
         }
     }
@@ -384,23 +504,19 @@ impl Root {
         self.play(None, window, cx);
     }
 
-    fn show_releases(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(page) = &mut self.title else {
-            return;
-        };
+    fn show_releases(&mut self, cx: &mut Context<Self>) {
+        let page = &mut self.page;
         page.on_releases = true;
         if page.one_pane {
             // What was pressed goes away, and the keys with it.
-            self.focus.focus(window, cx);
+            cx.emit(Wants::Keys);
         }
         cx.notify();
     }
 
     /// Back from the releases to the episodes, where only one of them fits. Says whether it was so.
     pub fn back_to_episodes(&mut self, cx: &mut Context<Self>) -> bool {
-        let Some(page) = &mut self.title else {
-            return false;
-        };
+        let page = &mut self.page;
         let was = page.only_releases();
         page.on_releases = false;
         cx.notify();
@@ -410,14 +526,12 @@ impl Root {
     /// Plays the release at `chosen`, or the best one.
     pub fn play(&mut self, chosen: Option<usize>, window: &mut Window, cx: &mut Context<Self>) {
         if chosen.is_none()
-            && let Some(watch) = self.watching(cx).cloned()
+            && let Some(watch) = self.watching(cx)
         {
             watch.update(cx, |watch, cx| watch.grow(window, cx));
             return;
         }
-        let Some(page) = &mut self.title else {
-            return;
-        };
+        let page = &mut self.page;
         let data = match &page.streams {
             Streams::Ready(data) => data.clone(),
             // None is a series whose episodes aren't known yet: the first one starts when they are.
@@ -427,9 +541,6 @@ impl Root {
             }
             Streams::Nobody | Streams::Failed(_) => return,
         };
-        let Some(page) = &self.title else {
-            return;
-        };
         let takes = page.takes(&data);
         let at = chosen.or(takes.map(|(at, _)| at));
         let Some(stream) = at.and_then(|at| data.results.get(at)) else {
@@ -437,7 +548,7 @@ impl Root {
                 Toast::new("No release of it is cached yet")
                     .description("Start caching one, and it's ready here once that's done.")
                     .show(window, cx);
-                self.show_releases(window, cx);
+                self.show_releases(cx);
                 return;
             }
             Toast::new("Nothing here can be played")
@@ -453,7 +564,7 @@ impl Root {
             cx.open_url(page.as_str());
             return;
         }
-        let mut asked = match self.ask(page.asks(), stream) {
+        let mut asked = match self.shared.finder.read(cx).made(page.asks(), stream) {
             Ok(asked) => asked,
             Err(why) => {
                 Toast::new("This one can't be played")
@@ -471,75 +582,56 @@ impl Root {
             say_instead(takes, stream, window, cx);
         }
         let key = asked.keep.title.clone();
-        self.keep_played(&key, stream, chosen.is_some());
+        Played::keep(&self.shared.bridge, &key, stream, chosen.is_some());
+        self.read_played();
         // It's being watched again, so it stays where it was going to be taken from.
-        self.later.drop_for(What::StopResuming, &asked.title);
+        self.shared.titles.update(cx, |titles, _| {
+            titles.later.drop_for(What::StopResuming, &asked.title);
+        });
         // Another release of what's playing goes on from the same second.
         if let Some(watch) = self.watching(cx) {
             (asked.media.start, asked.media.start_of) = watch.read(cx).time();
             asked.media.start_rough = false;
         }
-        self.watch_this(asked, window, cx);
+        cx.emit(Wants::Watch(Box::new(asked)));
     }
 
-    /// Remembers what's played of the title with this key. What was chosen from the list stays
-    /// until another is, also while it isn't there.
-    pub fn keep_played(&mut self, key: &str, stream: &Stream, chosen: bool) {
-        let before = self.bridge.played_of(key);
-        if !chosen && before.is_some_and(|before: Played| before.chosen) {
-            return;
-        }
-        let played = Played {
-            what: stream.into(),
-            chosen,
-        };
-        self.set_played(key, Some(played));
+    /// What's remembered of it may be another by now.
+    pub fn read_played(&mut self) {
+        self.page.played = self.shared.bridge.played_of(self.page.title.key());
     }
 
     /// From now on Play takes the best one again.
     pub fn forget_played(&mut self, cx: &mut Context<Self>) {
-        let Some(key) = self.title.as_ref().map(|page| page.title.key().to_owned()) else {
-            return;
-        };
-        self.set_played(&key, None);
+        let none: Option<&Played> = None;
+        self.shared.bridge.set_played(self.page.title.key(), none);
+        self.page.played = None;
         cx.notify();
     }
 
-    fn set_played(&mut self, key: &str, played: Option<Played>) {
-        self.bridge.set_played(key, played.as_ref());
-        if let Some(page) = &mut self.title
-            && page.title.key() == key
-        {
-            page.played = played;
-        }
-    }
-
     /// The player in its corner, if it's on what this page is on.
-    fn watching(&self, cx: &gpui::App) -> Option<&gpui::Entity<Watch>> {
-        let video = self.title.as_ref()?.video.as_deref()?;
-        self.watch
-            .as_ref()
-            .filter(|watch| watch.read(cx).video() == Some(video))
+    fn watching(&self, cx: &App) -> Option<Entity<Watch>> {
+        let video = self.page.video.as_deref()?;
+        let watch = self.shared.now.watch()?;
+        (watch.read(cx).video() == Some(video)).then_some(watch)
     }
+}
 
-    pub fn title_page(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+impl Drawn for TitlePage {
+    fn draw(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let t = cx.theme().tokens;
         let view = window.viewport_size();
         let wide = view.width;
         let beside = beside(view);
-        let Some(page) = &mut self.title else {
-            return div().into_any_element();
-        };
+        let page = &mut self.page;
         page.one_pane = !beside && !page.is_film();
-        let Some(page) = &self.title else {
-            return div().into_any_element();
-        };
+        let page = &self.page;
         // The picture stays where it is and goes dark as the page moves over it, so that what's
         // read is never read off a picture.
         let area = size(wide, (wide * 0.5625).min(view.height));
         let backdrop = page
             .backdrop()
-            .map(|link| look(&self.art, &link, area, window, cx))
+            .map(|link| look(&self.shared.art, &link, area, window, cx))
             .and_then(|look| picture(look, area, px(0.0)));
         let gone = (-page.scroll.offset().y / view.height * 2.5).clamp(0.0, 1.0);
         let gone = if page.only_releases() { 1.0 } else { gone };
@@ -595,7 +687,7 @@ impl Root {
                     .max_w(px(READ))
                     .px(px(MARGIN))
                     .pt(px(page.lead(view) - TOP))
-                    .pb(self.foot(window, cx))
+                    .pb(self.shared.now.foot())
                     .child(self.hero(window, cx))
                     .children(self.episode_list(read, window, cx))
                     .children((!beside && page.is_film()).then(|| {
@@ -649,7 +741,7 @@ fn beside(view: Size<Pixels>) -> bool {
     view.width >= px(BESIDE)
 }
 
-impl TitlePage {
+impl Opened {
     /// Where the name starts, down the page: under enough of the picture to know it by. A film
     /// beside its releases has nothing below, so it stands lower.
     fn lead(&self, view: Size<Pixels>) -> f32 {
@@ -685,7 +777,7 @@ pub fn say_instead(takes: Takes, stream: &Stream, window: &mut Window, cx: &mut 
 mod tests {
     use super::*;
 
-    fn page() -> TitlePage {
+    fn page() -> Opened {
         let title = Title {
             id: "tt1".into(),
             imdb: None,
@@ -697,7 +789,7 @@ mod tests {
             about: None,
             rating: None,
         };
-        TitlePage::new(title, Some("tt1:2:5".into()), None, None, Showing::All)
+        Opened::new(title, Some("tt1:2:5".into()), None, None, Showing::All)
     }
 
     #[test]
@@ -727,7 +819,7 @@ mod tests {
             episodes: episodes.into(),
             ..Details::default()
         }));
-        let next = |page: &TitlePage, seen: &[&str]| {
+        let next = |page: &Opened, seen: &[&str]| {
             let next = page.next_up(|episode| seen.contains(&&episode.id[4..]));
             next.unwrap().id[4..].to_owned()
         };

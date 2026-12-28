@@ -5,7 +5,8 @@ use std::path::{Path, PathBuf};
 
 use aiostreams::{Client, Config, Error, Posters, RESOLUTIONS, Source, Switches};
 use gpui::{
-    AnyElement, Context, IntoElement, ScrollHandle, SharedString, Task, Window, div, prelude::*, px,
+    AnyElement, Context, EventEmitter, IntoElement, ScrollHandle, SharedString, Task, Window, div,
+    prelude::*, px,
 };
 use serde::{Deserialize, Serialize};
 use zen::{
@@ -14,11 +15,10 @@ use zen::{
 };
 
 use crate::{
-    place::{Block, lines, listed, part, titled},
-    root::{Page, Root},
+    place::{Block, HasSheet, Sheet, columns, lines, listed, part, titled},
     secrets,
-    settings::toggle,
-    tastes::Setting,
+    shared::{Page, Shared, Wants},
+    tastes::{Setting, toggle},
 };
 
 /// Kept so that only this Windows account can read it.
@@ -34,7 +34,7 @@ struct Mine {
 }
 
 #[derive(Default)]
-pub struct Sources {
+struct Sources {
     file: PathBuf,
     mine: Option<Mine>,
     typed: String,
@@ -54,7 +54,7 @@ enum Doing {
 
 impl Sources {
     /// Those of whoever `whose` is.
-    pub fn new(folder: &Path, whose: &str) -> Self {
+    fn new(folder: &Path, whose: &str) -> Self {
         let file = secrets::file(folder, "aiostreams", whose);
         let mine = secrets::read(&file).and_then(|bytes| serde_json::from_slice(&bytes).ok());
         Self {
@@ -73,7 +73,7 @@ impl Sources {
     }
 
     /// Whose ratings are to be on every poster.
-    pub fn posters(&self) -> Option<Posters> {
+    fn posters(&self) -> Option<Posters> {
         let mine = self.mine.as_ref().filter(|mine| mine.rated)?;
         mine.posters.clone()
     }
@@ -114,27 +114,50 @@ impl Sources {
     }
 }
 
-impl Root {
+/// The part of Settings that shows them.
+pub struct SourcesPage {
+    shared: Shared,
+    pub scroll: ScrollHandle,
+    sources: Sources,
+}
+
+impl EventEmitter<Wants> for SourcesPage {}
+
+impl SourcesPage {
+    pub fn new(shared: &Shared) -> Self {
+        Self {
+            shared: shared.clone(),
+            sources: Sources::new(shared.now.folder(), &shared.bridge.whose()),
+            scroll: ScrollHandle::new(),
+        }
+    }
+
+    /// Of whoever is here now.
+    pub fn begin_again(&mut self, cx: &mut Context<Self>) {
+        self.sources = Sources::new(self.shared.now.folder(), &self.shared.bridge.whose());
+        self.rate_posters(cx);
+    }
+
     /// Asks AIOStreams for the configuration, as its settings come up.
-    pub fn read_sources(&mut self, window: &Window, cx: &mut Context<Self>) {
+    pub fn read(&mut self, window: &Window, cx: &mut Context<Self>) {
         let sources = &self.sources;
-        let Some(client) = &self.aiostreams else {
+        let Some(client) = &self.shared.now.aiostreams() else {
             return;
         };
         if !sources.is_for(client) || sources.doing.is_some() || sources.unsaved() {
             return;
         }
         if let Some(mine) = &sources.mine {
-            self.open_sources(mine.password.clone(), window, cx);
+            self.open(mine.password.clone(), window, cx);
         }
     }
 
-    fn open_sources(&mut self, password: String, window: &Window, cx: &mut Context<Self>) {
-        let Some(client) = self.aiostreams.clone() else {
+    fn open(&mut self, password: String, window: &Window, cx: &mut Context<Self>) {
+        let Some(client) = self.shared.now.aiostreams() else {
             return;
         };
         self.sources.wrong = None;
-        let job = self.bridge.tokio().spawn({
+        let job = self.shared.bridge.tokio().spawn({
             let (client, password) = (client.clone(), password.clone());
             async move { client.configuration(&password).await }
         });
@@ -159,7 +182,7 @@ impl Root {
                     Err(error) => {
                         // The password may have been changed there. Then the new one is needed.
                         if matches!(error, Error::Credentials) {
-                            this.forget_sources(cx);
+                            this.forget(cx);
                         }
                         this.sources.wrong = Some(says(&error));
                     }
@@ -171,10 +194,10 @@ impl Root {
         cx.notify();
     }
 
-    fn save_sources(&mut self, window: &Window, cx: &mut Context<Self>) {
+    fn save(&mut self, window: &Window, cx: &mut Context<Self>) {
         let sources = &mut self.sources;
         let (Some(client), Some(mine), Some(from)) =
-            (self.aiostreams.clone(), &sources.mine, &sources.had)
+            (self.shared.now.aiostreams(), &sources.mine, &sources.had)
         else {
             return;
         };
@@ -184,6 +207,7 @@ impl Root {
         let (password, from, to) = (mine.password.clone(), from.clone(), sources.now.clone());
         sources.wrong = None;
         let job = self
+            .shared
             .bridge
             .tokio()
             .spawn(async move { client.change(&password, &from, &to).await });
@@ -194,7 +218,9 @@ impl Root {
                 match answer {
                     Ok(config) => {
                         this.sources.take(&config);
-                        this.forget_found();
+                        this.shared
+                            .finder
+                            .update(cx, |finder, _| finder.forget_found());
                         Toast::new("Saved at AIOStreams")
                             .description("It counts from the next search, on all your devices.")
                             .show(window, cx);
@@ -209,7 +235,7 @@ impl Root {
         cx.notify();
     }
 
-    fn forget_sources(&mut self, cx: &mut Context<Self>) {
+    fn forget(&mut self, cx: &mut Context<Self>) {
         self.sources = Sources {
             file: std::mem::take(&mut self.sources.file),
             ..Sources::default()
@@ -222,15 +248,15 @@ impl Root {
     /// Every poster there is follows.
     pub fn rate_posters(&mut self, cx: &mut Context<Self>) {
         let posters = self.sources.posters();
-        self.art.update(cx, |art, _| art.rate(posters));
+        self.shared.art.update(cx, |art, _| art.rate(posters));
     }
 
-    pub fn source_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Vec<Block> {
-        let Some(client) = &self.aiostreams else {
+    fn parts(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Vec<Block> {
+        let Some(client) = &self.shared.now.aiostreams() else {
             let addons = Button::new("to-addons")
                 .variant(ButtonVariant::Outline)
                 .child("Open Addons")
-                .on_click(cx.listener(|this, _, window, cx| this.go(Page::Addons, window, cx)));
+                .on_click(cx.listener(|_, _, _, cx| cx.emit(Wants::Go(Page::Addons))));
             let none = Setting::new("AIOStreams isn't installed", addons)
                 .says("Add it by your own link. Then you choose here what it searches.");
             return vec![part("AIOStreams", vec![none], cx)];
@@ -244,10 +270,7 @@ impl Root {
                 .child("Open in browser")
                 .on_click(move |_, _, cx| cx.open_url(page.as_str()));
             let there = Setting::new(host, opens).says("Everything it can do is set there.");
-            return vec![
-                self.sources_locked(cx),
-                part("Your configuration", vec![there], cx),
-            ];
+            return vec![self.locked(cx), part("Your configuration", vec![there], cx)];
         }
         let mut parts = vec![];
         if !self.sources.unsaved() {
@@ -257,7 +280,7 @@ impl Root {
         let forget = Button::new("forget-sources")
             .variant(ButtonVariant::Ghost)
             .child("Forget")
-            .on_click(cx.listener(|this, _, _, cx| this.forget_sources(cx)));
+            .on_click(cx.listener(|this, _, _, cx| this.forget(cx)));
         let opens = Button::new("sources-page")
             .variant(ButtonVariant::Outline)
             .child("Open in browser")
@@ -376,7 +399,7 @@ impl Root {
         })
     }
 
-    fn sources_locked(&self, cx: &mut Context<Self>) -> Block {
+    fn locked(&self, cx: &mut Context<Self>) -> Block {
         let muted = cx.theme().tokens.muted_foreground.color(1.0);
         let reading = self.sources.is(Doing::Reading);
         let input = Input::new("sources-password")
@@ -390,13 +413,13 @@ impl Root {
                 cx.notify();
             }))
             .on_submit(cx.listener(|this, _: &SharedString, window, cx| {
-                this.unlock_sources(window, cx);
+                this.unlock(window, cx);
             }));
         let open = Button::new("open-sources")
             .disabled(self.sources.typed.is_empty())
             .loading(reading)
             .child("Open")
-            .on_click(cx.listener(|this, _, window, cx| this.unlock_sources(window, cx)));
+            .on_click(cx.listener(|this, _, window, cx| this.unlock(window, cx)));
         let says = "Choose which sources and debrids it searches, and what it leaves out. It needs \
                     the password you chose when you set AIOStreams up. That's kept on this PC, \
                     encrypted for your Windows account.";
@@ -418,14 +441,14 @@ impl Root {
         Block::new(220.0, card)
     }
 
-    fn unlock_sources(&mut self, window: &Window, cx: &mut Context<Self>) {
+    fn unlock(&mut self, window: &Window, cx: &mut Context<Self>) {
         if !self.sources.typed.is_empty() && self.sources.doing.is_none() {
-            self.open_sources(self.sources.typed.clone(), window, cx);
+            self.open(self.sources.typed.clone(), window, cx);
         }
     }
 
     /// Under the page while there's something to save. Nothing in it moves for that.
-    pub fn sources_to_save(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+    fn to_save(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let saving = self.sources.is(Doing::Saving);
         if !self.sources.unsaved() && !saving {
             return None;
@@ -447,7 +470,7 @@ impl Root {
         let save = Button::new("save-sources")
             .loading(saving)
             .child("Save")
-            .on_click(cx.listener(|this, _, window, cx| this.save_sources(window, cx)));
+            .on_click(cx.listener(|this, _, window, cx| this.save(window, cx)));
         let bar = Card::new()
             .px(px(20.0))
             .py(px(12.0))
@@ -469,6 +492,13 @@ impl Root {
     }
 }
 
+impl HasSheet for SourcesPage {
+    fn sheet(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Sheet {
+        let body = columns(self.parts(window, cx), window);
+        Sheet::new(body, &self.scroll).foot(self.to_save(cx))
+    }
+}
+
 #[derive(Clone, Copy)]
 enum What {
     Sources,
@@ -484,7 +514,13 @@ impl What {
     }
 }
 
-fn switch(what: What, at: usize, one: &Source, busy: bool, cx: &mut Context<Root>) -> Setting {
+fn switch(
+    what: What,
+    at: usize,
+    one: &Source,
+    busy: bool,
+    cx: &mut Context<SourcesPage>,
+) -> Setting {
     let this = cx.weak_entity();
     let id = one.id.clone();
     let turns = Toggle::new(SharedString::from(format!("{at}-{id}")))

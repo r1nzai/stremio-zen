@@ -5,11 +5,11 @@ mod page;
 mod places;
 mod tell;
 
-use std::{collections::HashSet, path::PathBuf, time::Duration};
+use std::{collections::HashSet, path::PathBuf, rc::Rc, time::Duration};
 
 use bridge::{Bridge, Left, Resume, Row, RowState, Title, TraktLink};
 use chrono::{DateTime, TimeDelta, Utc};
-use gpui::{Context, Entity, Task, Window};
+use gpui::{Context, Entity, EventEmitter, ScrollHandle, Task, Window};
 use serde::{Deserialize, Serialize};
 use tokio::task::AbortHandle;
 use trakt::{Client, Error, Kept, Listed, Rated, Tokens, What};
@@ -20,7 +20,11 @@ use self::{
     places::{Lists, Picks, Place},
     tell::Teller,
 };
-use crate::{root::Root, secrets, watch::Watch};
+use crate::{
+    now::{Now, Wants},
+    secrets,
+    watch::Watch,
+};
 
 const KEPT: &str = "stremio_zen_trakt";
 /// So much of a film is all of it, but for the credits.
@@ -72,6 +76,10 @@ enum State {
 }
 
 pub struct Trakt {
+    bridge: Bridge,
+    now: Rc<Now>,
+    /// Of its settings.
+    pub scroll: ScrollHandle,
     own: Own,
     state: State,
     client: Option<Client>,
@@ -117,11 +125,11 @@ impl Kept for File {
 }
 
 impl Trakt {
-    pub fn new(bridge: &Bridge, folder: &std::path::Path) -> Self {
+    pub fn new(bridge: &Bridge, now: &Rc<Now>) -> Self {
         let kept = bridge.own_name(KEPT);
         let later = bridge.own_name(tell::LATER);
         let own: Own = bridge.stored(&kept).unwrap_or_default();
-        let file = secrets::file(folder, "trakt", &bridge.whose());
+        let file = secrets::file(now.folder(), "trakt", &bridge.whose());
         let tokens =
             secrets::read(&file).and_then(|bytes| serde_json::from_slice::<Tokens>(&bytes).ok());
         let client = tokens.and_then(|tokens| {
@@ -133,6 +141,9 @@ impl Trakt {
             None => State::Lost,
         };
         let mut this = Self {
+            bridge: bridge.clone(),
+            now: now.clone(),
+            scroll: ScrollHandle::new(),
             typed: own.app.clone(),
             own,
             state,
@@ -159,10 +170,11 @@ impl Trakt {
     }
 
     /// Somebody else is here. What still waits for the browser isn't theirs.
-    pub fn leave(&self) {
+    pub fn begin_again(&mut self) {
         if let State::Asking(job) = &self.state {
             job.abort();
         }
+        *self = Self::new(&self.bridge, &self.now);
     }
 
     fn teller(&self) -> Option<&Teller> {
@@ -327,39 +339,40 @@ async fn pick(client: &Client, films: bool) -> Result<Picks, Error> {
     Ok(Picks { titles, trending })
 }
 
-impl Root {
+impl EventEmitter<Wants> for Trakt {}
+
+impl Trakt {
     /// Who tells Trakt what's watched, once: the app itself where the user has connected it, or
     /// else Stremio, if the account is linked. An addon that does the same is told only when
     /// neither does.
-    pub fn tell_trakt(&mut self) {
-        let own = self.trakt.is_on();
+    pub fn tell(&mut self) {
+        let own = self.is_on();
         let linked = self.bridge.tell_trakt_through_stremio(!own);
         self.bridge.tell_trakt_addons(!own && !linked);
         let (link, lists_there) = self
             .bridge
             .read(|model| (model.trakt_link(), model.has_trakts_lists()));
-        self.trakt.linking &= link != TraktLink::On;
-        (self.trakt.link, self.trakt.lists_there) = (link, lists_there);
+        self.linking &= link != TraktLink::On;
+        (self.link, self.lists_there) = (link, lists_there);
     }
 
-    fn keep_trakt(&mut self, cx: &mut Context<Self>) {
-        self.trakt.work_out();
-        self.bridge.store(&self.trakt.kept, Some(&self.trakt.own));
-        self.read_board();
+    fn keep(&mut self, cx: &mut Context<Self>) {
+        self.work_out();
+        self.bridge.store(&self.kept, Some(&self.own));
+        cx.emit(Wants::Read);
         cx.notify();
     }
 
     /// Reads Trakt's lists again after `rest`, and sends what still waits to be sent.
-    pub fn refresh_trakt(&mut self, rest: Duration, cx: &mut Context<Self>) {
-        let (Some(teller), Some(client)) = (self.trakt.teller().cloned(), &self.trakt.client)
-        else {
+    pub fn refresh(&mut self, rest: Duration, cx: &mut Context<Self>) {
+        let (Some(teller), Some(client)) = (self.teller().cloned(), &self.client) else {
             return;
         };
         let (client, tokio) = (client.clone(), self.bridge.tokio());
-        self.trakt.asked_at = Some(Utc::now());
-        self.trakt.asking = Some(cx.spawn(async move |this, cx| {
+        self.asked_at = Some(Utc::now());
+        self.asking = Some(cx.spawn(async move |this, cx| {
             cx.background_executor().timer(rest).await;
-            let Ok(had) = this.read_with(cx, |this, _| this.trakt.own.lists.clone()) else {
+            let Ok(had) = this.read_with(cx, |this, _| this.own.lists.clone()) else {
                 return;
             };
             let job = tokio.spawn(async move {
@@ -370,61 +383,55 @@ impl Root {
             let _ = this.update(cx, |this, cx| {
                 match answer {
                     Ok(None) => return,
-                    Ok(Some(lists)) => this.trakt.own.lists = lists,
+                    Ok(Some(lists)) => this.own.lists = lists,
                     Err(Error::SignedOut) => {
-                        this.trakt.state = State::Lost;
-                        this.tell_trakt();
+                        this.state = State::Lost;
+                        this.tell();
                     }
                     Err(error) => return tracing::warn!("Trakt can't be asked: {error}"),
                 }
-                this.keep_trakt(cx);
+                this.keep(cx);
             });
         }));
     }
 
     /// The window is being looked at again.
-    pub fn trakt_may_be_old(&mut self, cx: &mut Context<Self>) {
-        if self.trakt.linking {
+    pub fn may_be_old(&mut self, cx: &mut Context<Self>) {
+        if self.linking {
             // Back from the browser, perhaps with a link.
             self.bridge.read_account();
         }
         let old = |at: DateTime<Utc>| Utc::now() - at > OLD;
-        if self.trakt.asked_at.is_none_or(old) {
-            self.refresh_trakt(Duration::ZERO, cx);
+        if self.asked_at.is_none_or(old) {
+            self.refresh(Duration::ZERO, cx);
         }
-    }
-
-    /// Where to go on with a title, whoever knows best.
-    pub fn left_of(&self, title: &Title) -> Option<Left> {
-        let ours = self.bridge.read(|model| model.left(title));
-        self.trakt.left(title, ours)
     }
 
     /// Taken out of Continue watching: Trakt's place in it is forgotten here, and not there.
-    pub fn leave_trakts_place(&mut self, title: &Title) {
-        if self.trakt.place(title).is_none() {
+    pub fn leave_place(&mut self, title: &Title) {
+        if self.place(title).is_none() {
             return;
         }
         let id = title.key().to_owned();
-        let gone = &mut self.trakt.own.gone;
+        let gone = &mut self.own.gone;
         gone.retain(|(had, _)| *had != id);
         gone.push((id, Utc::now()));
         let too_many = gone.len().saturating_sub(200);
         gone.drain(..too_many);
-        self.bridge.store(&self.trakt.kept, Some(&self.trakt.own));
+        self.bridge.store(&self.kept, Some(&self.own));
     }
 
     /// A film or episodes were marked as watched here, or as not watched.
-    pub fn tell_trakt_marked(&mut self, kind: &str, videos: &[String], watched: bool) {
+    pub fn tell_marked(&mut self, kind: &str, videos: &[String], watched: bool) {
         let all: Vec<What> = videos
             .iter()
             .filter_map(|video| What::video(kind, video))
             .collect();
-        if all.is_empty() || self.trakt.teller().is_none() {
+        if all.is_empty() || self.teller().is_none() {
             return;
         }
         // What it says of the page that's open is changed at once.
-        let (open, seen) = &mut self.trakt.episodes;
+        let (open, seen) = &mut self.episodes;
         for what in &all {
             if let What::Episode {
                 show,
@@ -442,27 +449,27 @@ impl Root {
         }
         if watched {
             // What's watched isn't left halfway any more.
-            let places = &mut self.trakt.places;
+            let places = &mut self.places;
             places.retain(|place| !videos.contains(&place.video));
         }
-        if let Some(teller) = self.trakt.teller() {
+        if let Some(teller) = self.teller() {
             teller.marked(all, watched);
         }
     }
 
     /// Which episodes of a series Trakt has as watched, for its page.
-    pub fn read_trakts_episodes(&mut self, title: &Title, cx: &mut Context<Self>) {
-        let (Some(client), true) = (self.trakt.client.clone(), self.trakt.is_on()) else {
+    pub fn read_episodes(&mut self, title: &Title, cx: &mut Context<Self>) {
+        let (Some(client), true) = (self.client.clone(), self.is_on()) else {
             return;
         };
         let Some(show @ What::Show(_)) = what(title) else {
             return;
         };
         let id = title.key().to_owned();
-        if self.trakt.episodes.0 != id {
-            self.trakt.episodes = (id.clone(), HashSet::new());
+        if self.episodes.0 != id {
+            self.episodes = (id.clone(), HashSet::new());
         }
-        let since = self.who.since();
+        let since = self.now.since();
         let job = self
             .bridge
             .tokio()
@@ -470,8 +477,8 @@ impl Root {
         cx.spawn(async move |this, cx| {
             let Ok(Ok(watched)) = job.await else { return };
             let _ = this.update(cx, |this, cx| {
-                if this.trakt.episodes.0 == id && this.who.since() == since {
-                    this.trakt.episodes.1 = watched.into_iter().collect();
+                if this.episodes.0 == id && this.now.since() == since {
+                    this.episodes.1 = watched.into_iter().collect();
                     cx.notify();
                 }
             });
@@ -480,7 +487,7 @@ impl Root {
     }
 
     /// Shows a change to `what` at once, and takes it back if Trakt doesn't take it.
-    fn change_trakt(
+    fn change(
         &mut self,
         what: &What,
         change: impl FnOnce(&mut Lists),
@@ -488,10 +495,10 @@ impl Root {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let was = self.trakt.own.lists.entry(what);
-        let since = self.who.since();
-        change(&mut self.trakt.own.lists);
-        self.keep_trakt(cx);
+        let was = self.own.lists.entry(what);
+        let since = self.now.since();
+        change(&mut self.own.lists);
+        self.keep(cx);
         let sending = self.bridge.sending();
         let job = self.bridge.tokio().spawn(async move {
             let sent = send.await;
@@ -502,11 +509,11 @@ impl Root {
             let answer = job.await;
             let _ = this.update_in(cx, |this, window, cx| match answer {
                 // Somebody else is here by now, with lists of their own.
-                _ if this.who.since() != since => {}
-                Ok(Ok(())) => this.refresh_trakt(SETTLES, cx),
+                _ if this.now.since() != since => {}
+                Ok(Ok(())) => this.refresh(SETTLES, cx),
                 Ok(Err(error)) => {
-                    this.trakt.own.lists.put_back(was);
-                    this.keep_trakt(cx);
+                    this.own.lists.put_back(was);
+                    this.keep(cx);
                     Toast::new("Trakt didn't take that")
                         .description(error.to_string())
                         .tone(Tone::Negative)
@@ -525,7 +532,7 @@ impl Root {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let (Some(client), Some(what)) = (self.trakt.client.clone(), what(&title)) else {
+        let (Some(client), Some(what)) = (self.client.clone(), what(&title)) else {
             return;
         };
         let listed = Listed {
@@ -537,7 +544,7 @@ impl Root {
                 ..Default::default()
             },
         };
-        self.change_trakt(
+        self.change(
             &what.clone(),
             |lists| {
                 lists.watchlist.retain(|had| had.what != listed.what);
@@ -563,11 +570,7 @@ impl Root {
         let watch = watch.read(cx);
         let title = watch.title().clone();
         let film = matches!(what(&title), Some(What::Film(_)));
-        if !film
-            || !self.trakt.is_on()
-            || watch.share() < SEEN
-            || self.trakt.rating(&title).is_some()
-        {
+        if !film || !self.is_on() || watch.share() < SEEN || self.rating(&title).is_some() {
             return;
         }
         let this = cx.weak_entity();
@@ -585,11 +588,11 @@ impl Root {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let (Some(client), Some(what)) = (self.trakt.client.clone(), what(title)) else {
+        let (Some(client), Some(what)) = (self.client.clone(), what(title)) else {
             return;
         };
         let of = what.clone();
-        self.change_trakt(
+        self.change(
             &what.clone(),
             |lists| {
                 lists.ratings.retain(|had| had.what != of);
@@ -604,16 +607,16 @@ impl Root {
     }
 
     /// Opens Trakt's page in the browser, and waits for the answer.
-    fn connect_trakt(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let app = self.trakt.typed.trim().to_owned();
-        if app.is_empty() || matches!(self.trakt.state, State::Asking(_)) {
+    fn connect(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let app = self.typed.trim().to_owned();
+        if app.is_empty() || matches!(self.state, State::Asking(_)) {
             return;
         }
-        let kept = Box::new(File(self.trakt.file.clone()));
+        let kept = Box::new(File(self.file.clone()));
         let Ok(client) = Client::new(&app, None, kept) else {
             return;
         };
-        self.trakt.wrong = None;
+        self.wrong = None;
         let (opens, open) = tokio::sync::oneshot::channel();
         let asks = client.clone();
         let job = self.bridge.tokio().spawn(async move {
@@ -622,8 +625,8 @@ impl Root {
             asks.finish_sign_in(attempt).await?;
             asks.name().await
         });
-        self.trakt.state = State::Asking(job.abort_handle());
-        let since = self.who.since();
+        self.state = State::Asking(job.abort_handle());
+        let since = self.now.since();
         cx.spawn_in(window, async move |this, cx| {
             if let Ok(page) = open.await {
                 let _ = cx.update(|_, cx| cx.open_url(&page));
@@ -631,16 +634,16 @@ impl Root {
             let answer = job.await;
             let _ = this.update_in(cx, |this, window, cx| {
                 // Given up, or asked again since.
-                let Some(answer) = answer.ok().filter(|_| this.who.since() == since) else {
+                let Some(answer) = answer.ok().filter(|_| this.now.since() == since) else {
                     return;
                 };
                 window.activate_window();
                 match answer {
-                    Ok(name) => this.trakt_is_on(app, name, client, window, cx),
+                    Ok(name) => this.connected(app, name, client, window, cx),
                     Err(error) => {
                         tracing::warn!("Trakt wasn't connected: {error}");
-                        this.trakt.state = State::Off;
-                        this.trakt.wrong = Some(error.to_string());
+                        this.state = State::Off;
+                        this.wrong = Some(error.to_string());
                     }
                 }
                 cx.notify();
@@ -650,7 +653,7 @@ impl Root {
         cx.notify();
     }
 
-    fn trakt_is_on(
+    fn connected(
         &mut self,
         app: String,
         name: String,
@@ -658,41 +661,41 @@ impl Root {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let own = &mut self.trakt.own;
+        let own = &mut self.own;
         if own.name != name {
             // Another's lists, and what was to go into their history.
             own.lists = Lists::default();
             own.gone = vec![];
-            tell::forget(&self.bridge, &self.trakt.later);
+            tell::forget(&self.bridge, &self.later);
         }
         (own.app, own.name) = (app, name);
-        let (bridge, later) = (self.bridge.clone(), self.trakt.later.clone());
-        self.trakt.state = State::On(Teller::new(client.clone(), bridge, later));
-        self.trakt.client = Some(client);
-        self.trakt.sets_up = false;
-        self.tell_trakt();
-        self.keep_trakt(cx);
-        self.refresh_trakt(Duration::ZERO, cx);
+        let (bridge, later) = (self.bridge.clone(), self.later.clone());
+        self.state = State::On(Teller::new(client.clone(), bridge, later));
+        self.client = Some(client);
+        self.sets_up = false;
+        self.tell();
+        self.keep(cx);
+        self.refresh(Duration::ZERO, cx);
         Toast::new("Trakt is connected")
             .description("What you watch goes there from now on.")
             .show(window, cx);
     }
 
-    fn stop_asking_trakt(&mut self, cx: &mut Context<Self>) {
-        if let State::Asking(job) = &self.trakt.state {
+    fn stop_asking(&mut self, cx: &mut Context<Self>) {
+        if let State::Asking(job) = &self.state {
             job.abort();
-            self.trakt.state = State::Off;
+            self.state = State::Off;
             cx.notify();
         }
     }
 
     /// Forgets the account and all that came from it.
-    fn leave_trakt(&mut self, cx: &mut Context<Self>) {
-        let Some(client) = self.trakt.client.take() else {
+    fn sign_out(&mut self, cx: &mut Context<Self>) {
+        let Some(client) = self.client.take() else {
             return;
         };
         // What plays now isn't told to the end.
-        if let Some(watch) = &self.watch {
+        if let Some(watch) = self.now.watch() {
             watch.update(cx, |watch, _| watch.untell());
         }
         let sending = self.bridge.sending();
@@ -700,18 +703,18 @@ impl Root {
             client.sign_out().await;
             drop(sending);
         });
-        match self.trakt.teller() {
+        match self.teller() {
             Some(teller) => teller.end(),
-            None => tell::forget(&self.bridge, &self.trakt.later),
+            None => tell::forget(&self.bridge, &self.later),
         }
-        let app = std::mem::take(&mut self.trakt.own.app);
-        self.trakt.own = Own {
+        let app = std::mem::take(&mut self.own.app);
+        self.own = Own {
             app,
             ..Own::default()
         };
-        self.trakt.state = State::Off;
-        self.trakt.asking = None;
-        self.tell_trakt();
-        self.keep_trakt(cx);
+        self.state = State::Off;
+        self.asking = None;
+        self.tell();
+        self.keep(cx);
     }
 }

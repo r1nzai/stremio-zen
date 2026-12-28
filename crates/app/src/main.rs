@@ -9,8 +9,10 @@ mod arrange;
 mod arrows;
 mod art;
 mod board;
+mod buttons;
 mod caching;
 mod calendar;
+mod called;
 mod card;
 mod crashes;
 mod desktop;
@@ -25,8 +27,10 @@ mod look;
 mod measure;
 mod menus;
 mod mini;
+mod now;
 mod people;
 mod place;
+mod playing;
 mod profiles;
 mod releases;
 mod remembered;
@@ -34,6 +38,7 @@ mod root;
 mod search;
 mod secrets;
 mod settings;
+mod shared;
 mod shelf;
 mod sources;
 mod speed;
@@ -205,7 +210,7 @@ fn main() {
             let opened = cx.open_window(options, move |window, cx| {
                 desktop::wear_icon(window);
                 cx.new(|cx| {
-                    let mut root = root::Root::new(bridge, changes, folder, started, window, cx);
+                    let mut root = root::Root::new(bridge, changes, &folder, started, window, cx);
                     if let Some(link) = link {
                         root.open_link(link, window, cx);
                     }

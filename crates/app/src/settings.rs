@@ -2,25 +2,29 @@
 
 use std::path::{Path, PathBuf};
 
-use bridge::{Autoplay, Bridge, Ours, Playback, RowState, Shape, Tastes};
+use bridge::{Autoplay, Bridge, Ours, Playback, Shape, Tastes};
 use gpui::{
-    AnyElement, App, Context, FontWeight, IntoElement, ScrollHandle, SharedString, Window, black,
-    div, hsla, prelude::*, px, rgba, size,
+    App, AppContext, Context, Entity, EventEmitter, FontWeight, IntoElement, ScrollHandle,
+    SharedString, Window, black, div, hsla, prelude::*, px, rgba, size,
 };
 use zen::{
     ActiveTheme, Button, ButtonVariant, RadioCard, RadioCards, Segmented, SegmentedItem, Select,
-    SelectItem, TextSize, Theme, ThemePreset, ThemeSettings, Toast, Toggle, Tone, Topography,
-    ZenTextExt, set_theme,
+    SelectItem, TextSize, Theme, ThemePreset, ThemeSettings, Toast, Tone, Topography, ZenTextExt,
+    set_theme,
 };
+
+use url::Url;
 
 use crate::{
     card::{self, look, picture},
     keys,
     look::{round, round_card},
-    place::{Block, GAP, Sheet, Spot, columns, part, titled},
+    place::{Block, GAP, HasSheet, Sheet, columns, part, sheet, titled},
+    profiles::ProfilesPage,
     remembered::{Habits, change_habits, habits},
-    root::{Page, Root},
-    tastes::{self, HasTastes, Setting},
+    shared::{Page, Section, Shared, Wants},
+    sources::SourcesPage,
+    tastes::{self, HasTastes, Setting, toggle},
     update::COMMIT,
     watch::OWN_OPTIONS,
     zoom,
@@ -32,21 +36,6 @@ const POSTERS: [(u32, &str); 4] = [
     (120, "Large"),
     (135, "Extra large"),
 ];
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Section {
-    #[default]
-    Playback,
-    Subtitles,
-    Look,
-    Rows,
-    Sources,
-    Trakt,
-    Profiles,
-    Keys,
-    ThisPc,
-    About,
-}
 
 pub struct Settings {
     section: Section,
@@ -62,11 +51,6 @@ pub struct Settings {
 }
 
 impl Settings {
-    /// Where everything this app keeps is.
-    pub fn folder(&self) -> &Path {
-        &self.folder
-    }
-
     pub fn habits(&self) -> &Habits {
         &self.habits
     }
@@ -100,21 +84,51 @@ fn lines(habits: &Habits) -> Topography {
     lines.unwrap_or(Topography::Off)
 }
 
-impl HasTastes for Root {
+impl HasTastes for SettingsPage {
     fn tastes(&self) -> &Tastes {
         &self.settings.tastes
     }
 
     fn taste(&mut self, cx: &mut Context<Self>, change: impl FnOnce(&mut Tastes)) {
         change(&mut self.settings.tastes);
-        self.bridge.set_tastes(self.settings.tastes.clone());
+        self.shared.bridge.set_tastes(self.settings.tastes.clone());
         self.tell_the_player(cx);
     }
 }
 
-impl Root {
+/// What its samples and its words are made with.
+#[derive(Default)]
+pub struct OfBoard {
+    /// Some titles', of the first row that has as many.
+    pub posters: Vec<Option<Url>>,
+    /// No addon had anything for the spotlight.
+    pub no_pictures: bool,
+}
+
+/// The page of them, whichever section shows.
+pub struct SettingsPage {
+    pub shared: Shared,
+    pub sources: Entity<SourcesPage>,
+    pub profiles: Entity<ProfilesPage>,
+    pub of_board: OfBoard,
+    pub settings: Settings,
+}
+
+impl EventEmitter<Wants> for SettingsPage {}
+
+impl SettingsPage {
+    pub fn new(shared: &Shared, cx: &mut Context<Self>) -> Self {
+        Self {
+            shared: shared.clone(),
+            settings: Settings::new(&shared.bridge, shared.now.folder()),
+            sources: cx.new(|_| SourcesPage::new(shared)),
+            profiles: cx.new(|cx| ProfilesPage::new(shared, cx)),
+            of_board: OfBoard::default(),
+        }
+    }
+
     /// Reads them again: the player's panel changes some too.
-    pub fn read_settings(&mut self) {
+    pub fn read(&mut self) {
         let Settings {
             section,
             scroll,
@@ -124,13 +138,13 @@ impl Root {
         self.settings = Settings {
             section: *section,
             scroll: scroll.clone(),
-            ..Settings::new(&self.bridge, folder)
+            ..Settings::new(&self.shared.bridge, folder)
         };
     }
 
     /// What plays in its corner follows at once.
     fn tell_the_player(&mut self, cx: &mut Context<Self>) {
-        if let Some(watch) = &self.watch {
+        if let Some(watch) = self.shared.now.watch() {
             watch.update(cx, |watch, cx| watch.read(cx));
         }
         cx.notify();
@@ -138,58 +152,45 @@ impl Root {
 
     fn set_playback(&mut self, cx: &mut Context<Self>, change: impl FnOnce(&mut Playback)) {
         change(&mut self.settings.playback);
-        self.bridge.set_playback(self.settings.playback);
+        self.shared.bridge.set_playback(self.settings.playback);
         self.tell_the_player(cx);
     }
 
     fn set_looks(&mut self, cx: &mut Context<Self>, set: impl Fn(&mut Habits)) {
         set(&mut self.settings.habits);
-        change_habits(&self.bridge, set);
+        change_habits(&self.shared.bridge, set);
         wear(&self.settings.habits, cx);
         cx.notify();
     }
 
-    pub fn open_settings(
-        &mut self,
-        section: Option<Section>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if let Some(section) = section {
-            self.show_section(section, window, cx);
-        }
-        self.go(Page::Settings, window, cx);
-    }
-
-    fn show_section(&mut self, section: Section, window: &Window, cx: &mut Context<Self>) {
+    /// Another of its sections, from its top.
+    pub fn show(&mut self, section: Section, window: &Window, cx: &mut Context<Self>) {
         self.settings.section = section;
-        self.open_profiles(section == Section::Profiles);
+        let profiles = section == Section::Profiles;
+        self.profiles.update(cx, |page, _| page.open(profiles));
         if section == Section::Sources {
-            self.read_sources(window, cx);
+            self.sources.update(cx, |page, cx| page.read(window, cx));
         }
-        self.settings.scroll.set_offset(gpui::Point::default());
+        self.scroll(cx).set_offset(gpui::Point::default());
         cx.notify();
     }
 
-    pub fn settings_page(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        let now = self.settings.section;
-        let sheet = match now {
-            Section::Playback => Sheet::new(columns(self.playback_settings(cx), window)),
-            Section::Subtitles => Sheet::new(columns(self.subtitle_settings(cx), window)),
-            Section::Look => Sheet::new(columns(self.look_settings(window, cx), window)),
-            Section::Rows => Sheet::new(columns(self.arrange_settings(window, cx), window)),
-            Section::Sources => {
-                let body = columns(self.source_settings(window, cx), window);
-                Sheet::new(body).foot(self.sources_to_save(cx))
-            }
-            Section::Trakt => self.trakt_settings(window, cx),
-            Section::Profiles => self.profile_settings(window, cx),
-            Section::Keys => Sheet::new(columns(keys_there_are(), window)),
-            Section::ThisPc => Sheet::new(columns(self.this_pc_settings(cx), window)),
-            Section::About => Sheet::new(columns(self.about(cx), window)),
-        };
-        let scroll = self.settings.scroll.clone();
-        self.place(Spot::Settings(now), &scroll, sheet, window, cx)
+    pub fn section(&self) -> Section {
+        self.settings.section
+    }
+
+    /// The page is left.
+    pub fn leave(&mut self, cx: &mut Context<Self>) {
+        self.profiles.update(cx, |page, _| page.open(false));
+    }
+
+    fn scroll(&self, cx: &App) -> ScrollHandle {
+        match self.settings.section {
+            Section::Sources => self.sources.read(cx).scroll.clone(),
+            Section::Profiles => self.profiles.read(cx).scroll.clone(),
+            Section::Trakt => self.shared.trakt.read(cx).scroll.clone(),
+            _ => self.settings.scroll.clone(),
+        }
     }
 
     fn playback_settings(&self, cx: &mut Context<Self>) -> Vec<Block> {
@@ -205,7 +206,7 @@ impl Root {
                 toggle("autoplay", "Play the next episode", autoplay.on, cx, {
                     |this, on, cx| {
                         this.settings.autoplay.on = on;
-                        this.bridge.set_autoplay(on);
+                        this.shared.bridge.set_autoplay(on);
                         this.tell_the_player(cx);
                     }
                 }),
@@ -228,7 +229,7 @@ impl Root {
                 toggle("skips", "Skip intros and recaps", ours.skips, cx, {
                     |this, on, cx| {
                         this.settings.ours.skips = on;
-                        this.bridge.change_ours(|ours| ours.skips = on);
+                        this.shared.bridge.change_ours(|ours| ours.skips = on);
                         this.tell_the_player(cx);
                     }
                 }),
@@ -243,7 +244,7 @@ impl Root {
                     cx,
                     |this, on, cx| {
                         this.settings.hides_unseen = on;
-                        this.bridge.set_hides_unseen(on);
+                        this.shared.bridge.set_hides_unseen(on);
                         this.tell_the_player(cx);
                     },
                 ),
@@ -522,10 +523,13 @@ impl Root {
         )
         .aria_label("Size of everything")
         .fill(true)
-        .value(Some(format!("{:.0}", self.zoom * 100.0)))
+        .value(Some(format!(
+            "{:.0}",
+            zoom::of(&self.shared.bridge) * 100.0
+        )))
         .on_change(move |to: &SharedString, _, cx| {
             let Ok(to) = to.parse() else { return };
-            let _ = this.update(cx, |this, cx| this.set_zoom(to, cx));
+            let _ = this.update(cx, |_, cx| cx.emit(Wants::Zoom(to)));
         });
         let muted = cx.theme().tokens.muted_foreground.color(1.0);
         let large = titled("Size of everything")
@@ -560,16 +564,11 @@ impl Root {
     /// Some of Board's, as large as they are there.
     fn some_posters(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let area = size(px(card::width(Shape::Poster)), px(card::height()));
-        let titles = self.board.rows.iter().find_map(|row| match &row.state {
-            RowState::Ready(titles) if titles.len() > 3 => Some(titles),
-            _ => None,
-        });
         let empty = cx.theme().tokens.muted.color(0.5);
-        let links = titles.into_iter().flatten().take(6);
-        let links: Vec<_> = links.map(|title| title.poster.clone()).collect();
+        let links = &self.of_board.posters;
         let all = (0..6).map(|at| {
             let link = links.get(at).cloned().flatten();
-            let look = link.map(|link| look(&self.art, &link, area, window, cx));
+            let look = link.map(|link| look(&self.shared.art, &link, area, window, cx));
             div()
                 .relative()
                 .flex_none()
@@ -605,7 +604,7 @@ impl Root {
         let updates = Button::new("updates")
             .variant(ButtonVariant::Outline)
             .child("Updates")
-            .on_click(cx.listener(|this, _, window, cx| this.go(Page::Updates, window, cx)));
+            .on_click(cx.listener(|_, _, _, cx| cx.emit(Wants::Go(Page::Updates))));
         let mut version = Setting::new(
             concat!("Version ", env!("CARGO_PKG_VERSION")),
             updates.into_any_element(),
@@ -641,6 +640,24 @@ impl Root {
     }
 }
 
+impl HasSheet for SettingsPage {
+    fn sheet(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Sheet {
+        let blocks = match self.settings.section {
+            Section::Sources => return sheet(&self.sources, window, cx),
+            Section::Trakt => return sheet(&self.shared.trakt, window, cx),
+            Section::Profiles => return sheet(&self.profiles, window, cx),
+            Section::Playback => self.playback_settings(cx),
+            Section::Subtitles => self.subtitle_settings(cx),
+            Section::Look => self.look_settings(window, cx),
+            Section::Rows => self.arrange_settings(window, cx),
+            Section::Keys => keys_there_are(),
+            Section::ThisPc => self.this_pc_settings(cx),
+            Section::About => self.about(cx),
+        };
+        Sheet::new(columns(blocks, window), &self.settings.scroll)
+    }
+}
+
 fn keys_there_are() -> Vec<Block> {
     let lists = keys::APP.iter().chain(keys::PLAYER);
     lists
@@ -662,25 +679,6 @@ fn colour(text: &str) -> gpui::Hsla {
     }
 }
 
-pub fn toggle(
-    id: &'static str,
-    name: &'static str,
-    on: bool,
-    cx: &mut Context<Root>,
-    set: fn(&mut Root, bool, &mut Context<Root>),
-) -> Toggle {
-    let this = cx.weak_entity();
-    Toggle::new(id)
-        .checked(on)
-        .label(name)
-        .on_change(move |on, _, cx| {
-            let _ = this.update(cx, |this, cx| {
-                set(this, on, cx);
-                cx.notify();
-            });
-        })
-}
-
 /// One of some lengths of time, with the one there is even if it's from another app.
 fn seconds(
     id: &'static str,
@@ -688,7 +686,7 @@ fn seconds(
     now: u32,
     says: fn(u32) -> String,
     set: fn(&mut Playback, u32),
-    cx: &mut Context<Root>,
+    cx: &mut Context<SettingsPage>,
 ) -> impl IntoElement + use<> {
     let mut all = all.to_vec();
     if !all.contains(&now) {

@@ -3,7 +3,7 @@
 use bridge::plain_name;
 
 use super::Spot;
-use crate::{keys, settings::Section};
+use crate::{keys, now::Section};
 
 /// What one of the pages has: its name there, and other words for it.
 type Held = (&'static str, &'static str);

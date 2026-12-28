@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 
 use bridge::RowState;
 use gpui::{
-    AnyElement, ClipboardItem, ClipboardKind, Context, FontWeight, ScrollHandle, SharedString,
+    ClipboardItem, ClipboardKind, Context, EventEmitter, FontWeight, ScrollHandle, SharedString,
     Task, Window, div, prelude::*, px,
 };
 use zen::{
@@ -14,8 +14,8 @@ use zen::{
 use crate::{
     board::Board,
     measure::{megabytes, memory},
-    place::{Sheet, Spot, room},
-    root::Root,
+    place::{HasSheet, Sheet, room},
+    shared::{Shared, Wants},
 };
 
 const EACH: Duration = Duration::from_secs(1);
@@ -104,7 +104,22 @@ fn milliseconds(ms: u128) -> String {
     }
 }
 
-impl Root {
+/// The page of it.
+pub struct SpeedPage {
+    shared: Shared,
+    pub speed: Speed,
+}
+
+impl EventEmitter<Wants> for SpeedPage {}
+
+impl SpeedPage {
+    pub fn new(shared: &Shared, started: Instant) -> Self {
+        Self {
+            shared: shared.clone(),
+            speed: Speed::new(started),
+        }
+    }
+
     fn figures(&self, cx: &gpui::App) -> Vec<(&'static str, String)> {
         let speed = &self.speed;
         vec![
@@ -112,7 +127,7 @@ impl Root {
             ("Most memory used", megabytes(speed.most)),
             (
                 "Pictures in memory",
-                megabytes(self.art.read(cx).held() as u64),
+                megabytes(self.shared.art.read(cx).held() as u64),
             ),
             ("Window after start", time(speed.first_frame)),
             ("First posters", time(speed.first_row)),
@@ -133,7 +148,7 @@ impl Root {
         for (name, value) in self.figures(cx) {
             text += &format!("{name}: {value}\n");
         }
-        for timing in self.bridge.timings() {
+        for timing in self.shared.bridge.timings() {
             text += &format!(
                 "{}: median {}, slowest {}, {} requests, {} failed, {} from disk\n",
                 timing.host,
@@ -146,8 +161,10 @@ impl Root {
         }
         text
     }
+}
 
-    pub fn speed_page(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+impl HasSheet for SpeedPage {
+    fn sheet(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Sheet {
         // The figures move, so the page keeps up.
         self.speed.tick = Some(cx.spawn(async move |this, cx| {
             cx.background_executor().timer(EACH).await;
@@ -163,8 +180,8 @@ impl Root {
             .children(figures);
         // With so much the figures beside it have their room.
         let widest = room(window) * 0.4;
-        let plugins = self.bridge.read(|model| model.plugins());
-        let rows = self.bridge.timings().into_iter().map(|timing| {
+        let plugins = self.shared.bridge.read(|model| model.plugins());
+        let rows = self.shared.bridge.timings().into_iter().map(|timing| {
             let own = plugins.iter().filter(|one| one.host() == timing.host);
             let mut names: Vec<_> = own.map(|one| one.name().to_owned()).collect();
             names.dedup();
@@ -215,8 +232,6 @@ impl Root {
             .gap(px(28.0))
             .child(figures)
             .child(TableContainer::new("speeds-panel", table).label("How long addons take"));
-        let scroll = self.speed.scroll.clone();
-        let sheet = Sheet::new(body).actions(copy);
-        self.place(Spot::Speed, &scroll, sheet, window, cx)
+        Sheet::new(body, &self.speed.scroll).actions(copy)
     }
 }

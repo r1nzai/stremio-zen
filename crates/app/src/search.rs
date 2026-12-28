@@ -3,7 +3,10 @@
 use std::time::Duration;
 
 use bridge::{Field, Merged, Pasted, Row, RowState, Title, kind_of_one, merge};
-use gpui::{AnyElement, Context, FocusHandle, IntoElement, Task, Window, div, prelude::*, px};
+use gpui::{
+    AnyElement, App, Context, EventEmitter, FocusHandle, IntoElement, Task, Window, div,
+    prelude::*, px,
+};
 use zen::{
     ActiveTheme, Button, ButtonSize, ButtonVariant, EmptyState, Icon, IconName, ScrollArea,
     TextSize, ZenTextExt,
@@ -11,11 +14,10 @@ use zen::{
 
 use crate::{
     board::{silence, troubled},
-    frame::alone,
+    buttons::alone,
     grid::Grid,
     look::{MARGIN, TOP},
-    people::Follows,
-    root::{Page, Root},
+    shared::{Drawn, Shared, Wants},
 };
 
 /// Typing pauses this long before anyone is asked.
@@ -85,33 +87,33 @@ fn in_place(shown: &[Merged], mut found: Vec<Merged>) -> Vec<Merged> {
     found
 }
 
-impl Root {
-    /// Goes where a pasted link leads.
-    fn go_to_pasted(&mut self, link: Pasted, window: &mut Window, cx: &mut Context<Self>) {
-        self.search.typing = None;
-        self.fill_search("", cx);
-        match link {
-            Pasted::Imdb(id) => {
-                self.open(Title::unknown("movie".into(), id), None, window, cx);
-                self.may_be_a_series();
-            }
-            Pasted::Lead(lead) => self.follow(&lead, window, cx),
-            Pasted::Addon(link) => self.look_at_addon(link.to_string(), window, cx),
-            Pasted::Video(link) => self.play_link(link, window, cx),
+/// The page of it, and what the box in the title bar has.
+pub struct SearchPage {
+    shared: Shared,
+    pub search: Search,
+}
+
+impl EventEmitter<Wants> for SearchPage {}
+
+impl SearchPage {
+    pub fn new(shared: &Shared, cx: &App) -> Self {
+        Self {
+            shared: shared.clone(),
+            search: Search::new(cx),
         }
     }
 
-    pub fn typed(&mut self, text: String, window: &mut Window, cx: &mut Context<Self>) {
-        let pasted = self.bridge.read(|model| model.pasted(&text));
+    pub fn typed(&mut self, text: String, cx: &mut Context<Self>) {
+        let pasted = self.shared.bridge.read(|model| model.pasted(&text));
         // What's typed isn't the whole link yet, and goes nowhere so far.
         let grows = text.starts_with(&self.search.typed) && !self.search.typed.is_empty();
         if let Some(link) = pasted.filter(|to| !(grows && matches!(to, Pasted::Video(_)))) {
-            return self.go_to_pasted(link, window, cx);
+            self.fill("", cx);
+            cx.emit(Wants::Pasted(link));
+            return;
         }
         self.search.typed = text.trim().to_owned();
-        if self.page != Page::Search {
-            self.go(Page::Search, window, cx);
-        }
+        cx.emit(Wants::Search);
         self.search.typing = Some(cx.spawn(async move |this, cx| {
             cx.background_executor().timer(PAUSE).await;
             let _ = this.update(cx, |this, cx| this.search_now(cx));
@@ -120,7 +122,7 @@ impl Root {
     }
 
     /// Puts `text` into the box, as if it had been typed, and searches for it.
-    pub fn fill_search(&mut self, text: &str, cx: &mut Context<Self>) {
+    pub fn fill(&mut self, text: &str, cx: &mut Context<Self>) {
         self.search.filled += 1;
         self.search.typed = text.trim().to_owned();
         self.search.typing = None;
@@ -133,23 +135,23 @@ impl Root {
             return;
         }
         search.asked = search.typed.clone();
-        self.bridge.search(&search.asked);
+        self.shared.bridge.search(&search.asked);
         if search.asked.is_empty() {
             search.rows.clear();
             search.results.clear();
             search.shown_for.clear();
         } else {
-            self.bridge.load_rows(Field::Search, 0..ALL);
+            self.shared.bridge.load_rows(Field::Search, 0..ALL);
         }
         cx.notify();
     }
 
-    pub fn read_search(&mut self) {
+    pub fn read(&mut self) {
         let search = &mut self.search;
         if search.asked.is_empty() {
             return;
         }
-        search.rows = self.bridge.read(|model| model.search_rows());
+        search.rows = self.shared.bridge.read(|model| model.search_rows());
         let answers = search
             .rows
             .iter()
@@ -173,20 +175,15 @@ impl Root {
     }
 
     /// What was searched for before, to search for again.
-    fn searched(
-        &self,
-        all: Vec<String>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
+    fn searched(&self, all: Vec<String>, cx: &mut Context<Self>) -> AnyElement {
         let again = all.into_iter().enumerate().map(|(at, text)| {
             Button::new(("again", at))
                 .variant(ButtonVariant::Outline)
                 .max_w_full()
                 .child(div().truncate().child(text.clone()))
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    this.focus.focus(window, cx);
-                    this.fill_search(&text, cx);
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    cx.emit(Wants::Keys);
+                    this.fill(&text, cx);
                 }))
         });
         let again: Vec<_> = again.collect();
@@ -196,7 +193,7 @@ impl Root {
                 div()
                     .pt(px(TOP + 24.0))
                     .px(px(MARGIN))
-                    .pb(self.foot(window, cx))
+                    .pb(self.shared.now.foot())
                     .flex()
                     .flex_col()
                     .gap(px(12.0))
@@ -217,7 +214,7 @@ impl Root {
                                     .size(ButtonSize::Sm)
                                     .child("Clear")
                                     .on_click(cx.listener(|this, _, _, cx| {
-                                        this.bridge.forget_searches();
+                                        this.shared.bridge.forget_searches();
                                         cx.notify();
                                     })),
                             ),
@@ -234,13 +231,15 @@ impl Root {
             .child("Try again")
             .on_click(cx.listener(|this, _, _, cx| {
                 // Core takes the same search as done, whatever came of it.
-                this.bridge.search("");
+                this.shared.bridge.search("");
                 this.search.asked.clear();
                 this.search_now(cx);
             }))
     }
+}
 
-    pub fn search_page(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+impl Drawn for SearchPage {
+    fn draw(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let search = &self.search;
         let empty = |title: String, about: &'static str| {
             alone(
@@ -250,7 +249,7 @@ impl Root {
             )
         };
         if search.typed.is_empty() {
-            let before = self.bridge.read(|model| model.searched());
+            let before = self.shared.bridge.read(|model| model.searched());
             if before.is_empty() {
                 return empty(
                     "Search every addon at once".into(),
@@ -258,7 +257,7 @@ impl Root {
                      addons have it.",
                 );
             }
-            return self.searched(before, window, cx);
+            return self.searched(before, cx);
         }
         let muted = cx.theme().tokens.muted_foreground.color(1.0);
         let head = |says: String| {
@@ -306,7 +305,7 @@ impl Root {
         };
         let head = head(count)
             .children((!silent.is_empty()).then(|| self.search_again(ButtonSize::Xs, cx)));
-        let foot = self.foot(window, cx);
+        let foot = self.shared.now.foot();
         let (page, _) = search.grid.draw(
             "search-page",
             search.results.len(),
@@ -315,9 +314,9 @@ impl Root {
             foot,
             |at, size, focus, window, cx| {
                 let title = &search.results[at].title;
-                let mut card = self.grid_card("found", title, size, focus);
+                let mut card = self.shared.grid_card("found", title, size, focus, cx);
                 card.note = Some(kind_and_year(title));
-                self.with_title_menu(card, title, window, cx)
+                self.shared.with_title_menu(card, title, None, window, cx)
             },
             window,
             cx,

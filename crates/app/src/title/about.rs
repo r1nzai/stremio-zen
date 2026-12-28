@@ -6,9 +6,8 @@ use zen::{Dialog, DialogFooter};
 
 use crate::{
     art::Art,
-    frame::copy_link,
+    buttons::copy_link,
     people::{FACE, Follows, all_of_it, member, person},
-    root::Page,
 };
 
 use super::*;
@@ -23,7 +22,7 @@ const NAMES: usize = 14;
 /// What a description has at least if it doesn't fit its three lines.
 const LONG: usize = 230;
 
-impl TitlePage {
+impl Opened {
     /// Whether there's more to say than the page has room for.
     fn has_more(&self) -> bool {
         let about = |title: &Title| title.about.as_ref().map_or(0, String::len) > LONG;
@@ -33,38 +32,21 @@ impl TitlePage {
     }
 }
 
-impl Follows for Root {
+impl Follows for TitlePage {
     fn art(&self) -> &Entity<Art> {
-        &self.art
+        &self.shared.art
     }
 
-    /// Where a name on a title's page leads.
-    fn follow(&mut self, lead: &Lead, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(page) = &mut self.title {
-            page.tells_all = false;
-        }
-        match lead {
-            Lead::Search(text) => {
-                self.set_out(Page::Search, window, cx);
-                self.fill_search(text, cx);
-            }
-            Lead::Catalog(place) => {
-                self.set_out(Page::Discover, window, cx);
-                self.look_at(place.clone(), cx);
-            }
-            Lead::Title(kind, id) => {
-                let title = Title::unknown(kind.clone(), id.clone());
-                self.open(title, None, window, cx);
-            }
-            Lead::Web(url) => cx.open_url(url.as_str()),
-        }
+    fn follow(&mut self, lead: &Lead, _: &mut Window, cx: &mut Context<Self>) {
+        self.page.tells_all = false;
+        cx.emit(Wants::Follow(lead.clone()));
     }
 }
 
-impl Root {
+impl TitlePage {
     /// Who made it and who is in it, in two lines. Nothing at all where nothing is known.
     pub(super) fn credits(&self, window: &Window, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let page = self.title.as_ref()?;
+        let page = &self.page;
         let t = cx.theme().tokens;
         let (muted, told) = (t.muted_foreground.color(1.0), t.foreground.color(0.82));
         let lines = |credits: Option<AnyElement>, cast: Option<AnyElement>| {
@@ -105,9 +87,8 @@ impl Root {
                 .size(ButtonSize::Sm)
                 .child("More")
                 .on_click(cx.listener(|this, _, _, cx| {
-                    if let Some(page) = &mut this.title {
-                        page.tells_all = true;
-                    }
+                    let page = &mut this.page;
+                    page.tells_all = true;
                     cx.notify();
                 }))
         });
@@ -157,21 +138,20 @@ impl Root {
 
     /// Everything that's known of the title, over its page.
     pub fn about_dialog(&self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let page = self.title.as_ref();
-        let open = self.page == Page::Title && page.is_some_and(|page| page.tells_all);
-        let name = page.map_or(String::new(), |page| page.title.name.clone());
+        let page = &self.page;
+        let open = self.shared.now.page() == Page::Title && page.tells_all;
+        let name = page.title.name.clone();
         let this = cx.weak_entity();
-        let dialog = Dialog::new("about", self.asks(open), name)
+        let dialog = Dialog::new("about", self.shared.now.asks(open), name)
             .w(px(680.0))
             .on_open_change(move |open, _, cx| {
                 let _ = this.update(cx, |this, cx| {
-                    if let Some(page) = &mut this.title {
-                        page.tells_all = open;
-                    }
+                    let page = &mut this.page;
+                    page.tells_all = open;
                     cx.notify();
                 });
             });
-        let Some(details) = page.filter(|_| open).and_then(TitlePage::details) else {
+        let Some(details) = page.details().filter(|_| open) else {
             return dialog;
         };
         let imdb = details.imdb.clone().map(|link| {

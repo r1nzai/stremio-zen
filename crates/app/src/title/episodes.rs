@@ -1,11 +1,14 @@
 //! The episodes of a series, under what's said of it.
 
 use bridge::plain_name;
-use gpui::canvas;
-use zen::{Input, NumberField};
+use gpui::{WeakEntity, canvas};
+use zen::{Input, MenuEntry, MenuItem, NumberField};
 
 use super::*;
-use crate::look::Lines;
+use crate::{
+    look::Lines,
+    menus::{Titles, episode_mark, icon, series_mark},
+};
 
 /// With more than this in a season, the one it goes on at may be far down.
 const FAR: usize = 8;
@@ -18,7 +21,7 @@ pub(super) struct Finding {
     emptied: usize,
 }
 
-impl TitlePage {
+impl Opened {
     /// The episodes that show: those of the season, or whatever is looked for.
     fn shown(&self) -> Vec<&Episode> {
         let all = self.episodes().iter();
@@ -90,25 +93,35 @@ struct Line {
     still: Size<Pixels>,
 }
 
-impl Root {
+impl TitlePage {
     /// Whether an episode of the page's series is watched, whoever says so.
-    pub(super) fn has_seen(&self, title: &Title, episode: &Episode) -> bool {
-        let trakt = || self.trakt.has_seen(title, episode.season, episode.number);
+    pub(super) fn has_seen(&self, episode: &Episode, cx: &App) -> bool {
+        let title = &self.page.title;
+        let trakt = || {
+            self.shared
+                .trakt
+                .read(cx)
+                .has_seen(title, episode.season, episode.number)
+        };
         let was = episode.watched || trakt();
-        self.later.is_watched(title, episode, was)
+        self.shared
+            .titles
+            .read(cx)
+            .later
+            .is_watched(title, episode, was)
     }
 
     /// Whether everything that's out of the page's series, or of one season, is watched. None if
     /// nothing is out.
-    pub(super) fn all_seen(&self, season: Option<u32>) -> Option<bool> {
-        let page = self.title.as_ref()?;
+    pub(super) fn all_seen(&self, season: Option<u32>, cx: &App) -> Option<bool> {
+        let page = &self.page;
         let now = chrono::Utc::now();
         let mut out = page
             .episodes()
             .iter()
             .filter(|at| season.map_or(at.season != 0, |season| at.season == season))
             .filter(|at| at.is_out(now))
-            .map(|at| self.has_seen(&page.title, at));
+            .map(|at| self.has_seen(at, cx));
         let first = out.next()?;
         Some(first && out.all(|seen| seen))
     }
@@ -120,7 +133,7 @@ impl Root {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        let page = self.title.as_ref().filter(|page| !page.is_film())?;
+        let page = Some(&self.page).filter(|page| !page.is_film())?;
         let still = if room > px(900.0) {
             size(px(176.0), px(99.0))
         } else {
@@ -145,7 +158,7 @@ impl Root {
                     Button::new("episodes-again")
                         .variant(ButtonVariant::Outline)
                         .child("Try again")
-                        .on_click(cx.listener(|this, _, window, cx| this.title_again(window, cx))),
+                        .on_click(cx.listener(|this, _, window, cx| this.again(window, cx))),
                 )
                 .into_any_element(),
             Some(Ok(_)) if page.episodes().is_empty() => {
@@ -160,12 +173,12 @@ impl Root {
                 // Some have hundreds, each with a still to be had.
                 let above = window.viewport_size().height + px(400.0);
                 let rows = rows_below(above, &page.scroll, shown.len(), height, window);
-                let season = self.all_seen(Some(page.season)) == Some(true);
-                let hides = self.bridge.read(|model| model.hides_unseen());
+                let season = self.all_seen(Some(page.season), cx) == Some(true);
+                let hides = self.shared.bridge.read(|model| model.hides_unseen());
                 let lines: Vec<_> = shown[rows.range.clone()]
                     .iter()
                     .map(|&at| {
-                        let watched = self.has_seen(&page.title, at);
+                        let watched = self.has_seen(at, cx);
                         let line = Line {
                             markable: has_episodes(&page.title),
                             chosen: page.video.as_ref() == Some(&at.id),
@@ -210,7 +223,7 @@ impl Root {
     /// Which season, what marks it, where it goes on, and what finds an episode in all of them.
     fn episodes_head(
         &self,
-        page: &TitlePage,
+        page: &Opened,
         room: Pixels,
         height: Pixels,
         cx: &mut Context<Self>,
@@ -227,7 +240,8 @@ impl Root {
                     .map(|season| SelectItem::new(season.to_string(), season_name(*season))),
             )
             .on_change(cx.listener(|this, season: &SharedString, _, cx| {
-                if let (Some(page), Ok(season)) = (&mut this.title, season.parse()) {
+                if let Ok(season) = season.parse() {
+                    let page = &mut this.page;
                     page.season = season;
                     page.finding.empty();
                     cx.notify();
@@ -235,7 +249,7 @@ impl Root {
             }))
             .w(px(180.0));
         let seen = self
-            .all_seen(Some(page.season))
+            .all_seen(Some(page.season), cx)
             .filter(|_| has_episodes(&page.title));
         let mark = seen.map(|seen| {
             let (title, season) = (page.title.clone(), page.season);
@@ -246,7 +260,10 @@ impl Root {
                 .child(Icon::path(if seen { "undone.svg" } else { "watched.svg" }).size(px(18.0)))
                 .child(format!("Mark {name} as {says}"))
                 .on_click(cx.listener(move |this, _, window, cx| {
-                    this.mark_series(title.clone(), Some(season), !seen, window, cx);
+                    let (titles, title) = (&this.shared.titles, title.clone());
+                    titles.update(cx, |titles, cx| {
+                        titles.mark_series(title, Some(season), !seen, window, cx);
+                    });
                 }))
         });
         let far = page.far_down().map(|(season, number, at)| {
@@ -255,22 +272,20 @@ impl Root {
                 .child(Icon::new(IconName::ChevronDown).size(px(18.0)))
                 .child(format!("Go to S{season} E{number}"))
                 .on_click(cx.listener(move |this, _, _, cx| {
-                    if let Some(page) = &mut this.title {
-                        page.season = season;
-                        page.finding.empty();
-                        page.bring_up(height * at as f32);
-                        cx.notify();
-                    }
+                    let page = &mut this.page;
+                    page.season = season;
+                    page.finding.empty();
+                    page.bring_up(height * at as f32);
+                    cx.notify();
                 }))
         });
         let find = Input::new(("find-episode", page.finding.emptied))
             .placeholder("Find an episode")
             .aria_label("Find an episode by its name, number or day")
             .on_change(cx.listener(|this, text: &SharedString, _, cx| {
-                if let Some(page) = &mut this.title {
-                    page.finding.text = text.trim().to_lowercase();
-                    cx.notify();
-                }
+                let page = &mut this.page;
+                page.finding.text = text.trim().to_lowercase();
+                cx.notify();
             }))
             .w(px(200.0));
         let wide = room > px(820.0);
@@ -286,7 +301,7 @@ impl Root {
     }
 
     /// Of a series whose addon tells of no episodes: which one it's to be.
-    fn by_number(&self, page: &TitlePage, cx: &mut Context<Self>) -> AnyElement {
+    fn by_number(&self, page: &Opened, cx: &mut Context<Self>) -> AnyElement {
         let (season, number) = page.by_number;
         let field =
             |id: &'static str, name: &'static str, now: u32, set: fn(&mut (u32, u32), u32)| {
@@ -300,9 +315,8 @@ impl Root {
                         .on_value_change(move |to, _, _, cx| {
                             let Some(to) = to else { return };
                             let _ = this.update(cx, |this, cx| {
-                                if let Some(page) = &mut this.title {
-                                    set(&mut page.by_number, to as u32);
-                                }
+                                let page = &mut this.page;
+                                set(&mut page.by_number, to as u32);
                                 cx.notify();
                             });
                         })
@@ -312,8 +326,7 @@ impl Root {
         let find = Button::new("by-number")
             .child("Find releases")
             .on_click(cx.listener(move |this, _, window, cx| {
-                let Some(page) = &this.title else { return };
-                let video = format!("{}:{season}:{number}", page.title.key());
+                let video = format!("{}:{season}:{number}", this.page.title.key());
                 this.pick(video, window, cx);
             }));
         let says = div()
@@ -337,7 +350,7 @@ impl Root {
 
     fn episode_line(
         &self,
-        page: &TitlePage,
+        page: &Opened,
         at: &Episode,
         line: Line,
         window: &mut Window,
@@ -352,7 +365,7 @@ impl Root {
         let still = at
             .still
             .as_ref()
-            .map(|link| still_of(&self.art, link, area, line.hidden, window, cx))
+            .map(|link| still_of(&self.shared.art, link, area, line.hidden, window, cx))
             .and_then(|look| picture(look, area, round_inside(cx)));
         let day = at
             .released
@@ -383,7 +396,9 @@ impl Root {
                     // The line under it isn't pressed with it.
                     cx.stop_propagation();
                     let (title, id) = (title.clone(), id.clone());
-                    this.mark_episode(title, id, !watched, window, cx);
+                    this.shared.titles.update(cx, |titles, cx| {
+                        titles.mark_episode(title, id, !watched, window, cx);
+                    });
                 }));
             hint(name, says, button)
         });
@@ -454,6 +469,7 @@ impl Root {
             row.into_any_element(),
             episode_menu(
                 &cx.weak_entity(),
+                &self.shared.titles,
                 &page.title,
                 at,
                 (watched, line.season),
@@ -461,5 +477,42 @@ impl Root {
             ),
             cx,
         )
+    }
+}
+
+/// `season` is whether all of the episode's own was watched.
+fn episode_menu(
+    this: &WeakEntity<TitlePage>,
+    titles: &Entity<Titles>,
+    title: &Title,
+    episode: &Episode,
+    (watched, season): (bool, bool),
+    left: bool,
+) -> impl Fn(&mut Window, &mut App) -> Vec<MenuEntry> + 'static {
+    let (this, titles) = (this.clone(), titles.clone());
+    let (title, id) = (title.clone(), episode.id.clone());
+    let of = episode.season;
+    move |_, _| {
+        let plays = {
+            let (this, id) = (this.clone(), id.clone());
+            MenuItem::new(if left { "Resume" } else { "Play" })
+                .icon(icon(IconName::Play))
+                .on_select(move |window, cx| {
+                    let _ = this.update(cx, |this, cx| {
+                        this.play_episode(id.clone(), window, cx);
+                    });
+                })
+        };
+        let whole = format!(
+            "Mark {} as {}",
+            season_name(of).to_lowercase(),
+            if season { "unwatched" } else { "watched" }
+        );
+        vec![
+            plays.into(),
+            MenuEntry::separator(),
+            episode_mark(&titles, &title, mark_words(!watched), &id, !watched),
+            series_mark(&titles, &title, whole, Some(of), !season),
+        ]
     }
 }

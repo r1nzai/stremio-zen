@@ -24,8 +24,8 @@ use futures::{
     future::Either,
 };
 use gpui::{
-    AnyElement, Context, IntoElement, PathPromptOptions, ScrollHandle, SharedString, Task, Window,
-    div, prelude::*, px,
+    Context, EventEmitter, IntoElement, PathPromptOptions, ScrollHandle, SharedString, Task,
+    Window, div, prelude::*, px,
 };
 use serde::{Deserialize, Serialize};
 use zen::{
@@ -37,11 +37,11 @@ pub use build::{Outcome, Told, close};
 use build::{Plan, Progress, Share, Step, Stop};
 
 use crate::{
+    buttons::hint,
     desktop::{installed_version, let_go},
-    frame::hint,
-    place::{Block, Sheet, Spot, columns, part, titled},
+    place::{Block, HasSheet, Sheet, columns, part, titled},
     remembered::looks,
-    root::{Page, Root},
+    shared::{Page, Shared, Wants},
     tastes::Setting,
     tray,
 };
@@ -376,7 +376,22 @@ fn so_far(since: Instant) -> Option<String> {
     }
 }
 
-impl Root {
+/// The page of it, and the work itself, which goes on whichever page shows.
+pub struct UpdatesPage {
+    shared: Shared,
+    pub updates: Updates,
+}
+
+impl EventEmitter<Wants> for UpdatesPage {}
+
+impl UpdatesPage {
+    pub fn new(shared: &Shared) -> Self {
+        Self {
+            shared: shared.clone(),
+            updates: Updates::new(shared.now.folder()),
+        }
+    }
+
     /// Looks now and then, for as long as the window is there.
     pub fn watch_for_updates(&mut self, window: &Window, cx: &Context<Self>) {
         self.updates.round = Some(cx.spawn_in(window, async move |this, cx| {
@@ -402,7 +417,7 @@ impl Root {
         }
         self.updates.news = News::Looking;
         cx.notify();
-        let answer = self.bridge.tokio().spawn(compare(COMMIT.to_owned()));
+        let answer = self.shared.bridge.tokio().spawn(compare(COMMIT.to_owned()));
         self.updates.look = Some(cx.spawn_in(window, async move |this, cx| {
             let answer = answer
                 .await
@@ -421,15 +436,18 @@ impl Root {
         let News::Some(count, _) = &self.updates.news else {
             return;
         };
-        if self.updates.told >= *count || self.watch.is_some() || self.page == Page::Updates {
+        if self.updates.told >= *count
+            || self.shared.now.watch().is_some()
+            || self.shared.now.page() == Page::Updates
+        {
             return;
         }
         self.updates.told = *count;
         let root = cx.entity();
         Toast::new("A new version of Stremio Zen")
             .description(on_github(*count))
-            .action("Show", move |window, cx| {
-                root.update(cx, |this, cx| this.go(Page::Updates, window, cx));
+            .action("Show", move |_, cx| {
+                root.update(cx, |_, cx| cx.emit(Wants::Go(Page::Updates)));
             })
             .show(window, cx);
     }
@@ -513,12 +531,12 @@ impl Root {
             Outcome::Failed(why) => Work::Failed(why),
         };
         cx.notify();
-        if self.page == Page::Updates && self.watch.is_none() {
+        if self.shared.now.page() == Page::Updates && self.shared.now.watch().is_none() {
             return;
         }
         // Never over a film: then it's said when the film is left.
         self.updates.unsaid = matches!(self.updates.work, Work::Done | Work::Failed(_));
-        if self.watch.is_none() {
+        if self.shared.now.watch().is_none() {
             self.tell_how_it_ended(window, cx);
         }
     }
@@ -539,8 +557,8 @@ impl Root {
         } else {
             Toast::new("Stremio Zen didn't update")
                 .description("You still have the version you had.")
-                .action("Show why", move |window, cx| {
-                    root.update(cx, |this, cx| this.go(Page::Updates, window, cx));
+                .action("Show why", move |_, cx| {
+                    root.update(cx, |_, cx| cx.emit(Wants::Go(Page::Updates)));
                 })
                 .show(window, cx);
         }
@@ -577,7 +595,7 @@ impl Root {
                     .into_any_element(),
                 None => Spinner::new().size(px(20.0)).into_any_element(),
             })
-            .on_click(cx.listener(|this, _, window, cx| this.go(Page::Updates, window, cx)));
+            .on_click(cx.listener(|_, _, _, cx| cx.emit(Wants::Go(Page::Updates))));
         Some(hint("updating", says, button))
     }
 
@@ -622,8 +640,10 @@ impl Root {
             self.tell_of_updates(window, cx);
         }
     }
+}
 
-    pub fn updates_page(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+impl HasSheet for UpdatesPage {
+    fn sheet(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Sheet {
         let t = cx.theme().tokens;
         let muted = t.muted_foreground.color(1.0);
         let updates = &self.updates;
@@ -631,7 +651,7 @@ impl Root {
         let (says, about) = match (&updates.work, &updates.news) {
             (Work::Running(_), _) => (
                 "Updating Stremio Zen".into(),
-                if tray::stays(&looks(&self.bridge)) {
+                if tray::stays(&looks(&self.shared.bridge)) {
                     "You can go on using it, and watch something. It goes on if you close the \
                      window."
                 } else {
@@ -778,9 +798,7 @@ impl Root {
             own.push(Setting::new("Commit", badge(short)));
         }
         blocks.push(part("What you have", own, cx));
-        let scroll = self.updates.scroll.clone();
-        let sheet = Sheet::new(columns(blocks, window));
-        self.place(Spot::Updates, &scroll, sheet, window, cx)
+        Sheet::new(columns(blocks, window), &self.updates.scroll)
     }
 }
 

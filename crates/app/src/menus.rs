@@ -3,16 +3,19 @@
 //! Core can't take these back: it forgets where a film was left as it's told to. So one with an
 //! Undo waits here first. It shows at once, and reaches the account when the Undo has gone.
 
-use std::time::Duration;
+use std::{cell::RefCell, collections::HashMap, rc::Rc, time::Duration};
 
-use bridge::{Episode, Marks, Scope, Seen, Shape, Show, Standing, Title};
+use bridge::{Bridge, Episode, Left, Marks, Scope, Seen, Show, Standing, Title};
 use gpui::{
-    AnyElement, App, ClipboardItem, ClipboardKind, Context, ElementId, FocusHandle, IntoElement,
-    Pixels, SharedString, WeakEntity, Window, div, prelude::*, px,
+    AnyElement, App, Context, ElementId, Entity, EventEmitter, IntoElement, Pixels, SharedString,
+    Window, div, prelude::*, px,
 };
 use zen::{ActiveTheme, ContextMenu, Icon, IconName, MenuEntry, MenuItem, Toast, ToastId, Tone};
 
-use crate::{card::Card, look::round, root::Root, trakt::SETTLES};
+use crate::{
+    now::{Now, Wants},
+    trakt::{SETTLES, Trakt},
+};
 
 /// The toast stays 10 seconds, and longer while it's pointed at.
 const WAITS: Duration = Duration::from_secs(30);
@@ -149,11 +152,11 @@ fn same(one: &Title, other: &Title) -> bool {
     one.id == other.id || one.imdb.is_some() && one.imdb == other.imdb
 }
 
-fn icon(name: IconName) -> Icon {
+pub fn icon(name: IconName) -> Icon {
     Icon::new(name).size(px(16.0))
 }
 
-fn ours(path: &'static str) -> Icon {
+pub fn ours(path: &'static str) -> Icon {
     Icon::path(path).size(px(16.0))
 }
 
@@ -191,94 +194,81 @@ pub fn with_menu(
 /// The menu of a title, wherever its poster is. `from` is where it was left, if it's a card of
 /// Continue Watching.
 pub fn title_menu(
-    this: &WeakEntity<Root>,
+    titles: &Entity<Titles>,
     title: &Title,
     from: Option<String>,
 ) -> impl Fn(&mut Window, &mut App) -> Vec<MenuEntry> + 'static {
-    let (this, title) = (this.clone(), title.clone());
+    let (titles, title) = (titles.clone(), title.clone());
     move |_, cx| {
-        let Some(root) = this.upgrade() else {
-            return vec![];
-        };
-        let stands = root.read(cx).standing(&title);
+        let of = titles.read(cx);
+        let stands = of.standing(&title);
+        let left = of.left_of(&title, cx).is_some_and(|left| left.at > 0.0);
+        let trakt = of.trakt.read(cx);
+        let trakts = trakt.is_on() && title.key().starts_with("tt");
+        let listed = trakts.then(|| trakt.in_watchlist(&title));
         let item =
             |label: &'static str,
              name: Icon,
-             does: fn(&mut Root, Title, &mut Window, &mut Context<Root>)| {
-                let (this, title) = (this.clone(), title.clone());
+             does: fn(&mut Titles, Title, &mut Window, &mut Context<Titles>)| {
+                let (titles, title) = (titles.clone(), title.clone());
                 MenuItem::new(label)
                     .icon(name)
                     .on_select(move |window, cx| {
-                        let _ = this.update(cx, |this, cx| does(this, title.clone(), window, cx));
+                        titles.update(cx, |titles, cx| does(titles, title.clone(), window, cx));
                     })
             };
-        let plays = {
-            let (this, title, from) = (this.clone(), title.clone(), from.clone());
-            let left = root.read(cx).left_of(&title);
-            let left = left.is_some_and(|left| left.at > 0.0);
-            MenuItem::new(if left { "Resume" } else { "Play" })
-                .icon(icon(IconName::Play))
-                .on_select(move |window, cx| {
-                    let _ = this.update(cx, |this, cx| {
-                        this.open_and_play(title.clone(), from.clone(), window, cx);
-                    });
+        let goes = |label: &'static str, name: IconName, to: fn(Title, Option<String>) -> Wants| {
+            let (titles, title, from) = (titles.clone(), title.clone(), from.clone());
+            MenuItem::new(label)
+                .icon(icon(name))
+                .on_select(move |_, cx| {
+                    let to = to(title.clone(), from.clone());
+                    titles.update(cx, |_, cx| cx.emit(to));
                 })
         };
-        let opens = {
-            let (this, title, from) = (this.clone(), title.clone(), from.clone());
-            MenuItem::new("Open details")
-                .icon(icon(IconName::InformationCircleMicro))
-                .on_select(move |window, cx| {
-                    let _ = this.update(cx, |this, cx| {
-                        this.open(title.clone(), from.clone(), window, cx);
-                    });
-                })
-        };
-        let mut items = vec![plays.into(), opens.into(), MenuEntry::separator()];
+        let plays = if left { "Resume" } else { "Play" };
+        let mut items = vec![
+            goes(plays, IconName::Play, Wants::Play).into(),
+            goes(
+                "Open details",
+                IconName::InformationCircleMicro,
+                Wants::Open,
+            )
+            .into(),
+            MenuEntry::separator(),
+        ];
         items.push(if stands.in_library {
             item(
                 "Remove from library",
                 icon(IconName::MinusMicro),
-                |this, t, w, cx| {
-                    this.change_later(What::LeaveLibrary, t, w, cx);
-                },
+                |titles, t, w, cx| titles.change_later(What::LeaveLibrary, t, w, cx),
             )
             .into()
         } else {
             item(
                 "Add to library",
                 icon(IconName::PlusMicro),
-                Root::add_to_library,
+                Titles::add_to_library,
             )
             .into()
         });
-        if root.read(cx).trakt.is_on() && title.key().starts_with("tt") {
-            let listed = root.read(cx).trakt.in_watchlist(&title);
-            items.push(if listed {
-                item(
-                    "Remove from Trakt watchlist",
-                    icon(IconName::MinusMicro),
-                    |this, t, w, cx| this.set_in_watchlist(t, false, w, cx),
-                )
-                .into()
+        if let Some(listed) = listed {
+            let (says, name) = if listed {
+                ("Remove from Trakt watchlist", IconName::MinusMicro)
             } else {
-                item(
-                    "Add to Trakt watchlist",
-                    icon(IconName::PlusMicro),
-                    |this, t, w, cx| this.set_in_watchlist(t, true, w, cx),
-                )
-                .into()
-            });
+                ("Add to Trakt watchlist", IconName::PlusMicro)
+            };
+            items.push(item(says, icon(name), Titles::change_watchlist).into());
             items.push(
-                item("Rate on Trakt", ours("star.svg"), |this, t, _, cx| {
-                    this.ask_for_rating(t, cx);
+                item("Rate on Trakt", ours("star.svg"), |titles, t, _, cx| {
+                    titles.ask_for_rating(t, cx);
                 })
                 .into(),
             );
         }
-        items.extend(marks_of(&this, &title, from.as_deref(), cx));
+        items.extend(marks_of(&titles, &title, from.as_deref(), cx));
         if stands.in_library && has_episodes(&title) {
-            let (this, title) = (this.clone(), title.clone());
+            let (titles, title) = (titles.clone(), title.clone());
             let silent = !stands.silent;
             let says = if silent {
                 "Say nothing of new episodes"
@@ -288,8 +278,8 @@ pub fn title_menu(
             let item = MenuItem::new(says).icon(ours("bell.svg"));
             items.push(
                 item.on_select(move |_, cx| {
-                    let _ = this.update(cx, |this, cx| {
-                        this.bridge.set_silent(&title, silent);
+                    titles.update(cx, |titles, cx| {
+                        titles.bridge.set_silent(&title, silent);
                         cx.notify();
                     });
                 })
@@ -302,7 +292,7 @@ pub fn title_menu(
                 item(
                     "Remove from Continue watching",
                     icon(IconName::XMarkMicro),
-                    |this, t, w, cx| this.change_later(What::StopResuming, t, w, cx),
+                    |titles, t, w, cx| titles.change_later(What::StopResuming, t, w, cx),
                 )
                 .into(),
             );
@@ -320,37 +310,37 @@ fn marks(watched: bool) -> Icon {
 }
 
 /// A line that marks `season` of a series, or all of it.
-fn series_mark(
-    this: &WeakEntity<Root>,
+pub fn series_mark(
+    titles: &Entity<Titles>,
     title: &Title,
     label: impl Into<SharedString>,
     season: Option<u32>,
     watched: bool,
 ) -> MenuEntry {
-    let (this, title) = (this.clone(), title.clone());
+    let (titles, title) = (titles.clone(), title.clone());
     MenuItem::new(label)
         .icon(marks(watched))
         .on_select(move |window, cx| {
-            let _ = this.update(cx, |this, cx| {
-                this.mark_series(title.clone(), season, watched, window, cx);
+            titles.update(cx, |titles, cx| {
+                titles.mark_series(title.clone(), season, watched, window, cx);
             });
         })
         .into()
 }
 
-fn episode_mark(
-    this: &WeakEntity<Root>,
+pub fn episode_mark(
+    titles: &Entity<Titles>,
     title: &Title,
     label: impl Into<SharedString>,
     video: &str,
     watched: bool,
 ) -> MenuEntry {
-    let (this, title, video) = (this.clone(), title.clone(), video.to_owned());
+    let (titles, title, video) = (titles.clone(), title.clone(), video.to_owned());
     MenuItem::new(label)
         .icon(marks(watched))
         .on_select(move |window, cx| {
-            let _ = this.update(cx, |this, cx| {
-                this.mark_episode(title.clone(), video.clone(), watched, window, cx);
+            titles.update(cx, |titles, cx| {
+                titles.mark_episode(title.clone(), video.clone(), watched, window, cx);
             });
         })
         .into()
@@ -359,23 +349,19 @@ fn episode_mark(
 /// What marks a title as watched, and back: a film, or a series as a whole and the episode it's
 /// at. What's halfway can go either way.
 fn marks_of(
-    this: &WeakEntity<Root>,
+    titles: &Entity<Titles>,
     title: &Title,
     from: Option<&str>,
     cx: &App,
 ) -> Vec<MenuEntry> {
-    let Some(root) = this.upgrade() else {
-        return vec![];
-    };
-    let root = root.read(cx);
     if title.kind == "movie" {
-        let watched = !root.standing(title).watched;
-        let (this, title) = (this.clone(), title.clone());
+        let watched = !titles.read(cx).standing(title).watched;
+        let (titles, title) = (titles.clone(), title.clone());
         let mark = MenuItem::new(mark_words(watched))
             .icon(marks(watched))
             .on_select(move |window, cx| {
-                let _ = this.update(cx, |this, cx| {
-                    this.mark_film(title.clone(), watched, window, cx);
+                titles.update(cx, |titles, cx| {
+                    titles.mark_film(title.clone(), watched, window, cx);
                 });
             });
         return vec![mark.into()];
@@ -387,16 +373,16 @@ fn marks_of(
     let number = from.and_then(|video| Some((video, crate::card::episode(video)?)));
     if let Some((video, (season, number))) = number {
         let label = format!("Mark S{season} E{number} as watched");
-        items.push(episode_mark(this, title, label, video, true));
+        items.push(episode_mark(titles, title, label, video, true));
     }
-    let seen = root.marks(title).seen;
+    let seen = titles.read(cx).marks(title).seen;
     if seen != Seen::All {
         let label = "Mark the series as watched";
-        items.push(series_mark(this, title, label, None, true));
+        items.push(series_mark(titles, title, label, None, true));
     }
     if seen != Seen::Not {
         let label = "Mark the series as unwatched";
-        items.push(series_mark(this, title, label, None, false));
+        items.push(series_mark(titles, title, label, None, false));
     }
     items
 }
@@ -421,101 +407,34 @@ pub fn season_name(season: u32) -> String {
     }
 }
 
-/// `season` is whether all of the episode's own was watched.
-pub fn episode_menu(
-    this: &WeakEntity<Root>,
-    title: &Title,
-    episode: &Episode,
-    (watched, season): (bool, bool),
-    left: bool,
-) -> impl Fn(&mut Window, &mut App) -> Vec<MenuEntry> + 'static {
-    let (this, title, id) = (this.clone(), title.clone(), episode.id.clone());
-    let of = episode.season;
-    move |_, _| {
-        let plays = {
-            let (this, id) = (this.clone(), id.clone());
-            MenuItem::new(if left { "Resume" } else { "Play" })
-                .icon(icon(IconName::Play))
-                .on_select(move |window, cx| {
-                    let _ = this.update(cx, |this, cx| {
-                        this.play_episode(id.clone(), window, cx);
-                    });
-                })
-        };
-        let whole = format!(
-            "Mark {} as {}",
-            season_name(of).to_lowercase(),
-            if season { "unwatched" } else { "watched" }
-        );
-        vec![
-            plays.into(),
-            MenuEntry::separator(),
-            episode_mark(&this, &title, mark_words(!watched), &id, !watched),
-            series_mark(&this, &title, whole, Some(of), !season),
-        ]
-    }
+/// How titles stand, and what's done with them wherever their posters are.
+pub struct Titles {
+    bridge: Bridge,
+    now: Rc<Now>,
+    trakt: Entity<Trakt>,
+    pub later: Later,
+    /// How posters are marked, by title, until something changes.
+    marks: RefCell<HashMap<String, Marks>>,
 }
 
-pub fn release_menu(
-    this: &WeakEntity<Root>,
-    at: usize,
-    link: Option<SharedString>,
-    // It isn't cached: what asking for it is called, and whether it can be now.
-    caches: Option<(&'static str, bool)>,
-    forgets: bool,
-) -> impl Fn(&mut Window, &mut App) -> Vec<MenuEntry> + 'static {
-    let this = this.clone();
-    move |_, _| {
-        let this = this.clone();
-        let copied = link.clone();
-        let forget = this.clone();
-        let first = match caches {
-            None => MenuItem::new("Play")
-                .icon(icon(IconName::Play))
-                .disabled(link.is_none())
-                .on_select(move |window, cx| {
-                    let _ = this.update(cx, |this, cx| this.play(Some(at), window, cx));
-                }),
-            Some((asks, can)) => MenuItem::new(asks)
-                .icon(ours("cache.svg"))
-                .disabled(!can)
-                .on_select(move |window, cx| {
-                    let _ = this.update(cx, |this, cx| this.start_caching(at, window, cx));
-                }),
-        };
-        let mut entries = vec![
-            first.into(),
-            MenuItem::new("Copy link")
-                .icon(ours("link.svg"))
-                .disabled(link.is_none())
-                .on_select(move |window, cx| {
-                    if let Some(link) = &copied {
-                        cx.write_clipboard(
-                            ClipboardKind::Standard,
-                            ClipboardItem::new_string(link.to_string()),
-                        );
-                        Toast::new("Link copied")
-                            .description("It's a private one: whoever has it can play this.")
-                            .show(window, cx);
-                    }
-                })
-                .into(),
-        ];
-        if forgets {
-            entries.push(
-                MenuItem::new("Forget the release I chose")
-                    .icon(icon(IconName::XMark))
-                    .on_select(move |_, cx| {
-                        let _ = forget.update(cx, |this, cx| this.forget_played(cx));
-                    })
-                    .into(),
-            );
+impl EventEmitter<Wants> for Titles {}
+
+impl Titles {
+    pub fn new(bridge: &Bridge, now: &Rc<Now>, trakt: &Entity<Trakt>) -> Self {
+        Self {
+            bridge: bridge.clone(),
+            now: now.clone(),
+            trakt: trakt.clone(),
+            later: Later::default(),
+            marks: RefCell::default(),
         }
-        entries
     }
-}
 
-impl Root {
+    /// Something changed in the account.
+    pub fn forget_marks(&self) {
+        self.marks.borrow_mut().clear();
+    }
+
     /// How a title stands, with what's waiting to be done as if it were.
     pub fn standing(&self, title: &Title) -> Standing {
         let stands = self.bridge.read(|model| model.standing(title));
@@ -539,46 +458,6 @@ impl Root {
         let key = title.key().to_owned();
         self.marks.borrow_mut().insert(key, marks.clone());
         marks
-    }
-
-    /// A title's card for a grid, in its size, taking its focus.
-    pub fn grid_card<'a>(
-        &self,
-        place: &str,
-        title: &'a Title,
-        size: (f32, f32),
-        focus: FocusHandle,
-    ) -> Card<'a> {
-        let id = format!("{place}-{}-{}", title.kind, title.id);
-        let mut card = Card::poster(id, title, Shape::Poster);
-        card.size = size;
-        card.named = true;
-        card.marks = self.marks(title);
-        card.focus = Some(focus);
-        card
-    }
-
-    /// `card` drawn, opening its title's page and with its menu.
-    pub fn with_title_menu(
-        &self,
-        card: Card,
-        title: &Title,
-        window: &mut Window,
-        cx: &mut App,
-    ) -> AnyElement {
-        let this = self.itself.clone();
-        let id = SharedString::from(format!("menu {}", card.id));
-        let menu = title_menu(&this, title, None);
-        let opens = title.clone();
-        let card = card.draw(
-            &self.art,
-            move |window, cx| {
-                let _ = this.update(cx, |this, cx| this.open(opens.clone(), None, window, cx));
-            },
-            window,
-            cx,
-        );
-        with_menu(id, round(cx), false, card, menu, cx)
     }
 
     /// Shows a change at once and makes it once it can't be undone any more.
@@ -608,8 +487,8 @@ impl Root {
             _ => title.name.clone(),
         };
         let id = self.later.put(what, title, show);
-        self.read_board();
-        let root = cx.entity();
+        self.changed(cx);
+        let this = cx.entity();
         let toast = Toast::new(match what {
             What::StopResuming => "Removed from Continue watching",
             What::LeaveLibrary => "Removed from your library",
@@ -618,10 +497,9 @@ impl Root {
         })
         .description(name)
         .action("Undo", move |_, cx| {
-            root.update(cx, |this, cx| {
+            this.update(cx, |this, cx| {
                 this.later.take(id);
-                this.read_board();
-                cx.notify();
+                this.changed(cx);
             });
         })
         .show(window, cx);
@@ -632,10 +510,10 @@ impl Root {
             cx.background_executor().timer(WAITS).await;
             let _ = this.update(cx, |this, cx| {
                 if let Some(change) = this.later.take(id) {
-                    this.change_now(change);
-                    this.refresh_trakt(SETTLES, cx);
-                    this.read_board();
-                    cx.notify();
+                    this.change_now(change, cx);
+                    this.trakt
+                        .update(cx, |trakt, cx| trakt.refresh(SETTLES, cx));
+                    this.changed(cx);
                 }
             });
         })
@@ -643,30 +521,37 @@ impl Root {
         cx.notify();
     }
 
-    fn change_now(&mut self, change: Waits) {
+    fn change_now(&mut self, change: Waits, cx: &mut Context<Self>) {
         let Waits {
             what, title, show, ..
         } = change;
         match what {
             What::StopResuming => {
                 self.bridge.stop_resuming(&title);
-                self.leave_trakts_place(&title);
+                self.trakt.update(cx, |trakt, _| trakt.leave_place(&title));
             }
             What::LeaveLibrary => self.bridge.set_in_library(&title, false),
             What::MarkWatched => {
                 self.bridge.set_watched(&title, true);
-                self.tell_trakt_marked(&title.kind, &[title.key().to_owned()], true);
+                self.tell_trakt(&title.kind, &[title.key().to_owned()], true, cx);
             }
             What::MarkEpisodes { season, watched } => {
                 if let Some(show) = show {
-                    self.mark(&title, &show, &scope(season), watched);
+                    self.mark(&title, &show, &scope(season), watched, cx);
                 }
             }
         }
     }
 
     /// Marks episodes in the account, and with Trakt.
-    fn mark(&mut self, title: &Title, show: &Show, scope: &Scope, watched: bool) {
+    fn mark(
+        &mut self,
+        title: &Title,
+        show: &Show,
+        scope: &Scope,
+        watched: bool,
+        cx: &mut Context<Self>,
+    ) {
         let changed = self.bridge.mark(title, show, scope, watched);
         // Trakt may have more of them as watched than the account does.
         let told = if watched {
@@ -674,16 +559,16 @@ impl Root {
         } else {
             show.videos(scope, false)
         };
-        self.tell_trakt_marked(&title.kind, &told, watched);
+        self.tell_trakt(&title.kind, &told, watched, cx);
         if watched && *scope == Scope::All {
-            self.leave_trakts_place(title);
+            self.trakt.update(cx, |trakt, _| trakt.leave_place(title));
         }
     }
 
     /// Makes every change that still waits: the app is closing.
-    pub fn change_all_now(&mut self) {
+    pub fn change_all_now(&mut self, cx: &mut Context<Self>) {
         for change in std::mem::take(&mut self.later.waiting) {
-            self.change_now(change);
+            self.change_now(change, cx);
         }
     }
 
@@ -709,7 +594,7 @@ impl Root {
             if let Some(toast) = change.toast {
                 Toast::dismiss(toast, window, cx);
             }
-            self.change_now(change);
+            self.change_now(change, cx);
         }
     }
 
@@ -724,11 +609,10 @@ impl Root {
     ) {
         self.with_show(title, window, cx, move |this, title, show, window, cx| {
             this.make_mark(&title, window, cx);
-            this.mark(&title, &show, &Scope::Episode(video), watched);
-            this.refresh_trakt(SETTLES, cx);
-            this.read_board();
-            this.read_title(window, cx);
-            cx.notify();
+            this.mark(&title, &show, &Scope::Episode(video), watched, cx);
+            this.trakt
+                .update(cx, |trakt, cx| trakt.refresh(SETTLES, cx));
+            this.changed(cx);
         });
     }
 
@@ -745,10 +629,9 @@ impl Root {
         self.later.drop_for(What::MarkWatched, &title);
         if self.standing(&title).watched {
             self.bridge.set_watched(&title, false);
-            self.tell_trakt_marked(&title.kind, &[title.key().to_owned()], false);
+            self.tell_trakt(&title.kind, &[title.key().to_owned()], false, cx);
         }
-        self.read_board();
-        cx.notify();
+        self.changed(cx);
     }
 
     /// Does something with a series' episodes, which are asked for if it isn't open.
@@ -760,11 +643,11 @@ impl Root {
         act: impl FnOnce(&mut Self, Title, Show, &mut Window, &mut Context<Self>) + 'static,
     ) {
         let job = self.bridge.tokio().spawn(self.bridge.show(&title));
-        let since = self.who.since();
+        let since = self.now.since();
         cx.spawn_in(window, async move |this, cx| {
             let found = job.await.unwrap_or_else(|_| Err("Asking stopped.".into()));
             let _ = this.update_in(cx, |this, window, cx| match found {
-                _ if this.who.since() != since => {}
+                _ if this.now.since() != since => {}
                 Ok(show) => act(this, title, show, window, cx),
                 Err(why) => {
                     Toast::new("That can't be marked")
@@ -780,10 +663,40 @@ impl Root {
     pub fn add_to_library(&mut self, title: Title, window: &mut Window, cx: &mut Context<Self>) {
         self.later.drop_for(What::LeaveLibrary, &title);
         self.bridge.set_in_library(&title, true);
-        self.read_board();
+        self.changed(cx);
         Toast::new("Added to your library")
             .description(title.name)
             .show(window, cx);
+        cx.notify();
+    }
+
+    /// Where to go on with a title, whoever knows best.
+    pub fn left_of(&self, title: &Title, cx: &App) -> Option<Left> {
+        let ours = self.bridge.read(|model| model.left(title));
+        self.trakt.read(cx).left(title, ours)
+    }
+
+    fn tell_trakt(&self, kind: &str, videos: &[String], watched: bool, cx: &mut Context<Self>) {
+        self.trakt
+            .update(cx, |trakt, _| trakt.tell_marked(kind, videos, watched));
+    }
+
+    /// Into Trakt's watchlist, or out of it.
+    pub fn change_watchlist(&mut self, title: Title, window: &mut Window, cx: &mut Context<Self>) {
+        self.trakt.update(cx, |trakt, cx| {
+            let there = trakt.in_watchlist(&title);
+            trakt.set_in_watchlist(title, !there, window, cx);
+        });
+    }
+
+    pub fn ask_for_rating(&self, title: Title, cx: &mut Context<Self>) {
+        self.trakt
+            .update(cx, |trakt, cx| trakt.ask_for_rating(title, cx));
+    }
+
+    fn changed(&self, cx: &mut Context<Self>) {
+        self.forget_marks();
+        cx.emit(Wants::Read);
         cx.notify();
     }
 }

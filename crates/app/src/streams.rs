@@ -1,25 +1,23 @@
-//! Finding releases, and handing one to the player.
+//! Finding releases of a film or an episode, wherever they're wanted: what was found lately is kept,
+//! and nobody is asked twice.
 
 use std::{
-    collections::HashSet,
+    collections::{HashMap, HashSet},
+    rc::Rc,
     sync::Arc,
     time::{Duration, Instant},
 };
 
 use aiostreams::{Known, Note, Said, SearchData, Stream, SubtitleFile};
-use bridge::{Addon, Episode, Leads, PlainStream, Title, ToWatch};
-use gpui::{AppContext, Context, Window};
+use bridge::{Addon, Bridge, Leads, PlainStream, ToWatch};
+use gpui::{Context, EventEmitter};
 use player::Media;
 use url::Url;
-use zen::{Toast, Tone};
 
 use crate::{
-    menus::What,
-    root::Root,
-    title::{Played, say_instead},
-    trakt::Following,
-    watch::{Asked, Watch, WatchError, audio_languages},
-    who::Since,
+    caching::Cachings,
+    now::{Now, Since, Wants},
+    watch::{Asked, Asks, audio_languages},
 };
 
 /// Links from a debrid service last hours; what's cached there changes sooner.
@@ -46,7 +44,6 @@ pub struct Found {
     waiting: usize,
     /// Why AIOStreams has nothing.
     trouble: Option<String>,
-    thens: Vec<Then>,
 }
 
 impl Found {
@@ -98,31 +95,29 @@ impl Found {
     }
 }
 
-/// What to do with what was found: [`Streams::Ready`] or [`Streams::Failed`].
-pub type Then = Box<dyn FnOnce(&mut Root, Streams, &mut Window, &mut Context<Root>)>;
-
-/// What's to be played, before there's a release of it.
-pub struct Asks {
-    pub title: Title,
-    /// The film's or the episode's id.
-    pub video: String,
-    pub name: String,
-    pub backdrop: Option<Url>,
+/// Whoever wants releases asks it.
+pub struct Finder {
+    pub(crate) bridge: Bridge,
+    pub(crate) now: Rc<Now>,
+    /// By film or episode.
+    pub(crate) found: HashMap<String, Found>,
+    pub caching: Cachings,
 }
 
-/// An episode as the player's title bar has it.
-pub fn named(title: &Title, episode: &Episode) -> String {
-    let Episode {
-        season,
-        number,
-        name,
-        ..
-    } = episode;
-    if *number == 0 {
-        return format!("{} · {name}", title.name);
-    }
-    format!("{} · S{season} E{number} · {name}", title.name)
+/// What becomes of the asking.
+pub enum Says {
+    /// This is there of a film or an episode, or this much more of it. Never that it's waited for.
+    Found(String, Streams),
+    /// What was known of this film or episode by the first is cached now, and is the second.
+    Cached(String, Box<(Known, Stream)>),
+    /// So long AIOStreams took.
+    Took(Duration),
+    /// There's something to say of what's being cached.
+    News,
 }
+
+impl EventEmitter<Says> for Finder {}
+impl EventEmitter<Wants> for Finder {}
 
 /// Puts `new` in the place of what `known` is in `data`, once it's cached. What came with it is
 /// too.
@@ -191,56 +186,36 @@ fn all_plain(streams: Vec<PlainStream>, addon: &str, link: &Url) -> Vec<Stream> 
     streams.map(|stream| plain(stream, addon, link)).collect()
 }
 
-impl Root {
-    /// Finds releases of `video` for the title's page, which shows them as they come.
-    pub fn find_streams(&mut self, video: String, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(page) = &mut self.title else {
-            return;
-        };
-        page.streams = Streams::Waiting;
-        let kind = page.title.kind.clone();
-        let for_it = video.clone();
-        let then: Then = Box::new(move |this, streams, window, cx| {
-            // They may be on another episode by now.
-            let Some(page) = &mut this.title else {
-                return;
-            };
-            if page.video() != Some(&for_it) {
-                return;
-            }
-            page.streams = streams;
-            if std::mem::take(&mut page.play_soon) {
-                this.play(None, window, cx);
-            }
-            cx.notify();
-        });
-        self.streams_for(&kind, video, then, window, cx);
+impl Finder {
+    pub fn new(bridge: &Bridge, now: &Rc<Now>) -> Self {
+        Self {
+            bridge: bridge.clone(),
+            now: now.clone(),
+            found: HashMap::new(),
+            caching: Cachings::default(),
+        }
+    }
+
+    /// Somebody else is here, with addons and wishes of their own.
+    pub fn begin_again(&mut self, cx: &mut Context<Self>) {
+        self.found.clear();
+        self.forget_caching();
+        self.go_on_caching(cx);
     }
 
     /// Asks AIOStreams for `video` and every other addon that has streams, unless they were asked
-    /// lately or are being asked.
-    pub fn streams_for(
-        &mut self,
-        kind: &str,
-        video: String,
-        then: Then,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    /// lately or are being asked. What isn't there at once is [`Streams::Waiting`], and said later.
+    pub fn ask(&mut self, kind: &str, video: &str, cx: &mut Context<Self>) -> Streams {
         let lately = |found: &Found| found.waiting > 0 || found.at.elapsed() < FRESH;
         self.found.retain(|_, found| lately(found));
-        if let Some(found) = self.found.get_mut(&video) {
-            match found.streams() {
-                Streams::Waiting => found.thens.push(then),
-                streams => then(self, streams, window, cx),
-            }
-            return;
+        if let Some(found) = self.found.get(video) {
+            return found.streams();
         }
-        let mut others = self.bridge.read(|model| model.have_streams(kind, &video));
+        let mut others = self.bridge.read(|model| model.have_streams(kind, video));
         others.retain(|addon| !is_aiostreams(addon));
-        let client = self.aiostreams.clone();
+        let client = self.now.aiostreams();
         if client.is_none() && others.is_empty() {
-            return then(self, Streams::Nobody, window, cx);
+            return Streams::Nobody;
         }
         let found = Found {
             at: Instant::now(),
@@ -248,47 +223,49 @@ impl Root {
             first: client.is_some(),
             waiting: others.len() + usize::from(client.is_some()),
             trouble: None,
-            thens: vec![then],
         };
-        self.found.insert(video.clone(), found);
+        self.found.insert(video.to_owned(), found);
         let tokio = self.bridge.tokio();
+        let since = self.now.since();
         for addon in others {
             let (name, link) = (addon.name.clone(), addon.link.clone());
-            let job = tokio.spawn(addon.streams(kind.to_owned(), video.clone()));
-            let video = video.clone();
-            let since = self.who.since();
-            cx.spawn_in(window, async move |this, cx| {
+            let job = tokio.spawn(addon.streams(kind.to_owned(), video.to_owned()));
+            let video = video.to_owned();
+            cx.spawn(async move |this, cx| {
                 let answer = job.await.unwrap_or(Err("Asking it stopped.".into()));
                 let answer = answer.map(|streams| SearchData {
                     results: all_plain(streams, &name, &link),
                     ..SearchData::default()
                 });
-                let _ = this.update_in(cx, |this, window, cx| {
-                    this.came(since, &video, |found| found.add(&name, answer), window, cx);
+                let _ = this.update(cx, |this, cx| {
+                    this.came(since, &video, |found| found.add(&name, answer), cx);
                 });
             })
             .detach();
         }
-        let Some(client) = client else { return };
-        let since = self.who.since();
+        let Some(client) = client else {
+            return Streams::Waiting;
+        };
         let asked = Instant::now();
+        let video = video.to_owned();
         let job = tokio.spawn({
             let (kind, video) = (kind.to_owned(), video.clone());
             async move { client.search(&kind, &video).await }
         });
-        cx.spawn_in(window, async move |this, cx| {
+        cx.spawn(async move |this, cx| {
             let answer = match job.await {
                 Ok(answer) => answer.map_err(|error| error.to_string()),
                 Err(_) => Err("The search stopped".into()),
             };
-            let _ = this.update_in(cx, |this, window, cx| {
+            let _ = this.update(cx, |this, cx| {
                 if answer.is_ok() {
-                    this.speed.searched(asked.elapsed());
+                    cx.emit(Says::Took(asked.elapsed()));
                 }
-                this.came(since, &video, |found| found.add_first(answer), window, cx);
+                this.came(since, &video, |found| found.add_first(answer), cx);
             });
         })
         .detach();
+        Streams::Waiting
     }
 
     /// An addon has answered about `video`.
@@ -297,11 +274,10 @@ impl Root {
         since: Since,
         video: &str,
         add: impl FnOnce(&mut Found),
-        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         let there = self.found.get_mut(video);
-        let Some(found) = there.filter(|_| self.who.since() == since) else {
+        let Some(found) = there.filter(|_| self.now.since() == since) else {
             return;
         };
         add(found);
@@ -312,24 +288,15 @@ impl Root {
         if matches!(streams, Streams::Waiting) {
             return;
         }
-        let thens = std::mem::take(&mut found.thens);
         if matches!(streams, Streams::Failed(_)) {
             // To be asked again the next time.
             self.found.remove(video);
         }
-        if thens.is_empty()
-            && let Some(page) = &mut self.title
-            && page.video().is_some_and(|own| own == video)
-        {
-            page.streams = streams.clone();
-        }
-        for then in thens {
-            then(self, streams.clone(), window, cx);
-        }
+        cx.emit(Says::Found(video.to_owned(), streams.clone()));
         if self.caching.has(video)
             && let Streams::Ready(data) = streams
         {
-            self.note_cached(video, &data.results, window, cx);
+            self.note_cached(video, &data.results, cx);
         }
         cx.notify();
     }
@@ -355,7 +322,7 @@ impl Root {
             all.into_iter().find(|addon| &addon.link == link)
         };
         let other = addon.and_then(others);
-        let client = self.aiostreams.clone().filter(|_| addon.is_none());
+        let client = self.now.aiostreams().filter(|_| addon.is_none());
         async move {
             if let Some(client) = client {
                 return Some(client.search(&kind, &video).await.ok()?.results);
@@ -379,7 +346,7 @@ impl Root {
     }
 
     /// `asks` as `stream` has it, from its beginning. Or why it doesn't play.
-    pub fn ask(&self, asks: Asks, stream: &Stream) -> Result<Asked, String> {
+    pub fn made(&self, asks: Asks, stream: &Stream) -> Result<Asked, String> {
         let link = stream.playable().map_err(|why| why.reason().to_owned())?;
         let Asks {
             title,
@@ -387,19 +354,17 @@ impl Root {
             name,
             backdrop,
         } = asks;
+        let from = stream.from.clone().or_else(|| {
+            let account = self.now.account();
+            let mut addons = account.addons.iter();
+            Some(addons.find(|addon| is_aiostreams(addon))?.link.clone())
+        });
         let keep = ToWatch {
             kind: title.kind.clone(),
             title: title.key().to_owned(),
             video,
-            addon: match (
-                &stream.from,
-                self.addons.iter().find(|addon| is_aiostreams(addon)),
-            ) {
-                (Some(link), _) => link.clone(),
-                (None, Some(addon)) => addon.link.clone(),
-                // Only with the account that's for testing.
-                (None, None) => link.clone(),
-            },
+            // The last only with the account that's for testing.
+            addon: from.unwrap_or_else(|| link.clone()),
             link: link.clone(),
             headers: stream.request_headers.clone(),
             hash: stream.video_hash.clone(),
@@ -422,155 +387,6 @@ impl Root {
             about: stream.summary(),
             backdrop,
         })
-    }
-
-    /// Plays what's behind a link that somebody pasted. It's in no library and has no page.
-    pub fn play_link(&mut self, link: Url, window: &mut Window, cx: &mut Context<Self>) {
-        let title = Title::pasted(&link);
-        let stream = Stream {
-            url: Some(link.into()),
-            ..Stream::default()
-        };
-        let asks = Asks {
-            video: title.id.clone(),
-            name: title.name.clone(),
-            title,
-            backdrop: None,
-        };
-        match self.ask(asks, &stream) {
-            Ok(asked) => self.watch_this(asked, window, cx),
-            Err(why) => {
-                Toast::new("This link can't be played")
-                    .description(why)
-                    .tone(Tone::Negative)
-                    .show(window, cx);
-            }
-        }
-    }
-
-    fn told_of(&self, asked: &Asked) -> Option<Following> {
-        let (keep, aiostreams) = (&asked.keep, self.aiostreams.as_ref());
-        self.trakt.follow(&keep.kind, &keep.video, aiostreams)
-    }
-
-    /// Plays it, in the player there is or in a new one.
-    pub fn watch_this(&mut self, asked: Asked, window: &mut Window, cx: &mut Context<Self>) {
-        let told = self.told_of(&asked);
-        if let Some(watch) = self.watch.clone() {
-            if watch.read(cx).is_closing() {
-                self.next = Some(asked);
-            } else {
-                watch.update(cx, |watch, cx| {
-                    watch.play_instead(asked, told, cx);
-                    watch.grow(window, cx);
-                });
-            }
-            return;
-        }
-        match Watch::start(&asked.media, self.settings.folder(), window) {
-            Ok(playing) => {
-                let art = self.art.clone();
-                let bridge = self.bridge.clone();
-                let watch = cx.new(|cx| Watch::new(playing, asked, told, art, bridge, window, cx));
-                self.start_watching(watch, window, cx);
-            }
-            Err(WatchError(why)) => {
-                Toast::new("The player didn't start")
-                    .description(why)
-                    .tone(Tone::Negative)
-                    .timeout(12_000)
-                    .show(window, cx);
-            }
-        }
-    }
-
-    /// Finds the next episode's releases before they're needed.
-    pub fn look_ahead(&mut self, video: String, window: &mut Window, cx: &mut Context<Self>) {
-        self.streams_for("series", video, Box::new(|_, _, _, _| {}), window, cx);
-    }
-
-    /// The player wants another episode of what it plays. What's on goes on until there's a
-    /// release of it: the same one where there is, large or small as it is now.
-    pub fn change_episode(&mut self, video: String, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(watch) = &self.watch else {
-            return;
-        };
-        let title = watch.read(cx).title().clone();
-        // Its page keeps up, if that's what is behind.
-        let behind = |page: &crate::title::TitlePage| page.title.key() == title.key();
-        if self.title.as_ref().is_some_and(behind) {
-            self.choose(video.clone(), window, cx);
-        }
-        let for_it = video.clone();
-        let then: Then = Box::new(move |this, streams, window, cx| {
-            let Some(watch) = this.watch.clone() else {
-                return;
-            };
-            // They may want yet another by now.
-            if watch.read(cx).wants() != Some(&for_it) {
-                return;
-            }
-            let found = match streams {
-                Streams::Ready(data) => {
-                    // What was chosen for the series, or else what plays now.
-                    let now = Known::from(watch.read(cx).release());
-                    let key = watch.read(cx).title().key().to_owned();
-                    let played = this.bridge.played_of(&key).filter(|p: &Played| p.chosen);
-                    let played = played.unwrap_or(Played {
-                        what: now.clone(),
-                        chosen: false,
-                    });
-                    match Played::next(Some(&played), true, &data) {
-                        Some((at, takes)) => {
-                            let stream = data.results[at].clone();
-                            // Once is enough: it's told when it changes.
-                            if now.find(std::slice::from_ref(&stream)).is_none() {
-                                say_instead(takes, &stream, window, cx);
-                            }
-                            Ok(stream)
-                        }
-                        None if data.results.iter().any(Stream::is_to_be_cached) => {
-                            Err("No release of it is cached yet.".to_owned())
-                        }
-                        None => Err("There's no release of it that plays.".to_owned()),
-                    }
-                }
-                Streams::Nobody => Err("None of your addons has releases.".into()),
-                Streams::Failed(why) => Err(why),
-                Streams::None | Streams::Waiting => return,
-            };
-            let asks = watch.read(cx).asks(&for_it);
-            let asked = found.and_then(|stream| {
-                let asks = asks.ok_or("It isn't in the list of episodes any more.")?;
-                this.ask(asks, &stream)
-            });
-            match asked {
-                Ok(mut asked) => {
-                    let left = this.left_of(&asked.title);
-                    if let Some(left) = left.filter(|left| left.video == for_it) {
-                        asked.media.start = left.at;
-                        asked.media.start_of = left.whole;
-                        asked.media.start_rough = left.rough;
-                    }
-                    this.later.drop_for(What::StopResuming, &asked.title);
-                    this.keep_played(&asked.keep.title, &asked.release, false);
-                    let told = this.told_of(&asked);
-                    watch.update(cx, |watch, cx| watch.play_instead(asked, told, cx));
-                }
-                Err(why) => {
-                    // In its corner it closes at its end, and this is all there is to tell it.
-                    if watch.read(cx).is_small()
-                        && let Some(asks) = watch.read(cx).asks(&for_it)
-                    {
-                        Toast::new(format!("{} can't be played", asks.name))
-                            .description(why.clone())
-                            .show(window, cx);
-                    }
-                    watch.update(cx, |watch, cx| watch.found_nothing(why, window, cx));
-                }
-            }
-        });
-        self.streams_for(&title.kind, video, then, window, cx);
     }
 }
 
@@ -597,7 +413,6 @@ mod tests {
             first,
             waiting,
             trouble: None,
-            thens: vec![],
         }
     }
 

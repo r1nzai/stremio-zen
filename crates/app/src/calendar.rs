@@ -4,8 +4,8 @@
 use bridge::{Calendar, Coming};
 use chrono::{Datelike, Local, NaiveDate};
 use gpui::{
-    AnyElement, Context, Div, FontWeight, IntoElement, ScrollHandle, SharedString, Window, div,
-    prelude::*, px, size,
+    AnyElement, Context, Div, EventEmitter, FontWeight, IntoElement, ScrollHandle, SharedString,
+    Window, div, prelude::*, px, size,
 };
 use zen::{
     ActiveLocale, ActiveTheme, Button, ButtonSize, ButtonVariant, EmptyState, Icon, IconName,
@@ -16,12 +16,12 @@ use zen::{
 };
 
 use crate::{
+    buttons::{alone, copy_link, hint, icon_button},
     card::{look, picture, tick},
     desktop::time_of_day,
-    frame::{alone, copy_link, hint, icon_button},
     look::{MARGIN, TOP, round, round_inside},
     menus::{title_menu, with_menu},
-    root::{Page, Root},
+    shared::{Drawn, Page, Shared, Wants},
 };
 
 /// With this much width the month stands beside the list. With less there's the list alone.
@@ -29,7 +29,7 @@ const BESIDE: f32 = 1000.0;
 const LIST: f32 = 340.0;
 const HEAD: f32 = 60.0;
 
-pub struct CalendarPage {
+struct Days {
     month: Month,
     day: Option<Date>,
     seen: Calendar,
@@ -112,7 +112,7 @@ impl<'a> Batch<'a> {
     }
 }
 
-impl Default for CalendarPage {
+impl Default for Days {
     fn default() -> Self {
         Self {
             month: today().month_of(),
@@ -124,8 +124,8 @@ impl Default for CalendarPage {
     }
 }
 
-impl CalendarPage {
-    pub fn loading(&self) -> bool {
+impl Days {
+    fn loading(&self) -> bool {
         self.seen.loading
     }
 
@@ -146,78 +146,48 @@ impl CalendarPage {
     }
 }
 
-impl Root {
-    pub fn open_calendar(&mut self) {
-        self.bridge.open_calendar();
-        self.read_calendar();
+/// The page of it.
+pub struct CalendarPage {
+    shared: Shared,
+    calendar: Days,
+}
+
+impl EventEmitter<Wants> for CalendarPage {}
+
+impl CalendarPage {
+    pub fn new(shared: &Shared) -> Self {
+        Self {
+            shared: shared.clone(),
+            calendar: Days::default(),
+        }
     }
 
-    pub fn read_calendar(&mut self) {
+    /// For somebody else's series.
+    pub fn begin_again(&mut self) {
+        self.calendar = Days::default();
+    }
+
+    pub fn loading(&self) -> bool {
+        self.calendar.loading()
+    }
+
+    pub fn open(&mut self) {
+        self.shared.bridge.open_calendar();
+        self.read();
+    }
+
+    pub fn read(&mut self) {
         let month = self.calendar.month;
         let (first, last) = (naive(month.first_day()), naive(last_day(month)));
-        self.calendar.seen = self.bridge.read(|model| model.coming(first, last));
+        self.calendar.seen = self.shared.bridge.read(|model| model.coming(first, last));
     }
 
     fn show_month(&mut self, month: Month, day: Option<Date>, cx: &mut Context<Self>) {
         self.calendar.month = month;
         self.calendar.day = day;
         self.calendar.back_to_the_top();
-        self.read_calendar();
+        self.read();
         cx.notify();
-    }
-
-    pub fn calendar_page(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        if let Some(empty) = self.nothing_comes(cx) {
-            return alone(empty);
-        }
-        let view = window.viewport_size();
-        let beside = view.width >= px(BESIDE);
-        let head = self.calendar_head(cx);
-        let foot = self.foot(window, cx);
-        let list = self.what_comes(window, cx);
-        if !beside {
-            return ScrollArea::new("calendar")
-                .track_scroll(&self.calendar.page)
-                .size_full()
-                .child(
-                    div()
-                        .pt(px(TOP + 12.0))
-                        .pb(foot)
-                        .px(px(MARGIN))
-                        .child(head)
-                        .child(list),
-                )
-                .into_any_element();
-        }
-        let month = self.month(window, cx);
-        div()
-            .size_full()
-            .flex()
-            .child(
-                div().flex_1().min_w_0().child(
-                    ScrollArea::new("calendar")
-                        .track_scroll(&self.calendar.page)
-                        .size_full()
-                        .child(
-                            div()
-                                .pt(px(TOP + 12.0))
-                                .pb(px(MARGIN))
-                                .pl(px(MARGIN))
-                                .pr(px(24.0))
-                                .child(head)
-                                .child(month),
-                        ),
-                ),
-            )
-            .child(
-                ScrollArea::new("coming")
-                    .track_scroll(&self.calendar.list)
-                    .flex_none()
-                    .h_full()
-                    .w(px(LIST + MARGIN))
-                    .child(div().pt(px(TOP + 24.0)).pb(foot).pr(px(MARGIN)).child(list)),
-            )
-            .into_any_element()
     }
 
     /// In place of the whole page, where no month would have anything.
@@ -229,7 +199,7 @@ impl Root {
                 .variant(ButtonVariant::Outline)
                 .child("Try again")
                 .on_click(cx.listener(|this, _, _, cx| {
-                    this.open_calendar();
+                    this.open();
                     cx.notify();
                 }));
             return Some(
@@ -239,13 +209,13 @@ impl Root {
                     .into_any_element(),
             );
         }
-        if self.bridge.read(|model| model.has_series()) {
+        if self.shared.bridge.read(|model| model.has_series()) {
             return None;
         }
         let discover = Button::new("to-discover")
             .variant(ButtonVariant::Outline)
             .child("Discover")
-            .on_click(cx.listener(|this, _, window, cx| this.go(Page::Discover, window, cx)));
+            .on_click(cx.listener(|_, _, _, cx| cx.emit(Wants::Go(Page::Discover))));
         Some(
             EmptyState::new("No series to follow yet")
                 .icon(icon())
@@ -265,7 +235,7 @@ impl Root {
                 cx.listener(move |this, _, _, cx| this.show_month(month.add(by), None, cx)),
             )
         };
-        let link = self.bridge.read(|model| model.calendar_link());
+        let link = self.shared.bridge.read(|model| model.calendar_link());
         let now = today().month_of();
         let away = month != now || self.calendar.day.is_some();
         div()
@@ -352,7 +322,7 @@ impl Root {
                     let one = batch.first();
                     let link = one.title.poster.as_ref().or(one.still.as_ref());
                     let picture = link
-                        .map(|link| look(&self.art, link, poster, window, cx))
+                        .map(|link| look(&self.shared.art, link, poster, window, cx))
                         .and_then(|look| picture(look, poster, round_inside(cx)));
                     div()
                         .relative()
@@ -524,7 +494,7 @@ impl Root {
         let area = size(px(96.0), px(54.0));
         let link = one.still.as_ref().or(one.title.poster.as_ref());
         let still = link
-            .map(|link| look(&self.art, link, area, window, cx))
+            .map(|link| look(&self.shared.art, link, area, window, cx))
             .and_then(|look| picture(look, area, round_inside(cx)));
         let time = one.time.filter(|_| !one.out);
         let (title, video) = (one.title.clone(), one.video.clone());
@@ -572,8 +542,8 @@ impl Root {
                             .child(time_of_day(time))
                     })),
             )
-            .on_click(cx.listener(move |this, _, window, cx| {
-                this.open(title.clone(), Some(video.clone()), window, cx);
+            .on_click(cx.listener(move |_, _, _, cx| {
+                cx.emit(Wants::Open(title.clone(), Some(video.clone())));
             }));
         with_menu(
             SharedString::from(format!("coming-menu {at}")),
@@ -581,9 +551,65 @@ impl Root {
             true,
             // The stills' edge lines up with the days above them.
             div().mx(px(-8.0)).child(row).into_any_element(),
-            title_menu(&self.itself, &one.title, None),
+            title_menu(&self.shared.titles, &one.title, None),
             cx,
         )
+    }
+}
+
+impl Drawn for CalendarPage {
+    fn draw(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        if let Some(empty) = self.nothing_comes(cx) {
+            return alone(empty);
+        }
+        let view = window.viewport_size();
+        let beside = view.width >= px(BESIDE);
+        let head = self.calendar_head(cx);
+        let foot = self.shared.now.foot();
+        let list = self.what_comes(window, cx);
+        if !beside {
+            return ScrollArea::new("calendar")
+                .track_scroll(&self.calendar.page)
+                .size_full()
+                .child(
+                    div()
+                        .pt(px(TOP + 12.0))
+                        .pb(foot)
+                        .px(px(MARGIN))
+                        .child(head)
+                        .child(list),
+                )
+                .into_any_element();
+        }
+        let month = self.month(window, cx);
+        div()
+            .size_full()
+            .flex()
+            .child(
+                div().flex_1().min_w_0().child(
+                    ScrollArea::new("calendar")
+                        .track_scroll(&self.calendar.page)
+                        .size_full()
+                        .child(
+                            div()
+                                .pt(px(TOP + 12.0))
+                                .pb(px(MARGIN))
+                                .pl(px(MARGIN))
+                                .pr(px(24.0))
+                                .child(head)
+                                .child(month),
+                        ),
+                ),
+            )
+            .child(
+                ScrollArea::new("coming")
+                    .track_scroll(&self.calendar.list)
+                    .flex_none()
+                    .h_full()
+                    .w(px(LIST + MARGIN))
+                    .child(div().pt(px(TOP + 24.0)).pb(foot).pr(px(MARGIN)).child(list)),
+            )
+            .into_any_element()
     }
 }
 

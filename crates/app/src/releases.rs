@@ -2,30 +2,31 @@
 
 use aiostreams::{Stream, play_best};
 use gpui::{
-    AnyElement, Context, FontWeight, IntoElement, Pixels, SharedString, Window, div, prelude::*, px,
+    AnyElement, App, ClipboardItem, ClipboardKind, Context, FontWeight, IntoElement, Pixels,
+    SharedString, WeakEntity, Window, div, prelude::*, px,
 };
 use zen::{
     ActiveTheme, Alert, Align, Badge, BadgeVariant, Button, ButtonSize, ButtonVariant, EmptyState,
-    Pill, Pills, PressableExt, ScrollArea, Select, SelectItem, Skeleton, Spinner, TextSize,
-    Tooltip, ZenTextExt, virtual_rows,
+    IconName, MenuEntry, MenuItem, Pill, Pills, PressableExt, ScrollArea, Select, SelectItem,
+    Skeleton, Spinner, TextSize, Toast, Tooltip, ZenTextExt, virtual_rows,
 };
 
 use crate::{
     caching::State,
     grid::rows_below,
     look::round,
-    menus::{release_menu, with_menu},
-    remembered::change_habits,
-    root::{Page, Root},
+    menus::{icon, ours, with_menu},
+    remembered::{Showing, change_habits},
+    shared::{Page, Wants},
     streams::Streams,
-    title::{Showing, Takes, TitlePage},
+    title::{Opened, Takes, TitlePage},
 };
 
 const RELEASE: f32 = 80.0;
 /// Wide enough for the sound to have a column of its own.
 const COLUMNS: f32 = 700.0;
 
-impl Root {
+impl TitlePage {
     /// The releases, `room` across: scrolling by themselves if they stand `alone`, else part of
     /// the page they're on.
     pub fn releases(
@@ -35,11 +36,9 @@ impl Root {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let Some(page) = &self.title else {
-            return div().into_any_element();
-        };
+        let page = &self.page;
         let muted = cx.theme().tokens.muted_foreground.color(1.0);
-        let asked = self.still_asked(page.video());
+        let asked = self.shared.finder.read(cx).still_asked(page.video());
         // Which episode's they are: the list they came from may be out of sight.
         let which = page.number().map(|number| match page.chosen() {
             Some(episode) => format!("{number}  ·  {}", episode.name),
@@ -100,9 +99,7 @@ impl Root {
                     Button::new("to-addons")
                         .variant(ButtonVariant::Outline)
                         .child("Addons")
-                        .on_click(
-                            cx.listener(|this, _, window, cx| this.go(Page::Addons, window, cx)),
-                        ),
+                        .on_click(cx.listener(|_, _, _, cx| cx.emit(Wants::Go(Page::Addons)))),
                 )
                 .into_any_element(),
             Streams::Failed(why) => EmptyState::new("The releases didn't load")
@@ -111,7 +108,7 @@ impl Root {
                     Button::new("releases-again")
                         .variant(ButtonVariant::Outline)
                         .child("Try again")
-                        .on_click(cx.listener(|this, _, window, cx| this.title_again(window, cx))),
+                        .on_click(cx.listener(|this, _, window, cx| this.again(window, cx))),
                 )
                 .into_any_element(),
             Streams::Ready(data) if data.results.is_empty() && data.errors.is_empty() => {
@@ -132,7 +129,7 @@ impl Root {
 
     fn release_list(
         &self,
-        page: &TitlePage,
+        page: &Opened,
         data: &aiostreams::SearchData,
         room: Pixels,
         alone: bool,
@@ -172,12 +169,11 @@ impl Root {
                 .active(now == showing)
                 .child(format!("{name} {}", fitting(showing).count()))
                 .on_click(cx.listener(move |this, _, _, cx| {
-                    if let Some(page) = &mut this.title {
-                        page.showing = showing;
-                        change_habits(&this.bridge, |habits| habits.releases = showing);
-                        page.releases_scroll.set_offset(gpui::Point::default());
-                        cx.notify();
-                    }
+                    let page = &mut this.page;
+                    page.showing = showing;
+                    change_habits(&this.shared.bridge, |habits| habits.releases = showing);
+                    page.releases_scroll.set_offset(gpui::Point::default());
+                    cx.notify();
                 }))
         });
         // The one used last is first: it's what's most often looked for.
@@ -198,7 +194,7 @@ impl Root {
                 .title("Some sources had trouble")
                 .child(sources.join("\n"))
         });
-        let foot = self.foot(window, cx);
+        let foot = self.shared.now.foot();
         let mut draw = |rows: std::ops::Range<usize>| {
             let drawn: Vec<_> = rows
                 .clone()
@@ -210,7 +206,7 @@ impl Root {
                     ];
                     let caching = page
                         .video()
-                        .and_then(|video| self.caching.state(video, stream));
+                        .and_then(|video| self.shared.finder.read(cx).caching.state(video, stream));
                     let row = Row {
                         at,
                         marks,
@@ -265,11 +261,10 @@ impl Root {
                                     .map(|&addon| SelectItem::new(addon.clone(), addon.clone())),
                             )
                             .on_change(cx.listener(|this, to: &SharedString, _, cx| {
-                                if let Some(page) = &mut this.title {
-                                    page.from = (!to.is_empty()).then(|| to.to_string());
-                                    page.releases_scroll.set_offset(gpui::Point::default());
-                                    cx.notify();
-                                }
+                                let page = &mut this.page;
+                                page.from = (!to.is_empty()).then(|| to.to_string());
+                                page.releases_scroll.set_offset(gpui::Point::default());
+                                cx.notify();
                             }))
                             .w(px(if room < px(480.0) { 130.0 } else { 170.0 }))
                     })),
@@ -324,12 +319,71 @@ struct Row {
     room: Pixels,
 }
 
+fn release_menu(
+    this: &WeakEntity<TitlePage>,
+    at: usize,
+    link: Option<SharedString>,
+    // It isn't cached: what asking for it is called, and whether it can be now.
+    caches: Option<(&'static str, bool)>,
+    forgets: bool,
+) -> impl Fn(&mut Window, &mut App) -> Vec<MenuEntry> + 'static {
+    let this = this.clone();
+    move |_, _| {
+        let this = this.clone();
+        let copied = link.clone();
+        let forget = this.clone();
+        let first = match caches {
+            None => MenuItem::new("Play")
+                .icon(icon(IconName::Play))
+                .disabled(link.is_none())
+                .on_select(move |window, cx| {
+                    let _ = this.update(cx, |this, cx| this.play(Some(at), window, cx));
+                }),
+            Some((asks, can)) => MenuItem::new(asks)
+                .icon(ours("cache.svg"))
+                .disabled(!can)
+                .on_select(move |_, cx| {
+                    let _ = this.update(cx, |this, cx| this.start_caching(at, cx));
+                }),
+        };
+        let mut entries = vec![
+            first.into(),
+            MenuItem::new("Copy link")
+                .icon(ours("link.svg"))
+                .disabled(link.is_none())
+                .on_select(move |window, cx| {
+                    if let Some(link) = &copied {
+                        cx.write_clipboard(
+                            ClipboardKind::Standard,
+                            ClipboardItem::new_string(link.to_string()),
+                        );
+                        Toast::new("Link copied")
+                            .description("It's a private one: whoever has it can play this.")
+                            .show(window, cx);
+                    }
+                })
+                .into(),
+        ];
+        if forgets {
+            entries.push(
+                MenuItem::new("Forget the release I chose")
+                    .icon(icon(IconName::XMark))
+                    .on_select(move |_, cx| {
+                        let _ = forget.update(cx, |this, cx| this.forget_played(cx));
+                    })
+                    .into(),
+            );
+        }
+        entries
+    }
+}
+
 /// One release, read across like a table: the same thing at the same place in each.
 fn release(
     row: Row,
     stream: &Stream,
     title: &str,
-    cx: &mut Context<Root>,
+    cx: &mut Context<TitlePage>,
 ) -> impl IntoElement + use<> {
     let Row {
         at,
@@ -403,8 +457,8 @@ fn release(
                 .loading(caching == Some(State::Asking))
                 .label(format!("{asks} {}", stream.summary()))
                 .child(asks)
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    this.start_caching(at, window, cx);
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.start_caching(at, cx);
                 })),
         ),
         (_, None) => state,

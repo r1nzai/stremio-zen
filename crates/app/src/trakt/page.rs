@@ -12,12 +12,11 @@ use zen::{
     SegmentedItem, Spinner, TextSize, Toast, Tone, ZenTextExt,
 };
 
-use super::{Own, State};
+use super::{Own, State, Trakt};
 use crate::{
-    place::{Block, Sheet, columns, part, titled},
-    root::{Page, Root},
-    settings::toggle,
-    tastes::Setting,
+    now::{Page, Wants},
+    place::{Block, HasSheet, Sheet, columns, part, titled},
+    tastes::{Setting, toggle},
 };
 
 /// Where the user makes the app that Trakt asks for.
@@ -33,11 +32,11 @@ const MORE: [&str; 4] = [
     "What you watched offline is sent later",
 ];
 
-impl Root {
+impl Trakt {
     /// How it stands with Trakt, for a badge, and in a line.
-    pub fn trakt_in_short(&self) -> (Tone, &'static str, SharedString) {
-        let own = &self.trakt.own.name;
-        match (&self.trakt.state, self.trakt.link) {
+    pub fn in_short(&self) -> (Tone, &'static str, SharedString) {
+        let own = &self.own.name;
+        match (&self.state, self.link) {
             (State::On(_), _) => (Tone::Positive, "Connected", format!("As {own}").into()),
             (_, TraktLink::On) => (
                 Tone::Positive,
@@ -57,31 +56,10 @@ impl Root {
         }
     }
 
-    pub fn trakt_settings(&self, window: &mut Window, cx: &mut Context<Self>) -> Sheet {
-        let muted = cx.theme().tokens.muted_foreground.color(1.0);
-        let blocks = match &self.trakt.state {
-            State::On(teller) => self.trakt_connected(teller.waiting(), cx),
-            _ => vec![
-                self.trakt_through_stremio(cx),
-                self.trakts_rows(cx),
-                self.trakt_of_their_own(cx),
-            ],
-        };
-        let body = div()
-            .flex()
-            .flex_col()
-            .gap(px(20.0))
-            .child(columns(blocks, window))
-            .child(div().text(TextSize::Xs).text_color(muted).child(APART))
-            .child(self.trakt_setup(cx))
-            .child(self.trakts_farewell(cx));
-        Sheet::new(body)
-    }
-
     /// The link in the Stremio account: there already for whoever made it in the official app.
     fn trakt_through_stremio(&self, cx: &mut Context<Self>) -> Block {
         let muted = cx.theme().tokens.muted_foreground.color(1.0);
-        let link = self.trakt.link;
+        let link = self.link;
         let says = match link {
             TraktLink::On => {
                 "Your Stremio account is linked to Trakt, so what you watch here goes there, as \
@@ -106,7 +84,7 @@ impl Root {
                 .on_click(cx.listener(|this, _, _, cx| {
                     let page = this.bridge.read(|model| model.trakts_page());
                     if let Some(page) = page {
-                        this.trakt.linking = true;
+                        this.linking = true;
                         cx.open_url(page.as_str());
                     }
                 }))
@@ -116,7 +94,7 @@ impl Root {
                 .variant(ButtonVariant::Outline)
                 .child("Disconnect")
                 .on_click(cx.listener(|this, _, _, cx| {
-                    this.trakt.unlinks = true;
+                    this.unlinks = true;
                     cx.notify();
                 })),
             TraktLink::Expired => opens("Connect again", cx),
@@ -124,8 +102,8 @@ impl Root {
             TraktLink::SignedOut => {
                 Button::new("sign-in-first")
                     .child("Sign in")
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        this.go(Page::Account, window, cx);
+                    .on_click(cx.listener(|_, _, _, cx| {
+                        cx.emit(Wants::Go(Page::Account));
                     }))
             }
         };
@@ -151,8 +129,8 @@ impl Root {
     /// The lists that Stremio's own addon has from Trakt.
     fn trakts_rows(&self, cx: &mut Context<Self>) -> Block {
         let muted = cx.theme().tokens.muted_foreground.color(1.0);
-        let there = self.trakt.lists_there;
-        let linked = self.trakt.link == TraktLink::On;
+        let there = self.lists_there;
+        let linked = self.link == TraktLink::On;
         let says = if there {
             "Your history, watchlist and recommendations from Trakt are rows on Board, through \
              Stremio's own Trakt addon."
@@ -164,7 +142,7 @@ impl Root {
             Button::new("to-trakts-addon")
                 .variant(ButtonVariant::Outline)
                 .child("Open Board")
-                .on_click(cx.listener(|this, _, window, cx| this.go(Page::Board, window, cx)))
+                .on_click(cx.listener(|_, _, _, cx| cx.emit(Wants::Go(Page::Board))))
         } else {
             Button::new("add-trakts-lists")
                 .variant(ButtonVariant::Outline)
@@ -182,7 +160,7 @@ impl Root {
     fn trakt_of_their_own(&self, cx: &mut Context<Self>) -> Block {
         let t = cx.theme().tokens;
         let muted = t.muted_foreground.color(1.0);
-        let lost = matches!(self.trakt.state, State::Lost);
+        let lost = matches!(self.state, State::Lost);
         let more = MORE.map(|says| {
             div()
                 .py(px(5.0))
@@ -196,7 +174,7 @@ impl Root {
                 )
                 .child(div().flex_1().min_w_0().child(says))
         });
-        let says = if self.trakt.link == TraktLink::On {
+        let says = if self.link == TraktLink::On {
             "Only if you want more than the link gives. It takes a free app that you make \
              at Trakt, once:"
         } else {
@@ -207,7 +185,7 @@ impl Root {
             .variant(ButtonVariant::Outline)
             .child(if lost { "Connect again" } else { "Set up" })
             .on_click(cx.listener(|this, _, _, cx| {
-                this.trakt.sets_up = true;
+                this.sets_up = true;
                 cx.notify();
             }));
         let card = zen::Card::new()
@@ -247,7 +225,7 @@ impl Root {
                     other devices too. Your history at Trakt stays.";
         ConfirmDialog::new(
             "unlink",
-            self.asks(self.trakt.unlinks),
+            self.now.asks(self.unlinks),
             "Disconnect Trakt?",
             "Disconnect",
         )
@@ -255,7 +233,7 @@ impl Root {
         .tone(ButtonTone::Negative)
         .on_open_change(move |open, _, cx| {
             let _ = this.update(cx, |this, cx| {
-                this.trakt.unlinks = open;
+                this.unlinks = open;
                 cx.notify();
             });
         })
@@ -265,11 +243,11 @@ impl Root {
     }
 
     fn trakt_connected(&self, waiting: usize, cx: &mut Context<Self>) -> Vec<Block> {
-        let own = &self.trakt.own;
+        let own = &self.own;
         let leaves = Button::new("leave-trakt")
             .variant(ButtonVariant::Outline)
             .child("Disconnect")
-            .on_click(cx.listener(|this, _, _, cx| this.leave_trakt(cx)));
+            .on_click(cx.listener(|this, _, _, cx| this.sign_out(cx)));
         let says: SharedString = match waiting {
             0 => "What you watch here goes to Trakt.".into(),
             1 => "One thing you watched waits until Trakt can be reached.".into(),
@@ -277,7 +255,7 @@ impl Root {
         };
         let mut account =
             vec![Setting::new(format!("Connected as {}", own.name), leaves).says(says)];
-        if self.trakt.link == TraktLink::On {
+        if self.link == TraktLink::On {
             let unused = Badge::new()
                 .variant(BadgeVariant::Outline)
                 .child("Not used");
@@ -286,9 +264,9 @@ impl Root {
                     .says("Your own app does its work, so nothing is counted twice."),
             );
         }
-        fn set(this: &mut Root, cx: &mut Context<Root>, change: impl FnOnce(&mut Own)) {
-            change(&mut this.trakt.own);
-            this.keep_trakt(cx);
+        fn set(this: &mut Trakt, cx: &mut Context<Trakt>, change: impl FnOnce(&mut Own)) {
+            change(&mut this.own);
+            this.keep(cx);
         }
         let shows = vec![
             Setting::new(
@@ -335,7 +313,7 @@ impl Root {
     fn trakt_setup(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let t = cx.theme().tokens;
         let muted = t.muted_foreground.color(1.0);
-        let asking = matches!(self.trakt.state, State::Asking(_));
+        let asking = matches!(self.state, State::Asking(_));
         let step = |n: u32, says: &'static str, does: Option<AnyElement>| {
             div()
                 .flex()
@@ -377,20 +355,20 @@ impl Root {
                     Button::new("stop-asking")
                         .variant(ButtonVariant::Ghost)
                         .child("Cancel")
-                        .on_click(cx.listener(|this, _, _, cx| this.stop_asking_trakt(cx))),
+                        .on_click(cx.listener(|this, _, _, cx| this.stop_asking(cx))),
                 )
         } else {
             let input = Input::new("trakt-app")
                 .placeholder("Client ID")
                 .aria_label("Client ID")
-                .default_value(self.trakt.typed.clone())
+                .default_value(self.typed.clone())
                 .on_change(cx.listener(|this, text: &SharedString, _, cx| {
-                    this.trakt.typed = text.to_string();
-                    this.trakt.wrong = None;
+                    this.typed = text.to_string();
+                    this.wrong = None;
                     cx.notify();
                 }))
                 .on_submit(cx.listener(|this, _: &SharedString, window, cx| {
-                    this.connect_trakt(window, cx);
+                    this.connect(window, cx);
                 }));
             div()
                 .flex()
@@ -399,14 +377,14 @@ impl Root {
                 .child(div().flex_1().min_w_0().child(input))
                 .child(
                     Button::new("connect-trakt")
-                        .disabled(self.trakt.typed.trim().is_empty())
+                        .disabled(self.typed.trim().is_empty())
                         .child("Connect")
                         .on_click(cx.listener(|this, _, window, cx| {
-                            this.connect_trakt(window, cx);
+                            this.connect(window, cx);
                         })),
                 )
         };
-        let wrong = self.trakt.wrong.clone().map(|why| {
+        let wrong = self.wrong.clone().map(|why| {
             Alert::new()
                 .tone(Tone::Negative)
                 .title("Trakt isn't connected")
@@ -426,13 +404,13 @@ impl Root {
         let this = cx.weak_entity();
         Dialog::new(
             "trakt-setup",
-            self.asks(self.trakt.sets_up),
+            self.now.asks(self.sets_up),
             "Your own Trakt app",
         )
         .description("It's free, and once is enough.")
         .on_open_change(move |open, _, cx| {
             let _ = this.update(cx, |this, cx| {
-                this.trakt.sets_up = open;
+                this.sets_up = open;
                 cx.notify();
             });
         })
@@ -463,27 +441,27 @@ impl Root {
     }
 
     pub fn ask_for_rating(&mut self, title: Title, cx: &mut Context<Self>) {
-        self.trakt.rating = Some(title);
-        self.trakt.rates = true;
+        self.rating = Some(title);
+        self.rates = true;
         cx.notify();
     }
 
     fn stop_rating(&mut self, cx: &mut Context<Self>) {
-        self.trakt.rates = false;
+        self.rates = false;
         cx.notify();
     }
 
     /// The dialog that rates. Over every page: it can come after a film.
     pub fn rating_dialog(&self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let title = self.trakt.rating.clone();
+        let title = self.rating.clone();
         let name = title.as_ref().map_or("", |title| &title.name);
-        let now = title.as_ref().and_then(|title| self.trakt.rating(title));
+        let now = title.as_ref().and_then(|title| self.rating(title));
         let this = cx.weak_entity();
-        let dialog = Dialog::new("rate", self.asks(self.trakt.rates), format!("Rate {name}"))
+        let dialog = Dialog::new("rate", self.now.asks(self.rates), format!("Rate {name}"))
             .description("From 1 to 10. It goes to Trakt.")
             .on_open_change(move |open, _, cx| {
                 let _ = this.update(cx, |this, cx| {
-                    this.trakt.rates = open;
+                    this.rates = open;
                     cx.notify();
                 });
             });
@@ -516,5 +494,28 @@ impl Root {
             )
         });
         dialog.child(numbers).children(removes)
+    }
+}
+
+impl HasSheet for Trakt {
+    fn sheet(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Sheet {
+        let muted = cx.theme().tokens.muted_foreground.color(1.0);
+        let blocks = match &self.state {
+            State::On(teller) => self.trakt_connected(teller.waiting(), cx),
+            _ => vec![
+                self.trakt_through_stremio(cx),
+                self.trakts_rows(cx),
+                self.trakt_of_their_own(cx),
+            ],
+        };
+        let body = div()
+            .flex()
+            .flex_col()
+            .gap(px(20.0))
+            .child(columns(blocks, window))
+            .child(div().text(TextSize::Xs).text_color(muted).child(APART))
+            .child(self.trakt_setup(cx))
+            .child(self.trakts_farewell(cx));
+        Sheet::new(body, &self.scroll)
     }
 }

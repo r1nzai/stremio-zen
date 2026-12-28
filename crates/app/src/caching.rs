@@ -7,7 +7,7 @@
 
 use std::time::Duration;
 
-use aiostreams::{Caching, Known, Stream, is_its_own, spelt, start_caching};
+use aiostreams::{Caching, Known, SearchData, Stream, is_its_own, spelt, start_caching};
 use bridge::Title;
 use chrono::{DateTime, Utc};
 use gpui::{Context, Window};
@@ -15,9 +15,9 @@ use serde::{Deserialize, Serialize};
 use zen::{Toast, Tone};
 
 use crate::{
-    root::{Page, Root},
-    streams::{Streams, take_over},
-    title::TitlePage,
+    now::Wants,
+    streams::{Finder, Says},
+    watch::Asks,
 };
 
 const MINUTE: u64 = 60;
@@ -260,13 +260,13 @@ impl Cachings {
     }
 }
 
-impl Root {
+impl Finder {
     fn keep_caching(&self) {
         self.bridge.keep_caching(&self.caching.kept());
     }
 
     /// Goes on with what was asked for before the app was closed.
-    pub fn go_on_caching(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub fn go_on_caching(&mut self, cx: &mut Context<Self>) {
         let Kept { wanted, mut there } = self.bridge.caching().unwrap_or_default();
         // No search is behind by more.
         there.retain(|one| since(one.when) < DAY);
@@ -278,12 +278,12 @@ impl Root {
             let id = self.caching.add(wish, None);
             tracing::info!("caching {id}: goes on from before");
             // One after another, as each is a search.
-            self.look_until_cached(id, SETTLED + SETTLED / 2 * at, window, cx);
+            self.look_until_cached(id, SETTLED + SETTLED / 2 * at, cx);
         }
     }
 
     /// It's another's, and is kept for when they're back.
-    pub fn forget_caching(&mut self) {
+    pub(super) fn forget_caching(&mut self) {
         self.caching = Cachings {
             // What still looks for one by its number finds none.
             last: self.caching.last,
@@ -291,17 +291,18 @@ impl Root {
         };
     }
 
-    /// Has the debrid service get the release at `at` in the title page's list, also when it was
-    /// asked before without a sign of it.
-    pub fn start_caching(&mut self, at: usize, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(page) = &self.title else { return };
-        let Streams::Ready(data) = &page.streams else {
+    /// Has the debrid service get `stream`, also when it was asked before without a sign of it.
+    /// `data` is all that was found with it.
+    pub fn start_caching(
+        &mut self,
+        asks: Asks,
+        stream: Stream,
+        data: &SearchData,
+        cx: &mut Context<Self>,
+    ) {
+        if !stream.is_to_be_cached() {
             return;
-        };
-        let Some(stream) = data.results.get(at).filter(|one| one.is_to_be_cached()) else {
-            return;
-        };
-        let (asks, stream) = (page.asks(), stream.clone());
+        }
         let Ok(link) = stream.playable() else { return };
         match self.caching.state(&asks.video, &stream) {
             None => {}
@@ -350,8 +351,7 @@ impl Root {
             },
         );
         // The service may have it in its list already, waiting or stuck there.
-        let all = data_of(&self.title);
-        self.caching.learn(&asks.video, &all);
+        self.caching.learn(&asks.video, &data.results);
         self.keep_caching();
         cx.notify();
         let headers = stream.request_headers.clone();
@@ -359,13 +359,13 @@ impl Root {
             .bridge
             .tokio()
             .spawn(async move { start_caching(link, &headers).await });
-        cx.spawn_in(window, async move |this, cx| {
+        cx.spawn(async move |this, cx| {
             let (answer, steps) = job
                 .await
                 .unwrap_or((Err("Asking for it stopped.".into()), String::new()));
             tracing::info!("caching {id}: {}. Answer: {steps}", heard(&answer));
-            let _ = this.update_in(cx, |this, window, cx| {
-                this.asked_to_cache(id, stream, answer, window, cx);
+            let _ = this.update(cx, |this, cx| {
+                this.asked_to_cache(id, stream, answer, cx);
             });
         })
         .detach();
@@ -376,29 +376,28 @@ impl Root {
         id: u64,
         mut stream: Stream,
         answer: Result<Caching, String>,
-        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         cx.notify();
         match answer {
             Ok(Caching::Ready) => {
                 stream.cached = Some(true);
-                self.is_cached(id, &stream, window, cx);
+                self.is_cached(id, &stream, cx);
             }
             Ok(_) => {
                 if let Some(wanted) = self.caching.get(id) {
                     wanted.asking = false;
                     let first = next_look(since(wanted.wish.asked));
-                    self.look_until_cached(id, first, window, cx);
+                    self.look_until_cached(id, first, cx);
                 }
             }
-            Err(why) => self.refused(id, why, window, cx),
+            Err(why) => self.refused(id, why, cx),
         }
     }
 
     /// Looks from time to time whether it's there by now.
-    fn look_until_cached(&self, id: u64, first: Duration, window: &Window, cx: &Context<Self>) {
-        cx.spawn_in(window, async move |this, cx| {
+    fn look_until_cached(&self, id: u64, first: Duration, cx: &Context<Self>) {
+        cx.spawn(async move |this, cx| {
             let mut wait = first;
             loop {
                 cx.background_executor().timer(wait).await;
@@ -409,7 +408,7 @@ impl Root {
                     link: None,
                     results: None,
                 });
-                let next = this.update_in(cx, |this, window, cx| this.looked(id, seen, window, cx));
+                let next = this.update(cx, |this, cx| this.looked(id, seen, cx));
                 let Ok(Some(next)) = next else { return };
                 wait = next;
             }
@@ -460,13 +459,7 @@ impl Root {
     }
 
     /// Takes in what a look has shown. How long until the next, or None if there's none.
-    fn looked(
-        &mut self,
-        id: u64,
-        seen: Seen,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Option<Duration> {
+    fn looked(&mut self, id: u64, seen: Seen, cx: &mut Context<Self>) -> Option<Duration> {
         let one = self.caching.get(id)?;
         let video = one.wish.video.clone();
         let was_lost = one.stream.is_none();
@@ -477,20 +470,20 @@ impl Root {
                     cached: Some(true),
                     ..one.stream.clone()?
                 };
-                self.is_cached(id, &there, window, cx);
+                self.is_cached(id, &there, cx);
                 return None;
             }
             Some(Err(why)) => {
                 one.refused += 1;
                 if one.refused == PATIENCE {
-                    self.refused(id, why, window, cx);
+                    self.refused(id, why, cx);
                     return None;
                 }
             }
             _ => one.refused = 0,
         }
         if let Some(results) = &seen.results {
-            self.note_cached(&video, results, window, cx);
+            self.note_cached(&video, results, cx);
         }
         // It may be that very one that came.
         let one = self.caching.get(id)?;
@@ -504,7 +497,7 @@ impl Root {
             let name = one.wish.name.clone();
             self.caching.take(id);
             self.caching.news.push(News::GivenUp { name });
-            self.caching_changed(window, cx);
+            self.caching_changed(cx);
             return None;
         }
         if age >= NO_SIGN && !one.wish.coming && !one.wish.no_sign {
@@ -514,45 +507,39 @@ impl Root {
             let service = service.map_or("your debrid service".into(), spelt);
             let name = one.wish.name.clone();
             self.caching.news.push(News::NoSign { name, service });
-            self.caching_changed(window, cx);
+            self.caching_changed(cx);
         }
         Some(next_look(age))
     }
 
-    fn caching_changed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    fn caching_changed(&mut self, cx: &mut Context<Self>) {
         self.keep_caching();
-        self.tell_of_caching(window, cx);
+        cx.emit(Says::News);
         cx.notify();
     }
 
     /// It isn't coming.
-    fn refused(&mut self, id: u64, why: String, window: &mut Window, cx: &mut Context<Self>) {
+    fn refused(&mut self, id: u64, why: String, cx: &mut Context<Self>) {
         if let Some(Wanted { wish, .. }) = self.caching.take(id) {
             let name = wish.name;
             self.caching.news.push(News::Refused { name, why });
-            self.caching_changed(window, cx);
+            self.caching_changed(cx);
         }
     }
 
     /// Whatever has just been found of `video` may have what's waited for, or say more of it.
-    pub fn note_cached(
-        &mut self,
-        video: &str,
-        results: &[Stream],
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    pub fn note_cached(&mut self, video: &str, results: &[Stream], cx: &mut Context<Self>) {
         if self.caching.learn(video, results) {
             self.keep_caching();
             cx.notify();
         }
         for (id, stream) in self.caching.ready(video, results) {
-            self.is_cached(id, &stream, window, cx);
+            self.is_cached(id, &stream, cx);
         }
     }
 
     /// It's there: `stream` takes its place in the lists that have it, and nothing in them moves.
-    fn is_cached(&mut self, id: u64, stream: &Stream, window: &mut Window, cx: &mut Context<Self>) {
+    fn is_cached(&mut self, id: u64, stream: &Stream, cx: &mut Context<Self>) {
         let Some(wanted) = self.caching.take(id) else {
             return;
         };
@@ -567,12 +554,8 @@ impl Root {
         if let Some(found) = self.found.get_mut(&video) {
             found.take_over(&what, stream);
         }
-        if let Some(page) = &mut self.title
-            && page.video() == Some(&video)
-            && let Streams::Ready(data) = &mut page.streams
-        {
-            take_over(data, &what, stream);
-        }
+        let both = Box::new((what.clone(), stream.clone()));
+        cx.emit(Says::Cached(video.clone(), both));
         self.caching.there.push(There {
             video: video.clone(),
             what,
@@ -591,12 +574,14 @@ impl Root {
             name,
             what: stream.summary(),
         });
-        self.caching_changed(window, cx);
+        self.caching_changed(cx);
     }
 
-    /// Says what's new of them, unless a film is on: then it's said when that's left.
-    pub fn tell_of_caching(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.watch.as_ref().is_some_and(|w| !w.read(cx).is_small()) {
+    /// Says what's new of them, unless a film is on: then it's said when that's left. `here` is
+    /// what the page is on, which needs no way there.
+    pub fn tell(&mut self, here: Option<&str>, window: &mut Window, cx: &mut Context<Self>) {
+        let watch = self.now.watch();
+        if watch.is_some_and(|watch| !watch.read(cx).is_small()) {
             return;
         }
         for news in std::mem::take(&mut self.caching.news) {
@@ -610,19 +595,13 @@ impl Root {
                     let toast = Toast::new(format!("{name} is ready to play"))
                         .description(what)
                         .timeout(12_000);
-                    let on_it = self.page == Page::Title
-                        && self
-                            .title
-                            .as_ref()
-                            .is_some_and(|p| p.video() == Some(&video));
-                    let root = cx.entity();
-                    let toast = if on_it {
+                    let this = cx.entity();
+                    let toast = if here == Some(&*video) {
                         toast
                     } else {
-                        toast.action("Show", move |window, cx| {
-                            root.update(cx, |this, cx| {
-                                this.open((*title).clone(), Some(video.clone()), window, cx);
-                            });
+                        toast.action("Show", move |_, cx| {
+                            let to = Wants::Open((*title).clone(), Some(video.clone()));
+                            this.update(cx, |_, cx| cx.emit(to));
                         })
                     };
                     toast.show(window, cx);
@@ -654,14 +633,6 @@ impl Root {
                 }
             }
         }
-    }
-}
-
-/// What the title page's list has.
-fn data_of(page: &Option<TitlePage>) -> Vec<Stream> {
-    match page.as_ref().map(|page| &page.streams) {
-        Some(Streams::Ready(data)) => data.results.clone(),
-        _ => vec![],
     }
 }
 

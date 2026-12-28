@@ -4,9 +4,11 @@
 
 mod finding;
 
+use std::rc::Rc;
+
 use gpui::{
-    AnyElement, App, Context, FontWeight, IntoElement, ScrollHandle, SharedString, Window, div,
-    prelude::*, px,
+    AnyElement, App, Context, Entity, EventEmitter, FontWeight, IntoElement, ScrollHandle,
+    SharedString, Window, div, prelude::*, px,
 };
 use zen::{
     ActiveTheme, Card, CardHeader, CardTitle, Icon, IconName, Input, PageHeader, PageTransition,
@@ -15,8 +17,7 @@ use zen::{
 
 use crate::{
     look::{MARGIN, TOP},
-    root::{Page, Root},
-    settings::Section,
+    now::{Now, Page, Section, Wants},
     tastes::Setting,
 };
 
@@ -91,6 +92,16 @@ impl Spot {
         }
     }
 
+    fn wanted(self) -> Wants {
+        match self {
+            Self::Account => Wants::Go(Page::Account),
+            Self::Addons => Wants::Go(Page::Addons),
+            Self::Updates => Wants::Go(Page::Updates),
+            Self::Speed => Wants::Go(Page::Speed),
+            Self::Settings(section) => Wants::Settings(section),
+        }
+    }
+
     /// What the page is for, in a line.
     fn says(self) -> &'static str {
         match self {
@@ -139,7 +150,7 @@ impl Spot {
 
 /// What's looked for among the settings.
 #[derive(Default)]
-pub struct Looking {
+struct Looking {
     text: String,
     /// Goes up as something else than the keyboard empties its box.
     emptied: usize,
@@ -147,7 +158,7 @@ pub struct Looking {
 
 impl Looking {
     /// Whether there was something to forget.
-    pub fn forget(&mut self) -> bool {
+    fn forget(&mut self) -> bool {
         let had = !self.text.is_empty();
         if had {
             self.text.clear();
@@ -160,14 +171,17 @@ impl Looking {
 /// What one of its pages has beside its name.
 pub struct Sheet {
     body: AnyElement,
+    scroll: ScrollHandle,
     actions: Option<AnyElement>,
     foot: Option<AnyElement>,
 }
 
 impl Sheet {
-    pub fn new(body: impl IntoElement) -> Self {
+    /// Its scrolling is kept in `scroll`.
+    pub fn new(body: impl IntoElement, scroll: &ScrollHandle) -> Self {
         Self {
             body: body.into_any_element(),
+            scroll: scroll.clone(),
             actions: None,
             foot: None,
         }
@@ -184,6 +198,15 @@ impl Sheet {
         self.foot = foot;
         self
     }
+}
+
+/// One of its pages, or a part of one.
+pub trait HasSheet: Sized + 'static {
+    fn sheet(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Sheet;
+}
+
+pub fn sheet<P: HasSheet>(page: &Entity<P>, window: &mut Window, cx: &mut App) -> Sheet {
+    page.update(cx, |page, cx| page.sheet(window, cx))
 }
 
 /// A card in a page's columns, and about how tall it is.
@@ -330,19 +353,32 @@ pub fn lines(settings: Vec<Setting>, cx: &App) -> gpui::Div {
     div().children(rows)
 }
 
-impl Root {
-    fn go_to(&mut self, spot: Spot, window: &mut Window, cx: &mut Context<Self>) {
-        match spot {
-            Spot::Account => self.go(Page::Account, window, cx),
-            Spot::Addons => self.go(Page::Addons, window, cx),
-            Spot::Updates => self.go(Page::Updates, window, cx),
-            Spot::Speed => self.go(Page::Speed, window, cx),
-            Spot::Settings(section) => self.open_settings(Some(section), window, cx),
+/// What's round the page that shows.
+pub struct Places {
+    now: Rc<Now>,
+    looking: Looking,
+    /// There's a new version.
+    pub news: bool,
+}
+
+impl EventEmitter<Wants> for Places {}
+
+impl Places {
+    pub fn new(now: &Rc<Now>) -> Self {
+        Self {
+            now: now.clone(),
+            looking: Looking::default(),
+            news: false,
         }
     }
 
+    /// For whoever comes to another page. Whether there was something to forget.
+    pub fn forget(&mut self) -> bool {
+        self.looking.forget()
+    }
+
     fn ways(&self, here: Spot, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let new = self.updates.waiting();
+        let new = self.news;
         let muted = cx.theme().tokens.muted_foreground.color(1.0);
         let groups = SPOTS.map(|(name, spots)| {
             SideNavGroup::new()
@@ -367,8 +403,8 @@ impl Root {
                                 .primary
                                 .color(1.0))
                         }))
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            this.go_to(spot, window, cx);
+                        .on_click(cx.listener(move |_, _, _, cx| {
+                            cx.emit(spot.wanted());
                         }))
                 }))
         });
@@ -382,8 +418,8 @@ impl Root {
                 Pill::new(spot.name())
                     .active(spot == here)
                     .child(spot.name())
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        this.go_to(spot, window, cx);
+                    .on_click(cx.listener(move |_, _, _, cx| {
+                        cx.emit(spot.wanted());
                     }))
             });
             let pills: Vec<_> = pills.collect();
@@ -420,8 +456,8 @@ impl Root {
                 .flex_col()
                 .child(div().text_color(t.foreground.color(1.0)).child(found.name))
                 .child(div().text(TextSize::Xs).child(found.spot.name()))
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    this.go_to(found.spot, window, cx);
+                .on_click(cx.listener(move |_, _, _, cx| {
+                    cx.emit(found.spot.wanted());
                 }))
         });
         let group = SideNavGroup::new().title("Found").children(links);
@@ -429,17 +465,16 @@ impl Root {
         Some(found.child(group).into_any_element())
     }
 
-    /// One of its pages. Its scrolling is kept in `scroll`.
-    pub fn place(
+    /// One of its pages.
+    pub fn draw(
         &self,
         here: Spot,
-        scroll: &ScrollHandle,
         sheet: Sheet,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let beside = f32::from(window.viewport_size().width) >= BESIDE;
-        let under = self.foot(window, cx);
+        let under = self.now.foot();
         let head = div()
             .flex()
             .flex_wrap()
@@ -470,7 +505,7 @@ impl Root {
         };
         let foots = sheet.foot.is_some();
         let page = ScrollArea::new("place")
-            .track_scroll(scroll)
+            .track_scroll(&sheet.scroll)
             .size_full()
             .child(
                 div()

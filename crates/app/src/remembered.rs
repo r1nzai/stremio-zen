@@ -2,15 +2,11 @@
 //! things are, and which aren't, is in `specs/design.md`.
 
 use bridge::Bridge;
-use gpui::{
-    App, Bounds, Context, DisplayId, Pixels, Size, Window, WindowBounds, bounds, point, px, size,
-};
+use gpui::{App, Bounds, DisplayId, Pixels, Size, Window, WindowBounds, bounds, point, px, size};
 use serde::{Deserialize, Serialize};
 
-use crate::{library::Which, mini, root::Root, title::Showing, watch::outside};
+use crate::{mini, watch::outside};
 
-/// A window is moved and sized in many steps. The last one is enough.
-const SETTLE: std::time::Duration = std::time::Duration::from_millis(800);
 const USUAL: Size<Pixels> = size(px(1320.0), px(840.0));
 pub const LEAST: Size<Pixels> = size(px(720.0), px(480.0));
 
@@ -27,6 +23,25 @@ pub struct Looks {
     pub stays: Option<bool>,
     /// It was said once where the app went.
     pub knows_tray: bool,
+}
+
+/// How far it's watched, as the marks on the posters have it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Which {
+    #[default]
+    Any,
+    Unwatched,
+    Begun,
+    Watched,
+}
+
+/// Which releases are listed.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub enum Showing {
+    #[default]
+    All,
+    Cached,
+    FourK,
 }
 
 /// What's as whoever is here left it, and as they like it to look.
@@ -87,7 +102,7 @@ pub fn change(bridge: &Bridge, change: impl FnOnce(&mut Looks)) {
 }
 
 impl Place {
-    fn of(window: &Window) -> Self {
+    pub fn of(window: &Window) -> Self {
         let now = window.window_bounds();
         let at = now.get_bounds();
         Self {
@@ -133,22 +148,6 @@ pub fn window(place: Option<Place>, cx: &App) -> (WindowBounds, Option<DisplayId
         Some(id) if place.maximized => (WindowBounds::Maximized(place.bounds()), Some(id)),
         Some(id) => (WindowBounds::Windowed(place.bounds()), Some(id)),
         None => usual(),
-    }
-}
-
-impl Root {
-    /// Remembers where the window is, whenever it has been moved.
-    pub fn follow_window(window: &mut Window, cx: &mut Context<Self>) {
-        cx.observe_window_bounds(window, |this, window, cx| {
-            this.moved = Some(cx.spawn_in(window, async move |this, cx| {
-                cx.background_executor().timer(SETTLE).await;
-                let _ = this.update_in(cx, |this, window, _| {
-                    let place = Place::of(window);
-                    change(&this.bridge, |looks| looks.window = Some(place));
-                });
-            }));
-        })
-        .detach();
     }
 }
 

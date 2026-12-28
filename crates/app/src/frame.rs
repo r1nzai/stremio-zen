@@ -1,22 +1,23 @@
 //! What's round every page: the title bar, which is the app's own and holds all the ways round it.
 
 use gpui::{
-    AnyElement, App, ClipboardItem, ClipboardKind, Context, CursorStyle, FontWeight, Hsla,
-    IntoElement, MouseButton, Pixels, SharedString, Window, WindowControlArea, div,
-    linear_color_stop, linear_gradient, prelude::*, px, rgb, white,
+    AnyElement, Context, FontWeight, IntoElement, Pixels, SharedString, Window, WindowControlArea,
+    div, linear_color_stop, linear_gradient, prelude::*, px,
 };
-use url::Url;
 use zen::{
     ActiveTheme, Avatar, Badge, Button, ButtonSize, ButtonVariant, Icon, IconName, InputGroup,
     InputGroupAddon, InputGroupInput, Kbd, Menu, MenuEntry, MenuItem, PressableExt, Spinner,
-    TextSize, Toast, Tooltip, ZenTextExt,
+    TextSize, ZenTextExt,
 };
 
 use crate::{
+    buttons::{hint, icon_button, window_buttons},
     look::{MARGIN, TOP, ink, round},
     people::face,
     remembered::looks,
-    root::{Page, Root},
+    root::Root,
+    shared::Page,
+    title::Opened,
     tray,
 };
 
@@ -48,7 +49,7 @@ impl Root {
     /// are from page to page.
     fn places(&self, room: Pixels, bare: bool, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         // A way back stands beside them, and on a title's page its name.
-        let wants = match self.page {
+        let wants = match self.page() {
             Page::Title => WIDE,
             _ if self.has_a_way_back() => ROOMY + 104.0,
             _ => ROOMY,
@@ -56,7 +57,7 @@ impl Root {
         let full = room >= px(wants);
         let mut row = div().flex_none().flex().items_center().gap(px(4.0));
         for (at, (page, name, icon)) in PLACES.into_iter().enumerate() {
-            let here = self.page == page;
+            let here = self.page() == page;
             let named = full || here && room >= px(NARROW);
             let button = Button::new(name)
                 .variant(if here {
@@ -83,8 +84,9 @@ impl Root {
     /// version.
     fn account_menu(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let t = cx.theme().tokens;
-        let new = self.updates.waiting();
-        let member = self.bridge.read(|model| model.member());
+        let new = self.updates.read(cx).updates.waiting();
+        let member = self.shared.bridge.read(|model| model.member());
+        let email = self.shared.now.account().email.clone();
         let button = div()
             .id("account-button")
             .pressable(
@@ -103,11 +105,18 @@ impl Root {
             .justify_center()
             .rounded(round(cx))
             .hover(|s| s.bg(t.tint.color(0.07)))
-            .child(match (&member, &self.email) {
+            .child(match (&member, &email) {
                 (Some(member), _) => {
                     let photo = member.face();
-                    face(&self.art, &member.name, photo.as_ref(), 28.0, window, cx)
-                        .into_any_element()
+                    face(
+                        &self.shared.art,
+                        &member.name,
+                        photo.as_ref(),
+                        28.0,
+                        window,
+                        cx,
+                    )
+                    .into_any_element()
                 }
                 (None, Some(email)) => Avatar::new(email.clone()).size(px(28.0)).into_any_element(),
                 (None, None) => Icon::path("person.svg").size(px(20.0)).into_any_element(),
@@ -133,7 +142,7 @@ impl Root {
                 })
         };
         let name = member.as_ref().map(|member| member.name.clone());
-        let name = name.or_else(|| self.email.clone());
+        let name = name.or_else(|| email.clone());
         let who = div()
             .min_w_0()
             .child(
@@ -145,14 +154,14 @@ impl Root {
                 div()
                     .text(TextSize::Xs)
                     .text_color(t.muted_foreground.color(1.0))
-                    .child(match (&member, &self.email) {
+                    .child(match (&member, &email) {
                         (Some(member), Some(email)) if member.is_main => email.clone(),
                         (Some(_), _) => "Profile".into(),
                         (None, Some(_)) => "Stremio account".into(),
                         (None, None) => "Your addons and library come with an account".into(),
                     }),
             );
-        let others = self.others(window, cx);
+        let others = self.who.update(cx, |who, cx| who.others(window, cx));
         let apart = (!others.is_empty()).then(MenuEntry::separator);
         Menu::new("account-menu")
             .aria_label("Account")
@@ -166,7 +175,7 @@ impl Root {
             .items(apart)
             // What's in Settings anyway, beside its own pages, is only here while there's a reason.
             .items(
-                self.email
+                email
                     .is_none()
                     .then(|| item("Sign in", Icon::path("person.svg"), Page::Account)),
             )
@@ -181,7 +190,7 @@ impl Root {
 
     /// Where closing the window leaves an icon, there's another way that doesn't.
     fn quit_item(&self) -> Vec<MenuEntry> {
-        if !tray::stays(&looks(&self.bridge)) {
+        if !tray::stays(&looks(&self.shared.bridge)) {
             return vec![];
         }
         let quit = MenuItem::new("Quit Stremio Zen")
@@ -195,7 +204,7 @@ impl Root {
 
     /// While it's asked who's watching there's nowhere to go, but back if it wasn't locked.
     fn bar_of_who(&self, window: &Window, cx: &mut Context<Self>) -> gpui::Div {
-        let back = (!self.who.is_locked()).then(|| {
+        let back = (!self.who.read(cx).is_locked()).then(|| {
             icon_button("back", "Back", Icon::new(IconName::ArrowLeft))
                 .on_click(cx.listener(|this, _, window, cx| this.back_from_who(window, cx)))
         });
@@ -218,12 +227,13 @@ impl Root {
     }
 
     pub fn top_bar(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        if self.page == Page::Who {
+        if self.page() == Page::Who {
             return self.bar_of_who(window, cx).into_any_element();
         }
         let t = cx.theme().tokens;
         // A title's name and facts, once they've left the page.
-        let title = self.title.as_ref().filter(|_| self.page == Page::Title);
+        let title = self.title.as_ref().map(|title| &title.read(cx).page);
+        let title = title.filter(|_| self.page() == Page::Title);
         let shown = title.map_or(0.0, |title| title.in_header(window.viewport_size()));
         let says = shown > 0.0;
         let name = match title {
@@ -252,27 +262,28 @@ impl Root {
         };
         // At the top of a title's page, or of a Board with a spotlight, there's only a picture
         // under the bar.
-        let bare = self.page == Page::Title
-            && self.title.as_ref().is_some_and(|title| title.at_top())
-            || self.page == Page::Board && self.board.is_bare();
+        let bare = self.page() == Page::Title && title.is_some_and(Opened::at_top)
+            || self.page() == Page::Board && self.board.read(cx).board.is_bare();
         // Where the name and the search box don't both fit, the box waits behind its icon.
         let room = window.viewport_size().width;
-        let small = room < px(TIGHT) && says && !self.search.focus.is_focused(window);
+        let search = &self.search.read(cx).search;
+        let small = room < px(TIGHT) && says && !search.focus.is_focused(window);
         let back = self.has_a_way_back().then(|| {
             icon_button("back", "Back", Icon::new(IconName::ArrowLeft))
                 .when(bare, |button| button.color(ink()))
                 .on_click(cx.listener(|this, _, window, cx| this.back(window, cx)))
         });
-        let search = InputGroup::new("search-box")
+        let find = InputGroup::new("search-box")
             .child(InputGroupAddon::new().child(Icon::new(IconName::Search).size(px(16.0))))
             .child(
-                InputGroupInput::new(("search", self.search.filled))
-                    .default_value(self.search.typed().to_owned())
+                InputGroupInput::new(("search", search.filled))
+                    .default_value(search.typed().to_owned())
                     .placeholder("Search films and series")
                     .aria_label("Search")
-                    .track_focus(&self.search.focus)
-                    .on_change(cx.listener(|this, text: &SharedString, window, cx| {
-                        this.typed(text.to_string(), window, cx);
+                    .track_focus(&search.focus)
+                    .on_change(cx.listener(|this, text: &SharedString, _, cx| {
+                        let text = text.to_string();
+                        this.search.update(cx, |search, cx| search.typed(text, cx));
                     })),
             )
             // They'd leave too little of a small one.
@@ -281,6 +292,7 @@ impl Root {
                     .child(Kbd::new("Ctrl"))
                     .child(Kbd::new("K"))
             }));
+        let updating = self.updates.update(cx, |updates, cx| updates.updating(cx));
         // In the middle, and out of the way of the pages' names.
         let across = if room < px(ROOMY) {
             room * 0.32
@@ -343,12 +355,12 @@ impl Root {
             .child(if small {
                 icon_button("find", "Search", Icon::new(IconName::Search))
                     .on_click(cx.listener(|this, _, window, cx| {
-                        this.search.focus.focus(window, cx);
+                        this.search.read(cx).search.focus.clone().focus(window, cx);
                         cx.notify();
                     }))
                     .into_any_element()
             } else {
-                div().w(across).flex_none().child(search).into_any_element()
+                div().w(across).flex_none().child(find).into_any_element()
             })
             .child(
                 div()
@@ -358,114 +370,11 @@ impl Root {
                     .items_center()
                     .justify_end()
                     .gap(px(12.0))
-                    .children(self.busy().then(|| Spinner::new().size(px(16.0))))
-                    .children(self.updating(cx))
+                    .children(self.busy(cx).then(|| Spinner::new().size(px(16.0))))
+                    .children(updating)
                     .child(self.account_menu(window, cx))
                     .child(window_buttons(t.foreground.color(1.0), window)),
             )
             .into_any_element()
     }
-}
-
-/// Says what a button without words does, once the pointer rests on it.
-pub fn hint(
-    id: impl Into<SharedString>,
-    says: impl Into<SharedString>,
-    button: impl IntoElement,
-) -> Tooltip {
-    Tooltip::new((id.into(), 1usize))
-        .trigger(button)
-        .child(says.into())
-}
-
-pub fn copy_link(link: &Url, window: &mut Window, cx: &mut App) {
-    cx.write_clipboard(
-        ClipboardKind::Standard,
-        ClipboardItem::new_string(link.to_string()),
-    );
-    Toast::new("Link copied").show(window, cx);
-}
-
-/// A button with an icon alone, for the bars.
-pub fn icon_button(id: &'static str, label: &'static str, icon: Icon) -> Button {
-    Button::new(id)
-        .variant(ButtonVariant::Ghost)
-        .size(ButtonSize::Icon)
-        .label(label)
-        .child(icon.size(px(20.0)))
-}
-
-/// What there is instead of a page, in the middle of it.
-pub fn alone(this: impl IntoElement) -> AnyElement {
-    div()
-        .size_full()
-        .flex()
-        .items_center()
-        .justify_center()
-        .child(this)
-        .into_any_element()
-}
-
-/// Minimize, maximize and close, as wide and as tall as Windows makes them. Windows itself presses
-/// them, which is what brings up its snap layouts over the middle one.
-pub fn window_buttons(color: Hsla, window: &Window) -> AnyElement {
-    if window.is_fullscreen() {
-        return div().w(px(16.0)).into_any_element();
-    }
-    let button = |id: &'static str, icon: Icon, area: WindowControlArea| {
-        let closes = area == WindowControlArea::Close;
-        let button = div()
-            .id(id)
-            .w(px(46.0))
-            .h_full()
-            .flex()
-            .items_center()
-            .justify_center()
-            .cursor(CursorStyle::Arrow)
-            .hover(move |s| {
-                if closes {
-                    s.bg(rgb(0xc42b1c)).text_color(white())
-                } else {
-                    s.bg(color.opacity(0.1))
-                }
-            })
-            .active(move |s| s.opacity(0.7))
-            .window_control_area(area)
-            .child(icon.size(px(18.0)));
-        if cfg!(windows) {
-            return button;
-        }
-        button
-            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .on_click(move |_, window, _| match area {
-                WindowControlArea::Min => window.minimize_window(),
-                WindowControlArea::Max => window.zoom_window(),
-                _ => window.remove_window(),
-            })
-    };
-    div()
-        .h_full()
-        .flex()
-        .flex_none()
-        .text_color(color)
-        .child(button(
-            "minimize",
-            Icon::path("minimize.svg"),
-            WindowControlArea::Min,
-        ))
-        .child(button(
-            "maximize",
-            if window.is_maximized() {
-                Icon::path("restore.svg")
-            } else {
-                Icon::path("maximize.svg")
-            },
-            WindowControlArea::Max,
-        ))
-        .child(button(
-            "close",
-            Icon::new(IconName::XMark),
-            WindowControlArea::Close,
-        ))
-        .into_any_element()
 }

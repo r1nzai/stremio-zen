@@ -10,9 +10,9 @@ use zen::{Button, ButtonVariant, Icon, IconName, TextSize, ZenTextExt};
 
 use super::{BAR, FADE, Happened, PATIENCE, Watch, bar::ROUND_IT, small::turning};
 use crate::{
+    buttons::{hint, icon_button, window_buttons},
     card::{look, picture},
     desktop::time_of_day,
-    frame::{hint, icon_button, window_buttons},
     look::{TOP, ink, on_film, round},
 };
 

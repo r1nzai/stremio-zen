@@ -2,10 +2,10 @@
 
 use std::{collections::HashMap, ops::Range};
 
-use bridge::{Field, Resume, Row, RowState, Shape, Title, keep_ready};
+use bridge::{Field, Lead, Resume, Row, RowState, Shape, Title, keep_ready};
 use gpui::{
-    AnyElement, Context, FontWeight, IntoElement, Pixels, ScrollHandle, SharedString, Window, div,
-    prelude::*, px,
+    AnyElement, App, Context, Entity, EventEmitter, FontWeight, IntoElement, Pixels, ScrollHandle,
+    SharedString, Window, div, prelude::*, px,
 };
 use zen::{
     ActiveTheme, Button, ButtonSize, ButtonVariant, EmptyState, Icon, ScrollArea, Skeleton,
@@ -13,11 +13,13 @@ use zen::{
 };
 
 use crate::{
+    art::Art,
+    buttons::alone,
     card::{self, Card, episode, still},
-    frame::alone,
     look::{MARGIN, TOP, round},
-    menus::{What, title_menu, with_menu},
-    root::{Page, Root},
+    menus::What,
+    people::Follows,
+    shared::{Drawn, Page, Shared, Wants},
     shelf::{GAP, Shelf},
     spotlight::{Spotlight, height},
 };
@@ -58,11 +60,6 @@ enum Which {
 }
 
 impl Board {
-    /// For somebody else's rows.
-    pub fn begin_again(&mut self) {
-        *self = Self::default();
-    }
-
     /// The rows that should be filled by now.
     pub fn wanted(&self) -> Range<usize> {
         0..(self.seen_to.max(2) + AHEAD).min(self.rows.len().max(1))
@@ -116,10 +113,42 @@ impl Board {
     }
 }
 
-impl Root {
-    pub fn read_board(&mut self) {
-        self.marks.borrow_mut().clear();
-        let (rows, resumes, repeats) = self.bridge.read(|model| {
+/// The page of it.
+pub struct BoardPage {
+    pub(crate) shared: Shared,
+    pub board: Board,
+    /// Trakt's rows, which come first.
+    trakts: Vec<Row>,
+}
+
+impl EventEmitter<Wants> for BoardPage {}
+
+impl Follows for BoardPage {
+    fn art(&self) -> &Entity<Art> {
+        &self.shared.art
+    }
+
+    fn follow(&mut self, lead: &Lead, _: &mut Window, cx: &mut Context<Self>) {
+        cx.emit(Wants::Follow(lead.clone()));
+    }
+}
+
+impl BoardPage {
+    pub fn new(shared: &Shared) -> Self {
+        Self {
+            shared: shared.clone(),
+            board: Board::default(),
+            trakts: vec![],
+        }
+    }
+
+    /// For somebody else's rows.
+    pub fn begin_again(&mut self) {
+        self.board = Board::default();
+    }
+
+    pub fn read(&mut self, cx: &App) {
+        let (rows, resumes, repeats) = self.shared.bridge.read(|model| {
             (
                 model.board_rows(),
                 model.resumes(),
@@ -127,18 +156,18 @@ impl Root {
             )
         });
         self.board.repeats = repeats;
-        self.board.spotlight.read(&self.bridge);
+        self.board.spotlight.read(&self.shared.bridge);
         self.board.rows = keep_ready(&self.board.rows, rows);
         let seen = |title: &Title| {
-            let left = self.bridge.read(|model| model.left(title));
+            let left = self.shared.bridge.read(|model| model.left(title));
             left.and_then(|left| left.when)
         };
-        self.board.resumes = self
-            .trakt
-            .resumes(resumes, seen)
-            .into_iter()
-            .filter(|resume| !self.later.hides(&resume.title))
-            .collect();
+        let trakt = self.shared.trakt.read(cx);
+        let later = &self.shared.titles.read(cx).later;
+        let mut resumes = trakt.resumes(resumes, seen);
+        resumes.retain(|resume| !later.hides(&resume.title));
+        self.board.resumes = resumes;
+        self.trakts = trakt.rows.clone();
         tracing::debug!(
             "read Board: {} of {} rows are ready",
             self.board
@@ -161,17 +190,152 @@ impl Root {
             .get(wanted.clone())
             .is_some_and(|rows| rows.iter().any(waiting))
         {
-            self.bridge.load_rows(Field::Board, wanted.clone());
+            self.shared.bridge.load_rows(Field::Board, wanted.clone());
         }
         for at in wanted {
             if self.board.rows.get(at).is_some_and(|row| row.short) {
-                self.bridge.load_more(at);
+                self.shared.bridge.load_more(at);
             }
         }
     }
 
-    pub fn board_page(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        let shown: Vec<_> = (0..self.trakt.rows.len())
+    fn key_of(&self, which: Which) -> &str {
+        match which {
+            Which::Trakt(at) => &self.trakts[at].key,
+            Which::Addon(at) => &self.board.rows[at].key,
+        }
+    }
+
+    fn board_again(&self, cx: &mut Context<Self>) -> Button {
+        Button::new("board-again")
+            .variant(ButtonVariant::Outline)
+            .size(ButtonSize::Sm)
+            .child("Try again")
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.shared.bridge.reload_board(this.board.wanted());
+                cx.notify();
+            }))
+    }
+
+    fn resume_row(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
+        if self.board.resumes.is_empty() {
+            return None;
+        }
+        let shelf = self.board.shelves.entry(String::new()).or_default().clone();
+        let shared = self.shared.clone();
+        let resumes = &self.board.resumes;
+        let row = shelf.draw(
+            "resume",
+            resumes.len(),
+            STILL,
+            MARGIN,
+            |at, focus, window, cx| {
+                let resume = &resumes[at];
+                let mut card =
+                    Card::poster(format!("resume-{at}"), &resume.title, resume.title.shape);
+                card.size = STILL;
+                card.picture = still(&resume.title);
+                card.progress = Some(resume.progress).filter(|progress| *progress > 0.0);
+                card.named = true;
+                card.focus = Some(focus);
+                card.note = Some(left(resume)).filter(|note| !note.is_empty());
+                let (titles, gone) = (shared.titles.clone(), resume.title.clone());
+                card.remove = Some(Box::new(move |window, cx| {
+                    titles.update(cx, |titles, cx| {
+                        titles.change_later(What::StopResuming, gone.clone(), window, cx);
+                    });
+                }));
+                let from = Some(resume.video.clone());
+                shared.with_title_menu(card, &resume.title, from, window, cx)
+            },
+            window,
+            cx,
+        );
+        Some(
+            div()
+                .pb(px(32.0))
+                .child(head("Continue watching", "", cx))
+                .child(row)
+                .into_any_element(),
+        )
+    }
+
+    fn board_row(
+        &mut self,
+        which: Which,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let (row, at) = match which {
+            Which::Trakt(at) => (&self.trakts[at], format!("trakt-{at}")),
+            Which::Addon(at) => (&self.board.rows[at], at.to_string()),
+        };
+        let shelves = &mut self.board.shelves;
+        let shelf = shelves.entry(row.key.clone()).or_default().clone();
+        let key = row.key.clone();
+        let body = match &row.state {
+            RowState::Ready(titles) => {
+                // The next page comes before the end of this one is in view.
+                if let Which::Addon(at) = which
+                    && row.more
+                    && shelf.is_near_the_end()
+                {
+                    self.shared.bridge.load_more(at);
+                }
+                let shape = titles.first().map(|title| title.shape).unwrap_or_default();
+                let shared = &self.shared;
+                shelf
+                    .draw(
+                        format!("row-{at}"),
+                        titles.len(),
+                        (card::width(shape), card::height()),
+                        MARGIN,
+                        |n, focus, window, cx| {
+                            let title = &titles[n];
+                            let mut card = Card::poster(format!("{at}-{n}"), title, shape);
+                            card.marks = shared.titles.read(cx).marks(title);
+                            card.focus = Some(focus);
+                            shared.with_title_menu(card, title, None, window, cx)
+                        },
+                        window,
+                        cx,
+                    )
+                    .into_any_element()
+            }
+            RowState::Failed(_) | RowState::Waiting | RowState::Loading => {
+                waiting(&format!("wait-{at}"), cx)
+            }
+        };
+        div()
+            .h(px(row_height()))
+            .child(head(row.name.clone(), row.addon.clone(), cx).children(
+                // Only an addon's has more than the row does.
+                matches!(which, Which::Addon(_)).then(|| {
+                    // Its words end where the row does.
+                    div().flex_1().mr(px(-12.0)).flex().justify_end().child(
+                        Button::new(SharedString::from(format!("see-all-{at}")))
+                            .variant(ButtonVariant::Ghost)
+                            .size(ButtonSize::Sm)
+                            .label(format!("See all of {}", row.name))
+                            .child("See all")
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                let bridge = &this.shared.bridge;
+                                let place = bridge.read(|model| model.place_of_row(&key));
+                                if let Some(place) = place {
+                                    cx.emit(Wants::LookAt(place));
+                                }
+                            })),
+                    )
+                }),
+            ))
+            .child(body)
+            .into_any_element()
+    }
+}
+
+impl Drawn for BoardPage {
+    fn draw(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let shown: Vec<_> = (0..self.trakts.len())
             .map(Which::Trakt)
             .chain(self.board.shown().into_iter().map(Which::Addon))
             .collect();
@@ -187,7 +351,7 @@ impl Root {
             }
             let sign_in = Button::new("sign-in")
                 .child("Sign in")
-                .on_click(cx.listener(|this, _, window, cx| this.go(Page::Account, window, cx)));
+                .on_click(cx.listener(|_, _, _, cx| cx.emit(Wants::Go(Page::Account))));
             return alone(
                 EmptyState::new("Nothing on Board yet")
                     .icon(Icon::path("home.svg"))
@@ -255,7 +419,7 @@ impl Root {
             .child(
                 div()
                     .when(spotlight.is_none(), |page| page.pt(px(TOP + 24.0)))
-                    .pb(self.foot(window, cx))
+                    .pb(self.shared.now.foot())
                     .children(spotlight.map(|spotlight| div().pb(px(20.0)).child(spotlight)))
                     .children(resumes)
                     .children(silent)
@@ -270,160 +434,6 @@ impl Root {
             .overflow_hidden()
             .children(edge)
             .child(page)
-            .into_any_element()
-    }
-
-    fn key_of(&self, which: Which) -> &str {
-        match which {
-            Which::Trakt(at) => &self.trakt.rows[at].key,
-            Which::Addon(at) => &self.board.rows[at].key,
-        }
-    }
-
-    fn board_again(&self, cx: &mut Context<Self>) -> Button {
-        Button::new("board-again")
-            .variant(ButtonVariant::Outline)
-            .size(ButtonSize::Sm)
-            .child("Try again")
-            .on_click(cx.listener(|this, _, _, cx| {
-                this.bridge.reload_board(this.board.wanted());
-                cx.notify();
-            }))
-    }
-
-    fn resume_row(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
-        if self.board.resumes.is_empty() {
-            return None;
-        }
-        let shelf = self.board.shelves.entry(String::new()).or_default().clone();
-        let (this, art) = (cx.weak_entity(), self.art.clone());
-        let resumes = &self.board.resumes;
-        let row = shelf.draw(
-            "resume",
-            resumes.len(),
-            STILL,
-            MARGIN,
-            |at, focus, window, cx| {
-                let resume = &resumes[at];
-                let mut card =
-                    Card::poster(format!("resume-{at}"), &resume.title, resume.title.shape);
-                card.size = STILL;
-                card.picture = still(&resume.title);
-                card.progress = Some(resume.progress).filter(|progress| *progress > 0.0);
-                card.named = true;
-                card.focus = Some(focus);
-                card.note = Some(left(resume)).filter(|note| !note.is_empty());
-                let (this, title) = (this.clone(), resume.title.clone());
-                let from = Some(resume.video.clone());
-                let menu = title_menu(&this, &title, from.clone());
-                let (gone, removed) = (this.clone(), title.clone());
-                card.remove = Some(Box::new(move |window, cx| {
-                    let _ = gone.update(cx, |this, cx| {
-                        this.change_later(What::StopResuming, removed.clone(), window, cx);
-                    });
-                }));
-                let card = card.draw(
-                    &art,
-                    move |window, cx| {
-                        let _ = this.update(cx, |this, cx| {
-                            this.open(title.clone(), from.clone(), window, cx);
-                        });
-                    },
-                    window,
-                    cx,
-                );
-                with_menu(("resume-menu", at), round(cx), false, card, menu, cx)
-            },
-            window,
-            cx,
-        );
-        Some(
-            div()
-                .pb(px(32.0))
-                .child(head("Continue watching", "", cx))
-                .child(row)
-                .into_any_element(),
-        )
-    }
-
-    fn board_row(
-        &mut self,
-        which: Which,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let (row, at) = match which {
-            Which::Trakt(at) => (&self.trakt.rows[at], format!("trakt-{at}")),
-            Which::Addon(at) => (&self.board.rows[at], at.to_string()),
-        };
-        let shelves = &mut self.board.shelves;
-        let shelf = shelves.entry(row.key.clone()).or_default().clone();
-        let key = row.key.clone();
-        let body = match &row.state {
-            RowState::Ready(titles) => {
-                // The next page comes before the end of this one is in view.
-                if let Which::Addon(at) = which
-                    && row.more
-                    && shelf.is_near_the_end()
-                {
-                    self.bridge.load_more(at);
-                }
-                let shape = titles.first().map(|title| title.shape).unwrap_or_default();
-                let (this, art) = (cx.weak_entity(), self.art.clone());
-                shelf
-                    .draw(
-                        format!("row-{at}"),
-                        titles.len(),
-                        (card::width(shape), card::height()),
-                        MARGIN,
-                        |n, focus, window, cx| {
-                            let title = &titles[n];
-                            let (this, opens) = (this.clone(), title.clone());
-                            let menu = title_menu(&this, title, None);
-                            let mut card = Card::poster(format!("{at}-{n}"), title, shape);
-                            card.marks = self.marks(title);
-                            card.focus = Some(focus);
-                            let card = card.draw(
-                                &art,
-                                move |window, cx| {
-                                    let _ = this.update(cx, |this, cx| {
-                                        this.open(opens.clone(), None, window, cx);
-                                    });
-                                },
-                                window,
-                                cx,
-                            );
-                            let id = SharedString::from(format!("menu {at}-{n}"));
-                            with_menu(id, round(cx), false, card, menu, cx)
-                        },
-                        window,
-                        cx,
-                    )
-                    .into_any_element()
-            }
-            RowState::Failed(_) | RowState::Waiting | RowState::Loading => {
-                waiting(&format!("wait-{at}"), cx)
-            }
-        };
-        div()
-            .h(px(row_height()))
-            .child(head(row.name.clone(), row.addon.clone(), cx).children(
-                // Only an addon's has more than the row does.
-                matches!(which, Which::Addon(_)).then(|| {
-                    // Its words end where the row does.
-                    div().flex_1().mr(px(-12.0)).flex().justify_end().child(
-                        Button::new(SharedString::from(format!("see-all-{at}")))
-                            .variant(ButtonVariant::Ghost)
-                            .size(ButtonSize::Sm)
-                            .label(format!("See all of {}", row.name))
-                            .child("See all")
-                            .on_click(cx.listener(move |this, _, window, cx| {
-                                this.see_all(&key, window, cx);
-                            })),
-                    )
-                }),
-            ))
-            .child(body)
             .into_any_element()
     }
 }

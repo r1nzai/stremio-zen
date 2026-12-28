@@ -4,7 +4,8 @@ use std::rc::Rc;
 
 use bridge::{Choice, Explore, Filling, Place};
 use gpui::{
-    AnyElement, Context, Div, FontWeight, IntoElement, SharedString, Window, div, prelude::*, px,
+    AnyElement, Context, Div, EventEmitter, FontWeight, IntoElement, SharedString, Window, div,
+    prelude::*, px,
 };
 use zen::{
     ActiveTheme, Button, ButtonVariant, EmptyState, Icon, LoadMore, Pill, Pills, Select,
@@ -12,10 +13,10 @@ use zen::{
 };
 
 use crate::{
-    frame::alone,
+    buttons::alone,
     grid::{Grid, head_height, over},
     remembered::{change_habits, habits},
-    root::{Page, Root},
+    shared::{Drawn, Page, Shared, Wants},
 };
 
 #[derive(Default)]
@@ -47,17 +48,38 @@ fn catch_up(old: &Explore, mut new: Explore) -> (Explore, bool) {
     (new, further)
 }
 
-impl Root {
+/// The page of it.
+pub struct DiscoverPage {
+    shared: Shared,
+    pub discover: Discover,
+}
+
+impl EventEmitter<Wants> for DiscoverPage {}
+
+impl DiscoverPage {
+    pub fn new(shared: &Shared) -> Self {
+        Self {
+            shared: shared.clone(),
+            discover: Discover::default(),
+        }
+    }
+
+    /// For somebody else's addons.
+    pub fn begin_again(&mut self) {
+        self.shared.bridge.leave_discover();
+        self.discover = Discover::default();
+    }
+
     /// Reads what's to discover, while it's on screen or about to be.
-    pub fn read_discover(&mut self) {
+    pub fn read(&mut self) {
         // The first time, or once the addon it was from has gone.
-        if !self.bridge.read(|model| model.is_exploring()) {
-            let last = habits(&self.bridge).discover;
-            let last = last.and_then(|spot| self.bridge.read(|model| model.place_at(&spot)));
-            self.bridge.explore(last);
+        if !self.shared.bridge.read(|model| model.is_exploring()) {
+            let last = habits(&self.shared.bridge).discover;
+            let last = last.and_then(|spot| self.shared.bridge.read(|model| model.place_at(&spot)));
+            self.shared.bridge.explore(last);
             self.discover.grid.begin_again();
         }
-        let mut now = self.bridge.read(|model| model.explore());
+        let mut now = self.shared.bridge.read(|model| model.explore());
         let discover = &mut self.discover;
         if discover.again {
             let failed = matches!(now.filling, Filling::Failed(_));
@@ -66,7 +88,7 @@ impl Root {
                 let further;
                 (now, further) = catch_up(&discover.seen, now);
                 if further {
-                    self.bridge.explore_further();
+                    self.shared.bridge.explore_further();
                 }
                 discover.again = !failed;
             } else {
@@ -76,88 +98,22 @@ impl Root {
         discover.seen = now;
     }
 
-    /// Goes on in Discover from Board's row `key`.
-    pub fn see_all(&mut self, key: &str, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(place) = self.bridge.read(|model| model.place_of_row(key)) {
-            self.look_at(place, cx);
-            self.go(Page::Discover, window, cx);
-        }
-    }
-
     pub fn look_at(&mut self, place: Place, cx: &mut Context<Self>) {
         self.discover.again = false;
         self.discover.grid.begin_again();
-        if let Some(spot) = self.bridge.read(|model| model.spot(&place)) {
-            change_habits(&self.bridge, |habits| habits.discover = Some(spot));
+        if let Some(spot) = self.shared.bridge.read(|model| model.spot(&place)) {
+            change_habits(&self.shared.bridge, |habits| habits.discover = Some(spot));
         }
-        self.bridge.explore(Some(place));
-        self.read_discover();
+        self.shared.bridge.explore(Some(place));
+        self.read();
         cx.notify();
     }
 
     fn discover_again(&mut self, cx: &mut Context<Self>) {
         self.discover.again = true;
-        self.bridge.explore_again();
-        self.read_discover();
+        self.shared.bridge.explore_again();
+        self.read();
         cx.notify();
-    }
-
-    pub fn discover_page(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        let discover = &self.discover;
-        let seen = &discover.seen;
-        if seen.kinds.is_empty() {
-            let empty = EmptyState::new("Nothing to look through yet")
-                .icon(Icon::path("compass.svg"))
-                .description("Catalogs of films and series come from your addons.");
-            let addons = Button::new("addons")
-                .variant(ButtonVariant::Outline)
-                .child("Account and addons")
-                .on_click(cx.listener(|this, _, window, cx| this.go(Page::Account, window, cx)));
-            return alone(empty.child(addons));
-        }
-        // One line has room for the kinds, the catalog and two choices more.
-        let wide = window.viewport_size().width >= px(1100.0) && seen.filters.len() <= 2;
-        let head = (self.discover_head(wide, cx), head_height(wide));
-        let foot = self.foot(window, cx);
-        let count = seen.titles.len();
-        if count == 0 && discover.loading() {
-            return discover.grid.waiting("discover", head, window, cx);
-        }
-        let (more, loading) = (
-            seen.filling == Filling::Ready { more: true },
-            seen.filling == Filling::LoadingMore,
-        );
-        let failed = matches!(seen.filling, Filling::Failed(_));
-        let (this, again) = (cx.weak_entity(), failed);
-        // Another one for each page, as one asks by itself only once.
-        let tail = LoadMore::new(("more", count), more || loading || failed, move |_, cx| {
-            let _ = this.update(cx, |this, cx| match again {
-                true => this.discover_again(cx),
-                false => this.bridge.explore_further(),
-            });
-        });
-        let (page, drawn) = discover.grid.draw(
-            "discover",
-            count,
-            head,
-            (count > 0).then(|| tail.loading(loading).failed(failed).into_any_element()),
-            foot,
-            |at, size, focus, window, cx| {
-                let title = &seen.titles[at];
-                let card = self.grid_card("discover", title, size, focus);
-                self.with_title_menu(card, title, window, cx)
-            },
-            window,
-            cx,
-        );
-        // The last line is drawn some lines before it's in view: its page is there by then.
-        if more && count > 0 && drawn.end == count {
-            self.bridge.explore_further();
-        }
-        if count > 0 {
-            return page;
-        }
-        over(page, self.nothing_to_discover(cx))
     }
 
     fn nothing_to_discover(&self, cx: &mut Context<Self>) -> AnyElement {
@@ -232,8 +188,72 @@ impl Root {
     }
 }
 
+impl Drawn for DiscoverPage {
+    fn draw(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let discover = &self.discover;
+        let seen = &discover.seen;
+        if seen.kinds.is_empty() {
+            let empty = EmptyState::new("Nothing to look through yet")
+                .icon(Icon::path("compass.svg"))
+                .description("Catalogs of films and series come from your addons.");
+            let addons = Button::new("addons")
+                .variant(ButtonVariant::Outline)
+                .child("Account and addons")
+                .on_click(cx.listener(|_, _, _, cx| cx.emit(Wants::Go(Page::Account))));
+            return alone(empty.child(addons));
+        }
+        // One line has room for the kinds, the catalog and two choices more.
+        let wide = window.viewport_size().width >= px(1100.0) && seen.filters.len() <= 2;
+        let head = (self.discover_head(wide, cx), head_height(wide));
+        let foot = self.shared.now.foot();
+        let count = seen.titles.len();
+        if count == 0 && discover.loading() {
+            return discover.grid.waiting("discover", head, window, cx);
+        }
+        let (more, loading) = (
+            seen.filling == Filling::Ready { more: true },
+            seen.filling == Filling::LoadingMore,
+        );
+        let failed = matches!(seen.filling, Filling::Failed(_));
+        let (this, again) = (cx.weak_entity(), failed);
+        // Another one for each page, as one asks by itself only once.
+        let tail = LoadMore::new(("more", count), more || loading || failed, move |_, cx| {
+            let _ = this.update(cx, |this, cx| match again {
+                true => this.discover_again(cx),
+                false => this.shared.bridge.explore_further(),
+            });
+        });
+        let (page, drawn) = discover.grid.draw(
+            "discover",
+            count,
+            head,
+            (count > 0).then(|| tail.loading(loading).failed(failed).into_any_element()),
+            foot,
+            |at, size, focus, window, cx| {
+                let title = &seen.titles[at];
+                let card = self.shared.grid_card("discover", title, size, focus, cx);
+                self.shared.with_title_menu(card, title, None, window, cx)
+            },
+            window,
+            cx,
+        );
+        // The last line is drawn some lines before it's in view: its page is there by then.
+        if more && count > 0 && drawn.end == count {
+            self.shared.bridge.explore_further();
+        }
+        if count > 0 {
+            return page;
+        }
+        over(page, self.nothing_to_discover(cx))
+    }
+}
+
 /// A list to choose from; what's from another addon stands under that addon's name.
-fn choose(id: impl Into<SharedString>, choices: &[Choice], cx: &mut Context<Root>) -> Select {
+fn choose(
+    id: impl Into<SharedString>,
+    choices: &[Choice],
+    cx: &mut Context<DiscoverPage>,
+) -> Select {
     let places: Rc<[Place]> = choices.iter().map(|choice| choice.place.clone()).collect();
     let chosen = choices.iter().position(|choice| choice.chosen);
     let this = cx.weak_entity();

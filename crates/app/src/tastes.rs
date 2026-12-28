@@ -263,3 +263,23 @@ fn switch<T: HasTastes>(
         });
     Setting::new(name, control)
 }
+
+/// Something of `V` that's on or off.
+pub fn toggle<V: 'static>(
+    id: &'static str,
+    name: &'static str,
+    on: bool,
+    cx: &Context<V>,
+    set: fn(&mut V, bool, &mut Context<V>),
+) -> Toggle {
+    let this = cx.weak_entity();
+    Toggle::new(id)
+        .checked(on)
+        .label(name)
+        .on_change(move |on, _, cx| {
+            let _ = this.update(cx, |this, cx| {
+                set(this, on, cx);
+                cx.notify();
+            });
+        })
+}
