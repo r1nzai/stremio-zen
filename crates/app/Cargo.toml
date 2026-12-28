@@ -31,6 +31,8 @@ url = "2"
 embed-resource = "3"
 
 [dev-dependencies]
+gpui = { workspace = true, features = ["test-support"] }
+stremio-core.workspace = true
 tempfile = "3"
 
 [target.'cfg(unix)'.dependencies]

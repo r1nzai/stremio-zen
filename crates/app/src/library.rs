@@ -333,6 +333,7 @@ mod tests {
     use bridge::Title;
 
     use super::*;
+    use crate::stage::{self, Stage};
 
     fn kept(name: &str, kind: &str, seen: Seen) -> Kept {
         Kept {
@@ -386,5 +387,37 @@ mod tests {
         library.all.pop();
         library.choose();
         assert_eq!(library.shown.len(), 4);
+    }
+
+    #[gpui::test]
+    fn leads_on_from_an_empty_library_and_from_its_titles(cx: &mut gpui::TestAppContext) {
+        let mut stage = Stage::new(cx, |shared, _, _| LibraryPage::new(shared));
+        let wants = stage.press("sign-in");
+        assert!(matches!(wants[..], [Wants::Go(Page::Account)]));
+
+        let film = stage::title("tt0000001", "movie", "Velvet Garden");
+        let series = stage::title("tt0000002", "series", "Second River");
+        stage.change(move |page, _, cx| {
+            for title in [&film, &series] {
+                page.shared.bridge.set_in_library(title, true);
+            }
+            page.read(cx);
+        });
+        let opened = |wants: &[Wants]| match wants {
+            [Wants::Open(title, None)] => title.id.clone(),
+            _ => panic!("It doesn't open one title"),
+        };
+        assert_eq!(opened(&stage.press("kept-movie-tt0000001")), "tt0000001");
+
+        // Chosen, then looked for in vain, and everything is back at one press.
+        assert!(stage.press("Series").is_empty());
+        stage.change(|page, _, _| {
+            assert_eq!(page.library.shown.len(), 1);
+            page.library
+                .show(|library| library.looked_for = "velvet".into());
+            assert!(page.library.shown.is_empty());
+        });
+        stage.press("show-all");
+        stage.change(|page, _, _| assert_eq!(page.library.shown.len(), 2));
     }
 }

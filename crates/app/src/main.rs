@@ -43,6 +43,8 @@ mod shelf;
 mod sources;
 mod speed;
 mod spotlight;
+#[cfg(test)]
+mod stage;
 mod streams;
 mod tastes;
 mod this_pc;

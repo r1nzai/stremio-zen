@@ -776,6 +776,7 @@ pub fn say_instead(takes: Takes, stream: &Stream, window: &mut Window, cx: &mut 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::stage::{self, Stage};
 
     fn page() -> Opened {
         let title = Title {
@@ -853,5 +854,16 @@ mod tests {
         assert!(page.only_releases());
         assert_eq!(page.in_header(size(px(700.0), px(500.0))), 1.0);
         assert_eq!(page.number().as_deref(), Some("S2 E5"));
+    }
+
+    #[gpui::test]
+    fn sends_who_has_no_addons_to_where_they_are_added(cx: &mut gpui::TestAppContext) {
+        let film = stage::title("tt0000003", "movie", "Paper Harbour");
+        let mut stage = Stage::new(cx, |shared, window, cx| {
+            TitlePage::new(shared, film, None, false, window, cx)
+        });
+        stage.change(|page, window, cx| page.read(window, cx));
+        let wants = stage.press("to-addons");
+        assert!(matches!(wants[..], [Wants::Go(Page::Addons)]));
     }
 }

@@ -69,6 +69,7 @@ pub enum Section {
 }
 
 /// What a page can't do by itself, because it's about another page or the whole window.
+#[derive(Clone)]
 pub enum Wants {
     Go(Page),
     Settings(Section),

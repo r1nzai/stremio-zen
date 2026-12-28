@@ -337,6 +337,7 @@ fn kind_and_year(title: &Title) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::stage::Stage;
 
     fn found(ids: &[&str]) -> Merged {
         Merged {
@@ -364,5 +365,18 @@ mod tests {
         );
         let order: Vec<_> = now.iter().map(|m| &*m.title.id).collect();
         assert_eq!(order, ["a", "b", "x:c", "new"]);
+    }
+
+    #[gpui::test]
+    fn tells_a_link_from_words(cx: &mut gpui::TestAppContext) {
+        let mut stage = Stage::new(cx, |shared, _, cx| SearchPage::new(shared, cx));
+        let mut types = |text: &str| {
+            let text = text.to_owned();
+            stage.change(move |page, _, cx| page.typed(text, cx))
+        };
+        assert!(matches!(types("velvet")[..], [Wants::Search]));
+        let link = "stremio:///detail/movie/tt0000001";
+        assert!(matches!(types(link)[..], [Wants::Pasted(_)]));
+        stage.change(|page, _, _| assert_eq!(page.search.typed(), ""));
     }
 }
