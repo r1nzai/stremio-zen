@@ -130,6 +130,14 @@ Seen working on Linux, with the made-up addons of `tools/demo.py`, unless it say
 | Tooltips on every button without words, an empty Board that says what's really missing, names for the window's own buttons, and panels that end above the subtitles ([design.md](design.md), [player.md](player.md#subtitles-and-audio)) | 0.22.2 |
 | A square behind the update's ring: fixed in Zen 0.59.1, which this version has | 0.22.2 |
 
+## What the review of 0.22.2 found
+
+- **The window's buttons did nothing for a screen reader on Windows**, though they had names by then: the mouse is Windows' own business there, and GPUI presses for a screen reader as if by mouse, so both were left alone. They listen to a screen reader by itself now.
+- **Discover led to the account** where it has no catalogs, with the same fault as Board.
+- **A failed look said *Checked just now***, right after saying that it couldn't.
+- **Subtitles switched on by a key** with a panel open already went under it.
+- **"Written by" stood without a name** at the end of its line where the name didn't fit, in windows about 1000 px wide.
+
 ## What the review of 0.22.1 found
 
 - **A name with a line break in it**, which an addon can send, made its line two high and pushed the rest out of sight, and measuring it would have stopped a debug build. Names are one line as they're read.

@@ -1,5 +1,7 @@
 //! Who made a title and who is in it: a line or two on its page, and all of it in a dialog.
 
+use std::iter;
+
 use bridge::{Cast, Lead, Teller};
 use gpui::{Entity, Font, FontWeight, TextRun, font};
 use zen::{ButtonTone, Dialog, DialogFooter};
@@ -149,13 +151,19 @@ impl TitlePage {
             if people.is_empty() {
                 continue;
             }
+            // What doesn't fit is cut off: never between the trade and who comes first.
+            let mut of = div().flex().gap(px(8.0));
             if !made.is_empty() {
-                made.push(div().text_color(muted).child("·").into_any_element());
+                of = of.child(div().text_color(muted).child("·"));
             }
-            made.push(div().text_color(muted).child(trade).into_any_element());
-            for (at, who) in people.iter().take(MAKERS).enumerate() {
-                made.push(person(format!("{trade} {at}"), who, cx));
-            }
+            let mut people = people.iter().take(MAKERS).enumerate();
+            let mut who = || {
+                let (at, who) = people.next()?;
+                Some(person(format!("{trade} {at}"), who, cx))
+            };
+            let of = of.child(div().text_color(muted).child(trade));
+            made.push(of.children(who()).into_any_element());
+            made.extend(iter::from_fn(who));
         }
         // At the end of the names and like them, only that it's quieter.
         let more = page.has_more().then(|| {

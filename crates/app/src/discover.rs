@@ -196,11 +196,14 @@ impl Drawn for DiscoverPage {
             let empty = EmptyState::new("Nothing to look through yet")
                 .icon(Icon::path("compass.svg"))
                 .description("Catalogs of films and series come from your addons.");
-            let addons = Button::new("addons")
-                .variant(ButtonVariant::Outline)
-                .child("Account and addons")
-                .on_click(cx.listener(|_, _, _, cx| cx.emit(Wants::Go(Page::Account))));
-            return alone(empty.child(addons));
+            let (name, page) = match self.shared.now.is_signed_in() {
+                true => ("Open Addons", Page::Addons),
+                false => ("Sign in", Page::Account),
+            };
+            let there = Button::new("addons")
+                .child(name)
+                .on_click(cx.listener(move |_, _, _, cx| cx.emit(Wants::Go(page))));
+            return alone(empty.child(there));
         }
         // One line has room for the kinds, the catalog and two choices more.
         let wide = window.viewport_size().width >= px(1100.0) && seen.filters.len() <= 2;
