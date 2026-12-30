@@ -12,7 +12,7 @@ use std::{
     fs::{self, File, OpenOptions},
     io::{self, Read, Write},
     path::{Path, PathBuf},
-    process::{Command, Stdio},
+    process::{Command, Output, Stdio},
     sync::{
         Arc, Mutex, MutexGuard, PoisonError,
         mpsc::{self, RecvTimeoutError},
@@ -33,6 +33,11 @@ const BRANCH: &str = "main";
 /// Where they were before there was a main: a checkout still on it goes over.
 const FORMER: &str = "claude/project-thread-i0iqq9";
 const LOCK: &str = "stremio-zen-update.lock";
+/// What it makes.
+#[cfg(windows)]
+pub(super) const NAME: &str = "stremio-zen.exe";
+#[cfg(not(windows))]
+pub(super) const NAME: &str = "stremio-zen";
 /// A download that says nothing for this long won't go on.
 const SILENCE: Duration = Duration::from_secs(150);
 /// Rust's installer says little while it gets a new version.
@@ -196,7 +201,7 @@ fn run(plan: Plan, tools: Tools, stop: Stop, tell: UnboundedSender<Told>) -> Out
 }
 
 /// Where git and cargo are.
-struct Tools {
+pub(super) struct Tools {
     git: Option<PathBuf>,
     cargo: Option<PathBuf>,
     rustc: Option<PathBuf>,
@@ -205,7 +210,7 @@ struct Tools {
 }
 
 impl Tools {
-    fn find() -> Self {
+    pub(super) fn find() -> Self {
         let mut folders: Vec<PathBuf> = env::var_os("PATH")
             .map(|path| env::split_paths(&path).collect())
             .unwrap_or_default();
@@ -290,10 +295,7 @@ impl Work {
                     .into(),
             );
         };
-        let made = self.plan.folder.join(format!(
-            "target/update/stremio-zen{}",
-            env::consts::EXE_SUFFIX
-        ));
+        let made = self.plan.folder.join("target/update").join(NAME);
         let is_made = |exe: &Path| {
             let whole = |path: &Path| path.canonicalize().ok();
             whole(exe).is_some_and(|exe| whole(&made) == Some(exe))
@@ -326,6 +328,8 @@ impl Work {
         self.go(fetch, Some(SILENCE))?;
 
         self.at(Step::Building);
+        // There again once all of it is built, which is what `clean.rs` goes by.
+        let _ = fs::remove_file(&made);
         let mut build = self.command(&cargo);
         build.args(["build", "--locked", "--profile", "update"]);
         build.args(["-p", "stremio-zen", "--target-dir", "target"]);
@@ -345,14 +349,7 @@ impl Work {
     /// ends.
     fn lock(&mut self) -> Tried<File> {
         let git = self.git_says(&["rev-parse", "--absolute-git-dir"])?;
-        let path = Path::new(&git).join(LOCK);
-        let mut options = OpenOptions::new();
-        options.create(true).truncate(false).read(true).write(true);
-        #[cfg(windows)]
-        std::os::windows::fs::OpenOptionsExt::share_mode(&mut options, 0);
-        let file = options.open(path).ok();
-        // Windows doesn't open it twice; elsewhere it opens, and says so here.
-        file.filter(|file| cfg!(windows) || file.try_lock().is_ok())
+        lock(Path::new(&git))
             .ok_or_else(|| "Another update of Stremio Zen is running in the source folder.".into())
     }
 
@@ -507,15 +504,7 @@ impl Work {
 
     /// Git's answer to something it knows by itself, or its own words when it fails.
     fn git_says(&mut self, args: &[&str]) -> Tried<String> {
-        let mut git = Command::new(self.tools.git.as_deref().unwrap_or(Path::new("git")));
-        git.env("PATH", &self.tools.path)
-            .env("LC_ALL", "C")
-            .current_dir(&self.plan.folder)
-            .stdin(Stdio::null())
-            .args(args);
-        group::hide(&mut git);
-        let out = git
-            .output()
+        let out = ask_git(&self.tools, &self.plan.folder, args)
             .map_err(|error| format!("Git didn't start: {error}."))?;
         let text = |bytes: &[u8]| String::from_utf8_lossy(bytes).trim().to_owned();
         let (said, wrong) = (text(&out.stdout), text(&out.stderr));
@@ -631,6 +620,29 @@ impl Work {
     }
 }
 
+/// Held for as long as something happens in the checkout with the git folder `git`.
+pub(super) fn lock(git: &Path) -> Option<File> {
+    let mut options = OpenOptions::new();
+    options.create(true).truncate(false).read(true).write(true);
+    #[cfg(windows)]
+    std::os::windows::fs::OpenOptionsExt::share_mode(&mut options, 0);
+    let file = options.open(git.join(LOCK)).ok();
+    // Windows doesn't open it twice; elsewhere it opens, and says so here.
+    file.filter(|file| cfg!(windows) || file.try_lock().is_ok())
+}
+
+/// Asks git something it knows by itself.
+pub(super) fn ask_git(tools: &Tools, folder: &Path, args: &[&str]) -> io::Result<Output> {
+    let mut git = Command::new(tools.git.as_deref().unwrap_or(Path::new("git")));
+    git.env("PATH", &tools.path)
+        .env("LC_ALL", "C")
+        .current_dir(folder)
+        .stdin(Stdio::null())
+        .args(args);
+    group::hide(&mut git);
+    git.output()
+}
+
 /// Sends on what `from` says, as it says it, and an empty one at its end.
 fn listen(
     from: Option<impl Read + Send + 'static>,
@@ -653,7 +665,7 @@ fn listen(
 }
 
 /// Tries a few times: a virus scanner can hold a new file for a moment.
-fn patiently<T>(mut act: impl FnMut() -> io::Result<T>) -> io::Result<T> {
+pub(super) fn patiently<T>(mut act: impl FnMut() -> io::Result<T>) -> io::Result<T> {
     for _ in 0..10 {
         if let Ok(done) = act() {
             return Ok(done);

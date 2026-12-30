@@ -177,6 +177,8 @@ try {
         $env:RUSTC_WRAPPER = 'sccache'
         Write-Host 'Using sccache.'
     }
+    # There again once all of it is built. The app goes by that when it clears up after updates.
+    Remove-Item $made -Force -ErrorAction SilentlyContinue
     # Cargo's progress is on stderr, which Windows PowerShell would make errors of: cmd joins the
     # two first.
     Push-Location $repo

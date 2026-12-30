@@ -547,9 +547,7 @@ impl Root {
             Page::Library => self.library.update(cx, |page, cx| page.read(cx)),
             Page::Settings => self.settings.update(cx, |page, _| page.read()),
             Page::Addons => self.addons.update(cx, |page, _| page.read()),
-            Page::Updates => self
-                .updates
-                .update(cx, |page, _| page.updates.find_source()),
+            Page::Updates => self.updates.update(cx, |page, cx| page.read(cx)),
             Page::Calendar => self.calendar.update(cx, |page, _| page.open()),
             _ => {}
         }

@@ -8,9 +8,9 @@ The app updates from source, by a pattern that other desktop apps built on Zen a
 - **Says so** with a dot on the account's button in the title bar, a badge on Updates in its menu, and one toast, never over a film. The Updates page shows the count and what the newest commits say.
 - **Nothing is fetched or built until *Update from source* is pressed.** Then the app does it itself (`crates/app/src/update/`), with no console anywhere: see [In the app](#in-the-app-without-a-terminal).
 - **Builds before replacing.** The `update` profile has its own folder, `target\update`, so the running copy isn't in the linker's way. A build that fails leaves the copy there was, and stays on offer.
-- **Replaces while it runs.** Windows lets a running exe be renamed, not overwritten: the old one becomes `stremio-zen.exe.old`, the new one takes its name, and if that fails the old one comes back. The next start deletes the `.old`.
+- **Replaces while it runs.** Windows lets a running exe be renamed, not overwritten: the old one becomes `stremio-zen.exe.old`, the new one takes its name, and if that fails the old one comes back. The next start deletes the `.old`, and since 0.22.6 also a `.new` that a swap left when it was cut off.
 - **Never restarts by itself.** Once it's in place the page offers *Restart now*, and a toast does on any other page, or when the player is left. Else the new version is there from the next start.
-- **The data folder isn't touched**, apart from `updates.json` with these two settings.
+- **The data folder isn't touched**, apart from `updates.json` with this page's settings and `update.log`, which each update writes anew.
 
 **`main` holds finished versions only** (since 2026-12-24). Work happens on another branch and is pushed there as it goes. `main` moves forward to a commit when that version is finished: its tests pass, it was tried as far as it can be off the PC, and PROGRESS.md says so. Never backwards, and never by force.
 
@@ -48,6 +48,38 @@ Since 0.19.0 closing hands the build on to the icon beside the clock, if that st
 
 **The script stays**, for updating by hand and for versions up to 0.16.1, which start it in a window. Both hold the same lock.
 
+## What an update leaves
+
+A build takes 2.1 GB of the disk (*measured* on Linux, one full build; more once a few updates have built there), in the checkout. Clearing it away was asked for on 2026-12-30. In code: `update/clean.rs`. Since 0.22.6.
+
+**A minute after the new version starts** what it was built from goes, unless *Clear build files after an update* is off. Not while a film plays: then a minute after that at the latest. The price is that the next update builds everything again, as the first did, and the page says so. *Clear now* does it by hand, at any time but during an update.
+
+**What goes** is `target/update` in the checkout and nothing else. Only updates build there, from the app or by the script. It's found by what's in it, not by a note of the update: a build that was begun has no exe in there until it's done, and one that isn't newer than the copy that runs has done its work. So the first start of 0.22.6 clears up after the update that brought it too, though an older version ran that one.
+
+**What an update leaves that failed, was cancelled, or couldn't be put in place, stays**: the next goes on from there. *Clear now* takes that as well.
+
+**What stays, whatever is pressed:**
+
+| | Why |
+| --- | --- |
+| The rest of `target`: `debug`, `release` | Built by hand, by whoever works on the app. The page says how much it is |
+| What Cargo downloaded (`.cargo` in the user's folder) | Every Rust project on the PC uses the same. Cargo itself clears what wasn't used for months |
+| Rust's versions, and sccache's store | The same. `sccache` keeps to a size of its own |
+| `update.log` | One file, written anew by each update |
+
+**It refuses**, and the page says why, when:
+
+- `target` or `target/update` is a link or a junction to somewhere else. Links inside are deleted, not followed.
+- `CARGO_TARGET_DIR` points at that `target`: then other projects build there too. *Not noticed: the same set in Cargo's own `config.toml`.*
+- The copy that runs is in there.
+- Git knows a file in there as part of the source, or can't say.
+- An update runs in the checkout (the same lock), a Cargo builds there (Cargo's own locks), or on Windows any file in there is in use.
+- The folder has none of Cargo's locks, so it isn't Cargo's.
+
+It's renamed first and then deleted. Cut off in between, no half of a build is left to build on, and the next start deletes the rest.
+
+Setups aren't downloaded by the app, so there are none to clear.
+
 ## Where it differs from that pattern
 
 | Theirs | Here | Why |
@@ -58,6 +90,8 @@ Since 0.19.0 closing hands the build on to the icon beside the clock, if that st
 | Needs an installed copy (one in its build folder is refused) | Works for `target\release` too, where `cargo run --release` puts it | It was run that way first |
 
 ## Checked
+
+**0.22.6, clearing up.** Tests with real checkouts and git (`update/clean.rs`): each of the refusals above, one that was cut off, what a failed update leaves, a link in the middle, and builds of one's own beside it. In the app on Linux, with a real build of all of it: 2.1 GB gone a minute after the start, and a made-up `target/release` still there. With the Windows build under Wine, with stand-ins for git and cargo: the update, *Restart now*, the files gone a minute later; and *Clear now* with a program running from in there, which says so and leaves that one file for the next time. *PC:* all of it on real Windows, a junction above all, and what a build takes there.
 
 **0.16.2, in the app.** Tests with real checkouts and git and a stand-in for cargo (`update/build.rs`): the new version in place, nothing new, a build that fails, a cancel that ends what the build had started, uncommitted work, another branch, unpushed commits, the old branch to `main`, a second update at once, and no GitHub. Seen on Linux at 2560 x 1440 and 900 x 700. With the Windows build under Wine, with stand-ins for git and cargo that start others: the update, *Restart now* and the old exe gone after it; a failed build, a full disk and a cancel, each with its words and the copy still whole; closing and killing the app during a build, which leave no process; and no window of any of them in the X server the whole time. *PC:* the real git, rustup and Visual Studio's linker, that no console flashes, and how much of the PC the build leaves.
 

@@ -213,6 +213,12 @@ Each line is something only the PC can tell. Write what you see beside it, or ju
 - [ ] Minimize, maximize and close work by the mouse as before, with snap layouts on maximize. With Narrator on, each says its name.
 - [ ] During an update, the ring in the title bar has a round glow and no square.
 
+**Clearing up after updates** (0.22.6)
+- [ ] A minute after the first start of 0.22.6, `target\update` in the source folder is gone, and *Build files* on the Updates page says there are none. If they're still there, the page or `log.txt` says why.
+- [ ] `target\release` and `target\debug`, if there are any, are still there.
+- [ ] The next update works, and takes about as long as the first.
+- [ ] After an update that failed or was cancelled the files stay, and *Clear now* takes them.
+
 **A window in front of a film** (0.22.5)
 - [ ] While a film plays, open a Chrome window over it, over all of it and over a part, with a video in it too. Go back to the film: it plays, and the blur is behind the controls.
 - [ ] The same in fullscreen, and with the small player.

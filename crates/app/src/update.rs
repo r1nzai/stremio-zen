@@ -5,6 +5,7 @@
 //! question, and the rest waits for the button.
 
 mod build;
+mod clean;
 mod group;
 mod words;
 
@@ -35,6 +36,7 @@ use zen::{
 
 pub use build::{Outcome, Told, close};
 use build::{Plan, Progress, Share, Step, Stop};
+use clean::{Space, What};
 
 use crate::{
     buttons::hint,
@@ -58,6 +60,10 @@ const TICK: Duration = Duration::from_secs(10);
 /// The first look waits until the app has settled, and then there's one an hour.
 const FIRST: Duration = Duration::from_secs(15);
 const EACH: Duration = Duration::from_secs(60 * 60);
+/// A new version has run this long before what it was built from goes.
+const SETTLED: Duration = Duration::from_secs(60);
+/// What a swap that was cut off left is this old. Before, one may still be at it.
+const LEFT: Duration = Duration::from_secs(60 * 60);
 /// So many commits are named; the rest are counted.
 const NAMED: usize = 12;
 
@@ -84,15 +90,23 @@ pub fn started_from(exe: Option<PathBuf>) {
 }
 
 /// Deletes `name.old` and its like, and says whether they're gone. One that still runs can't be.
+/// A `name.new` is there only for a moment, or for good when that was cut off.
 fn remove_old(folder: &Path, name: &str) -> bool {
     let Ok(files) = fs::read_dir(folder) else {
         return true;
     };
-    let old = format!("{name}.old");
+    let (old, new) = (format!("{name}.old"), format!("{name}.new"));
     let mut gone = true;
     for file in files.flatten() {
-        let is_file = file.file_type().is_ok_and(|kind| kind.is_file());
-        if is_file && file.file_name().to_string_lossy().starts_with(&old) {
+        let Ok(about) = file.metadata() else { continue };
+        let is_left = || {
+            let age = about.modified().ok().and_then(|at| at.elapsed().ok());
+            age.is_some_and(|age| age > LEFT)
+        };
+        let called = file.file_name();
+        let called = called.to_string_lossy();
+        let goes = called.starts_with(&old) || called == new && is_left();
+        if about.is_file() && goes {
             gone &= fs::remove_file(file.path()).is_ok();
         }
     }
@@ -147,6 +161,8 @@ pub fn go_on(folder: &Path) -> Option<UnboundedReceiver<Told>> {
 struct Kept {
     /// Whether to look by itself.
     look: bool,
+    /// Whether to clear away what an update was built from.
+    clear: bool,
     /// The checkout, once it was asked for.
     source: Option<PathBuf>,
 }
@@ -155,6 +171,7 @@ impl Default for Kept {
     fn default() -> Self {
         Self {
             look: true,
+            clear: true,
             source: None,
         }
     }
@@ -189,6 +206,49 @@ enum Work {
     Failed(String),
 }
 
+/// What updates left in the checkout.
+#[derive(Default)]
+struct Left {
+    /// As far as it's been looked at.
+    space: Option<Space>,
+    clearing: bool,
+    /// Why it couldn't be cleared.
+    why: Option<String>,
+    look: Option<Task<()>>,
+}
+
+impl Left {
+    fn says(&self) -> String {
+        if self.clearing {
+            return "Clearing them.".into();
+        }
+        let Some(space) = self.space else {
+            return "Working out how much they take.".into();
+        };
+        let ours = match space.ours {
+            0 => "There are none.".into(),
+            bytes => format!("They take {} in target\\update.", amount(bytes)),
+        };
+        let others = (space.others > 0).then(|| {
+            format!(
+                "The other {} in target isn't from updates and stays.",
+                amount(space.others)
+            )
+        });
+        let why = self.why.clone();
+        let says: Vec<String> = [Some(ours), why, others].into_iter().flatten().collect();
+        says.join(" ")
+    }
+}
+
+fn amount(bytes: u64) -> String {
+    match bytes as f64 / 1e9 {
+        size if size < 0.001 => "under 1 MB".into(),
+        size if size < 1.0 => format!("{:.0} MB", size * 1000.0),
+        size => format!("{size:.1} GB"),
+    }
+}
+
 pub struct Updates {
     file: PathBuf,
     kept: Kept,
@@ -207,8 +267,10 @@ pub struct Updates {
     log: PathBuf,
     /// The commits that were last told of in a toast.
     told: usize,
+    left: Left,
     look: Option<Task<()>>,
     round: Option<Task<()>>,
+    clears: Option<Task<()>>,
     scroll: ScrollHandle,
 }
 
@@ -231,8 +293,10 @@ impl Updates {
             now: Look::None,
             work: Work::None,
             told: 0,
+            left: Left::default(),
             look: None,
             round: None,
+            clears: None,
             scroll: ScrollHandle::new(),
         }
     }
@@ -466,6 +530,75 @@ impl UpdatesPage {
                 }
             }
         }));
+        self.updates.clears = Some(cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor().timer(SETTLED).await;
+                // Not while a film plays from the same disk.
+                let waits = this.update(cx, |this, cx| {
+                    let watches = this.shared.now.watch().is_some();
+                    if !watches && this.updates.kept.clear && this.updates.work == Work::None {
+                        this.updates.find_source();
+                        this.clear_left(What::Finished, cx);
+                    }
+                    watches
+                });
+                if !waits.unwrap_or(false) {
+                    return;
+                }
+            }
+        }));
+    }
+
+    /// The page is looked at.
+    pub fn read(&mut self, cx: &mut Context<Self>) {
+        self.updates.find_source();
+        self.look_at_left(cx);
+    }
+
+    /// Works out how much there is to clear.
+    fn look_at_left(&mut self, cx: &Context<Self>) {
+        let Some(folder) = self.updates.source.clone() else {
+            return;
+        };
+        let space = cx.background_spawn(async move { clean::space(&folder) });
+        self.updates.left.look = Some(cx.spawn(async move |this, cx| {
+            let space = space.await;
+            let _ = this.update(cx, |this, cx| {
+                this.updates.left.space = Some(space);
+                cx.notify();
+            });
+        }));
+    }
+
+    fn clear_left(&mut self, what: What, cx: &mut Context<Self>) {
+        let updates = &mut self.updates;
+        let (Some(folder), Some(exe)) = (updates.source.clone(), exe()) else {
+            return;
+        };
+        if updates.left.clearing || updates.runs() {
+            return;
+        }
+        updates.left.clearing = true;
+        updates.left.why = None;
+        cx.notify();
+        let cleared = cx.background_spawn(async move { clean::clear(&folder, exe, what) });
+        cx.spawn(async move |this, cx| {
+            let cleared = cleared.await;
+            match &cleared {
+                Ok(true) => tracing::info!("what updates were built from is cleared away"),
+                Ok(false) => {}
+                Err(why) => tracing::warn!("what updates were built from stays: {why}"),
+            }
+            let _ = this.update(cx, |this, cx| {
+                this.updates.left.clearing = false;
+                this.updates.left.why = cleared.err();
+                if this.shared.now.page() == Page::Updates {
+                    this.look_at_left(cx);
+                }
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     fn look_for_updates(&mut self, window: &Window, cx: &mut Context<Self>) {
@@ -509,7 +642,7 @@ impl UpdatesPage {
     }
 
     pub fn update_from_source(&mut self, window: &Window, cx: &mut Context<Self>) {
-        if self.updates.runs() || self.updates.work == Work::Done {
+        if self.updates.runs() || self.updates.left.clearing || self.updates.work == Work::Done {
             return;
         }
         let Some(exe) = EXE.get().cloned() else {
@@ -586,6 +719,9 @@ impl UpdatesPage {
             Outcome::Failed(why) => Work::Failed(why),
         };
         cx.notify();
+        if self.shared.now.page() == Page::Updates {
+            self.look_at_left(cx);
+        }
         if self.shared.now.page() == Page::Updates && self.shared.now.watch().is_none() {
             return;
         }
@@ -680,7 +816,8 @@ impl UpdatesPage {
                     None => {
                         this.updates.kept.source = Some(folder);
                         this.updates.keep();
-                        this.updates.find_source();
+                        this.updates.left = Left::default();
+                        this.read(cx);
                         this.updates.work = Work::None;
                     }
                 }
@@ -751,6 +888,7 @@ impl HasSheet for UpdatesPage {
         } else if matches!(updates.news, News::Some(..)) || COMMIT.is_empty() {
             again = (!COMMIT.is_empty()).then(look);
             Button::new("update")
+                .disabled(updates.left.clearing)
                 .child("Update from source")
                 .on_click(cx.listener(|this, _, window, cx| this.update_from_source(window, cx)))
         } else {
@@ -841,10 +979,36 @@ impl HasSheet for UpdatesPage {
             .variant(ButtonVariant::Outline)
             .child("Change")
             .on_click(cx.listener(|this, _, window, cx| this.change_source(window, cx)));
-        let settings = vec![
+        let root = cx.entity();
+        let clears = Toggle::new("clear-by-itself")
+            .label("Clear build files after an update")
+            .checked(updates.kept.clear)
+            .on_change(move |on, _, cx| {
+                root.update(cx, |this, cx| {
+                    this.updates.kept.clear = on;
+                    this.updates.keep();
+                    cx.notify();
+                });
+            });
+        let mut settings = vec![
             Setting::new("Check automatically", looks).says("Once an hour, at GitHub."),
             Setting::new("Source folder", change).says(folder),
+            Setting::new("Clear build files after an update", clears).says(
+                "A minute after the new version starts. The next update then builds everything \
+                 again, which takes longer.",
+            ),
         ];
+        if updates.source.is_some() {
+            let left = &updates.left;
+            let none = left.space.is_none_or(|space| space.ours == 0);
+            let clear = Button::new("clear-now")
+                .variant(ButtonVariant::Outline)
+                .loading(left.clearing)
+                .disabled(none || updates.runs())
+                .child("Clear now")
+                .on_click(cx.listener(|this, _, _, cx| this.clear_left(What::Everything, cx)));
+            settings.push(Setting::new("Build files", clear).says(left.says()));
+        }
         let mut blocks = vec![Block::new(150.0, state)];
         blocks.extend(new);
         blocks.push(part("How it updates", settings, cx));
@@ -972,23 +1136,59 @@ mod tests {
     }
 
     #[test]
+    fn says_what_updates_left() {
+        let mut left = Left::default();
+        assert_eq!(left.says(), "Working out how much they take.");
+        left.space = Some(Space::default());
+        assert_eq!(left.says(), "There are none.");
+        left.space = Some(Space {
+            ours: 3_240_000_000,
+            others: 410_000_000,
+        });
+        left.why = Some("Something is being built there right now.".into());
+        assert_eq!(
+            left.says(),
+            "They take 3.2 GB in target\\update. Something is being built there right now. \
+             The other 410 MB in target isn't from updates and stays."
+        );
+    }
+
+    #[test]
+    fn what_was_kept_before_there_was_clearing_still_reads() {
+        let kept: Kept = serde_json::from_str(r#"{"look":false,"source":null}"#).unwrap();
+        assert!(!kept.look && kept.clear);
+    }
+
+    #[test]
     fn only_what_an_update_left_is_deleted() {
         let place = tempfile::tempdir().unwrap();
         let names = [
             "stremio-zen.exe",
             "stremio-zen.exe.old",
             "stremio-zen.exe.old-123",
+            "stremio-zen.exe.new",
             "libmpv-2.dll",
         ];
         for name in names {
             fs::write(place.path().join(name), "").unwrap();
         }
-        assert!(remove_old(place.path(), "stremio-zen.exe"));
-        let mut left: Vec<_> = fs::read_dir(place.path())
-            .unwrap()
-            .map(|file| file.unwrap().file_name().into_string().unwrap())
-            .collect();
-        left.sort();
-        assert_eq!(left, ["libmpv-2.dll", "stremio-zen.exe"]);
+        let left = || {
+            assert!(remove_old(place.path(), "stremio-zen.exe"));
+            let files = fs::read_dir(place.path()).unwrap();
+            let mut names: Vec<_> = files
+                .map(|file| file.unwrap().file_name().into_string().unwrap())
+                .collect();
+            names.sort();
+            names
+        };
+        // The last may be on its way into place.
+        assert_eq!(
+            left(),
+            ["libmpv-2.dll", "stremio-zen.exe", "stremio-zen.exe.new"]
+        );
+        let new = fs::File::create(place.path().join("stremio-zen.exe.new")).unwrap();
+        new.set_modified(std::time::SystemTime::now() - 2 * LEFT)
+            .unwrap();
+        assert_eq!(left(), ["libmpv-2.dll", "stremio-zen.exe"]);
     }
 }

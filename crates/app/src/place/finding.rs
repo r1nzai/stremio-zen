@@ -122,6 +122,14 @@ const HOLDS: &[(Spot, &[Held])] = &[
         &[
             ("Check automatically", "new version update"),
             ("Source folder", "git build"),
+            (
+                "Clear build files after an update",
+                "delete disk space storage cargo",
+            ),
+            (
+                "Build files",
+                "clear delete disk space storage cargo target",
+            ),
         ],
     ),
     (
