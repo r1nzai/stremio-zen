@@ -86,6 +86,8 @@ pub enum Failure {
     Broke,
     /// A few seconds of notice came in the place of the file.
     Notice,
+    /// It stood still, and did so again each time it was started anew.
+    Stuck,
     Other(String),
 }
 
@@ -110,6 +112,9 @@ impl Failure {
             Self::Notice => "A short notice came instead. The debrid service may still have to \
                              cache this release."
                 .into(),
+            Self::Stuck => {
+                "Starting it again didn't help. It goes on from here if you try once more.".into()
+            }
             Self::Other(text) => format!("The player stopped: {text}."),
         }
     }

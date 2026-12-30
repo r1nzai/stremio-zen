@@ -56,7 +56,7 @@ impl Root {
                 self.shared.now.play_next(asked);
             } else {
                 watch.update(cx, |watch, cx| {
-                    watch.play_instead(asked, told, cx);
+                    watch.play_instead(asked, told, window, cx);
                     watch.grow(window, cx);
                 });
             }
@@ -229,7 +229,9 @@ impl Root {
                     page.update(cx, |page, _| page.read_played());
                 }
                 let told = self.told_of(&asked, cx);
-                watch.update(cx, |watch, cx| watch.play_instead(asked, told, cx));
+                watch.update(cx, |watch, cx| {
+                    watch.play_instead(asked, told, window, cx);
+                });
             }
             Err(why) => {
                 // In its corner it closes at its end, and this is all there is to tell it.

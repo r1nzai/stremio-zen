@@ -19,10 +19,10 @@ use windows::{
             Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass},
             WindowsAndMessaging::{
                 CreateWindowExW, DestroyWindow, GA_ROOT, GetAncestor, GetClientRect, GetCursorPos,
-                GetWindowRect, HTCLIENT, HWND_MESSAGE, IsIconic, PostMessageW, SWP_NOACTIVATE,
-                SWP_NOCOPYBITS, SWP_NOZORDER, SetCursor, SetParent, SetWindowPos, WINDOW_EX_STYLE,
-                WM_DESTROY, WM_MOUSEMOVE, WM_NCDESTROY, WM_SETCURSOR, WM_SIZING,
-                WM_WINDOWPOSCHANGED, WMSZ_BOTTOM, WMSZ_BOTTOMLEFT, WMSZ_LEFT, WMSZ_TOP,
+                GetWindowRect, HTCLIENT, HWND_MESSAGE, IsIconic, PostMessageW, SW_HIDE,
+                SWP_NOACTIVATE, SWP_NOCOPYBITS, SWP_NOZORDER, SetCursor, SetParent, SetWindowPos,
+                ShowWindow, WINDOW_EX_STYLE, WM_DESTROY, WM_MOUSEMOVE, WM_NCDESTROY, WM_SETCURSOR,
+                WM_SIZING, WM_WINDOWPOSCHANGED, WMSZ_BOTTOM, WMSZ_BOTTOMLEFT, WMSZ_LEFT, WMSZ_TOP,
                 WMSZ_TOPLEFT, WMSZ_TOPRIGHT, WS_CHILD, WS_CLIPCHILDREN, WS_DISABLED, WS_VISIBLE,
                 WindowFromPoint,
             },
@@ -130,6 +130,34 @@ impl VideoWindow {
             }
             inner.take_hold(app)
         }
+    }
+
+    /// Another in its place, for another mpv, and this one is left. Two mpvs can't be in one: only
+    /// one of them would hear how large it is.
+    pub fn another(self) -> Result<Self> {
+        let Some(app) = self.inner.app.get() else {
+            return Err(windows::core::Error::empty());
+        };
+        let (shape, part) = (self.inner.shape.get(), self.inner.part.get());
+        let no_pointer = self.inner.no_pointer.get();
+        self.leave();
+        let next = Self::within(app.0 as isize)?;
+        next.inner.shape.set(shape);
+        next.inner.no_pointer.set(no_pointer);
+        next.place(part);
+        Ok(next)
+    }
+
+    /// Takes it out of sight and leaves it there, for an mpv that may never end: to destroy it
+    /// would be to wait for that.
+    pub fn leave(self) {
+        self.inner.let_go();
+        // SAFETY: this thread's own window.
+        unsafe {
+            let _ = ShowWindow(self.inner.video, SW_HIDE);
+            let _ = SetParent(self.inner.video, Some(HWND_MESSAGE));
+        }
+        std::mem::forget(self);
     }
 
     /// The picture has another shape now. Only for a window that floats.

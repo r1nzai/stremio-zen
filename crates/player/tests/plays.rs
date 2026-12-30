@@ -307,3 +307,20 @@ fn a_stream_that_breaks_off_hasnt_ended() {
     assert_eq!(state.phase, Phase::Failed(Failure::Broke));
     assert!((3.0..10.0).contains(&state.time), "{}", state.time);
 }
+
+#[test]
+fn says_when_it_goes_on_and_gives_up_for_good() {
+    let Some((mut player, changes)) = player() else {
+        return;
+    };
+    player.load(&test_card(60));
+    until(&player, &changes, "showed", |s| s.phase == Phase::Showing);
+    // Often enough for one that never answers to be found out.
+    for _ in 0..12 {
+        std::thread::sleep(Duration::from_millis(200));
+        assert_eq!(player.check(), None);
+    }
+    player.give_up();
+    until(&player, &changes, "stopped", |s| s.duration.is_none());
+    assert_eq!(player.state().phase, Phase::Failed(Failure::Stuck));
+}

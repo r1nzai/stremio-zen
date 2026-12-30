@@ -18,6 +18,7 @@ Options that matter on Windows (our choices; shell-ng uses the same family):
 | --- | --- | --- |
 | `vo` | `gpu-next,gpu` | Best HDR handling, with a fallback |
 | `gpu-context` | `d3d11` | Hardware decode without copies |
+| `d3d11-sync-interval` | 0 | A frame doesn't wait for the screen ([below](#when-the-picture-stops), 0.22.4) |
 | `hwdec` | `auto-safe` | Falls back to software quietly |
 | `target-colorspace-hint` | `auto` | HDR passthrough on an HDR display |
 | `keep-open` | `yes` | The last frame stays while the next episode loads |
@@ -69,6 +70,29 @@ Known risks, each to be settled on the PC:
 1. Whether Windows still promotes the video to an overlay plane with GPUI's drawing on top (affects power use and HDR).
 2. HDR video under SDR controls: the controls' brightness.
 3. Exclusive features such as variable refresh rate.
+
+## When the picture stops
+
+Reported from the PC on 2026-12-30: with a browser's window opening in front, the film got stuck and the blur behind the controls went away. In code: `player/src/pulse.rs` finds it out, `app/src/watch/anew.rs` does something about it. Since 0.22.4.
+
+**What it was.**
+
+- mpv makes the picture and the blur, GPUI the controls. In both screenshots of it the controls are drawn anew, and the picture under them has no blur: mpv had stopped drawing while GPUI went on. *Confirmed* here, with mpv's drawing thread held still by a debugger: the same picture, the same bar, no blur where it's new.
+- The time stands at the same second in both, to the pixel, with minutes read ahead and nothing paused. mpv's time comes to stand only if its drawing thread doesn't come back; had mpv lost the graphics card, the time would have gone on (*confirmed in mpv's source*: a lost card makes `draw_frame` return at once, for good, and nobody is told but the log).
+- What that thread waits for is most likely Windows taking its frame. mpv presents with an interval of 1, which waits for the screen, and GPUI's own window with 0, which doesn't, and that one went on (*confirmed* in the sources of both). A window in front changes how Windows puts the picture on the screen, and there are many reports of films that freeze there, for every browser, with recent Windows 11 and overlay planes. *Inferred: it can't be shown without real Windows, as Wine has none of that.*
+
+**What's done.**
+
+- mpv doesn't wait for the screen any more (`d3d11-sync-interval=0`), just as GPUI. Windows still shows whole frames only: a flipped picture tears only where that's asked for. mpv times its frames by the sound, so the interval played no part in that. *How smooth it looks is for the PC.*
+- **If it still gets stuck**, it's noticed and another mpv goes on at the same second. Once a second the app looks whether the time moves, unless it's paused or waits for the network, and asks mpv for a sign of life, which needs no picture. 4 looks in a row without a move (8 at the start and after a seek, where it's busy), 8 without a sign, or a word in mpv's log that the card is gone, and mpv counts as stuck.
+- The other mpv has a window of its own in the same place: two in one window don't both hear how large it is (*confirmed in mpv's source, and seen under Wine*). It gets the volume, the speed, the sound track, the subtitles with their timing, and pause as they were. What had been read ahead is fetched again. The old one is told to end and isn't waited for.
+- If it happens again within two minutes, the processor decodes instead of the graphics card. After three in a row it stays: *The picture stopped*, with *Try again*, which starts another.
+- Closing a stuck film waits 2 seconds for mpv and then leaves it behind. Before, the player never closed, and nothing else could be played until the app was restarted. Nothing on the app's main thread asks mpv something and waits for the answer.
+- **The log** says when the app stopped being in front, when mpv got stuck and how, with the second, the decoder and the frames dropped, and what came of it.
+
+*Tried* with mpv's drawing thread held still, on Linux (mpv 0.37) and with the Windows build and the libmpv we ship under Wine: about 5 seconds, and it goes on, with blur and subtitles. Large, small, after a seek, three times in a row, by *Try again*, and closed while it's stuck.
+
+What isn't noticed: a picture that stops while mpv goes on all the same, its time and its sound with it.
 
 ## Glass
 

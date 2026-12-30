@@ -213,6 +213,12 @@ Each line is something only the PC can tell. Write what you see beside it, or ju
 - [ ] Minimize, maximize and close work by the mouse as before, with snap layouts on maximize. With Narrator on, each says its name.
 - [ ] During an update, the ring in the title bar has a round glow and no square.
 
+**A window in front of a film** (0.22.4)
+- [ ] While a film plays, open a Chrome window over it, over all of it and over a part, with a video in it too. Go back to the film: it plays, and the blur is behind the controls.
+- [ ] The same in fullscreen, and with the small player.
+- [ ] It looks as smooth as before, above all when the camera moves sideways.
+- [ ] If the picture stops all the same: it's back within about 5 seconds, at the same second. Then `log.txt` in `%LOCALAPPDATA%\stremio-zen` says *mpv is stuck* and how, which is what's needed to find out more.
+
 **While it loads** (0.22.3)
 - [ ] Board, a title's page, Search and Addons: what stands in turns into the real thing without anything moving. If something still jumps, a screenshot of just before it says which.
 

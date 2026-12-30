@@ -7,6 +7,7 @@
 
 mod about;
 mod acts;
+mod anew;
 mod awake;
 mod bar;
 mod episodes;
@@ -22,7 +23,7 @@ mod tracks;
 mod view;
 
 use std::{
-    path::Path,
+    path::{Path, PathBuf},
     rc::Rc,
     time::{Duration, Instant},
 };
@@ -30,17 +31,25 @@ use std::{
 use bridge::{
     Autoplay, Bridge, Details, Episode, Lead, Moment, Ours, Playback, Title, ToWatch, Watching,
 };
-use futures::{StreamExt, channel::mpsc::unbounded};
+use futures::{
+    StreamExt,
+    channel::{
+        mpsc::{UnboundedReceiver, unbounded},
+        oneshot,
+    },
+    future::{Either, select},
+};
 use gpui::{
     AnyWindowHandle, Context, Entity, EventEmitter, FocusHandle, Pixels, Point, ScrollHandle, Task,
-    Window, WindowBackgroundAppearance, prelude::*,
+    Window, WindowBackgroundAppearance,
 };
-use player::{Library, Media, Options, Phase, Player, Scale, State};
+use player::{Failure, Library, Media, Options, Phase, Player, Scale, State};
 use url::Url;
 use zen::Icon;
 
 pub use self::tracks::audio_languages;
 use self::{
+    anew::Anew,
     glass::Glass,
     outside::Outside,
     side::{Clear, Side},
@@ -65,6 +74,8 @@ const BAR: f32 = 138.0;
 /// A seek that hasn't got there by now went somewhere else.
 const LOST: Duration = Duration::from_secs(20);
 const FADE: Duration = Duration::from_millis(180);
+/// mpv ends in a blink. One that hasn't by now is stuck, and isn't waited for.
+const ENDS: Duration = Duration::from_secs(2);
 
 pub enum Happened {
     /// It went into its corner, and the pages show.
@@ -148,7 +159,8 @@ pub struct Playing {
     player: Player,
     #[cfg(windows)]
     video: player::window::VideoWindow,
-    changes: futures::channel::mpsc::UnboundedReceiver<()>,
+    changes: UnboundedReceiver<()>,
+    folder: PathBuf,
 }
 
 pub struct Watch {
@@ -156,6 +168,9 @@ pub struct Watch {
     player: Option<Player>,
     #[cfg(windows)]
     video: Option<player::window::VideoWindow>,
+    /// The app's, for another mpv.
+    folder: PathBuf,
+    anew: Anew,
     state: State,
     asked: Asked,
     bridge: Bridge,
@@ -241,15 +256,8 @@ impl EventEmitter<Happened> for Watch {}
 impl Watch {
     /// Starts mpv on `media`. Apart from [`Watch::new`], so that what goes wrong can be told.
     pub fn start(media: &Media, folder: &Path, window: &Window) -> Result<Playing, WatchError> {
-        let library = Library::load().map_err(|missing| {
-            tracing::warn!("{missing}; looked in {:?}", missing.looked_in);
-            WatchError(format!(
-                "{missing}. It comes with the official Stremio app; or put it beside this one."
-            ))
-        })?;
         #[cfg(windows)]
-        let video = player::window::VideoWindow::within(handle(window)?)
-            .map_err(|error| WatchError(format!("Its window didn't open: {error}")))?;
+        let video = picture_in(window)?;
         #[cfg(windows)]
         let within = Some(video.handle());
         #[cfg(not(windows))]
@@ -257,25 +265,14 @@ impl Watch {
             let _ = window;
             None
         };
-        let (changed, changes) = unbounded();
-        let options = Options {
-            window: within,
-            glass: Some(folder.join("glass.glsl")),
-            extra: own_options(folder)
-                .into_iter()
-                .chain(extra_options())
-                .collect(),
-        };
-        let player = Player::new(&library, options, move || {
-            let _ = changed.unbounded_send(());
-        })
-        .map_err(|failure| WatchError(failure.reason()))?;
+        let (player, changes) = run(folder, within)?;
         player.load(media);
         Ok(Playing {
             player,
             #[cfg(windows)]
             video,
             changes,
+            folder: folder.to_path_buf(),
         })
     }
 
@@ -296,7 +293,7 @@ impl Watch {
         cx.on_release(|this, _| {
             // The app is going, and mpv mustn't hold it up. Windows takes the rest.
             if let Some(player) = this.player.take() {
-                std::thread::spawn(move || drop(player));
+                drop(end(player));
             }
             #[cfg(windows)]
             std::mem::forget(this.video.take());
@@ -306,21 +303,10 @@ impl Watch {
             player,
             #[cfg(windows)]
             video,
-            mut changes,
+            changes,
+            folder,
         } = playing;
-        let listen = cx.spawn_in(window, async move |this, cx| {
-            while changes.next().await.is_some() {
-                while changes.try_recv().is_ok() {}
-                let went = this.update_in(cx, |this, window, cx| {
-                    this.changed(window, cx);
-                    if this.is_small() { EACH_SMALL } else { EACH }
-                });
-                let Ok(rest) = went else {
-                    return;
-                };
-                cx.background_executor().timer(rest).await;
-            }
-        });
+        let listen = Self::listen(changes, window, cx);
         #[cfg(windows)]
         let panel = Self::hear_media_keys(window, cx);
         #[cfg(not(windows))]
@@ -340,8 +326,11 @@ impl Watch {
         })
         .detach();
         cx.observe_window_activation(window, |this, window, cx| {
+            let active = window.is_window_active();
+            // For the log alone: whether another window was in front when a film got stuck.
+            tracing::info!("in front of the others: {active}");
             // Nobody tells of keys that are let go in another window.
-            if !window.is_window_active() {
+            if !active {
                 this.let_go(cx);
             }
         })
@@ -351,6 +340,8 @@ impl Watch {
             player: Some(player),
             #[cfg(windows)]
             video: Some(video),
+            folder,
+            anew: Anew::default(),
             kept: Some(bridge.watching(asked.keep.clone())),
             told,
             hides_unseen: bridge.read(|model| model.hides_unseen()),
@@ -403,7 +394,25 @@ impl Watch {
             _changes: listen,
         };
         this.look();
+        Self::look_after(window, cx);
         this
+    }
+
+    /// Takes in what mpv tells, as often as it's worth it.
+    fn listen(mut changes: UnboundedReceiver<()>, window: &Window, cx: &Context<Self>) -> Task<()> {
+        cx.spawn_in(window, async move |this, cx| {
+            while changes.next().await.is_some() {
+                while changes.try_recv().is_ok() {}
+                let went = this.update_in(cx, |this, window, cx| {
+                    this.changed(window, cx);
+                    if this.is_small() { EACH_SMALL } else { EACH }
+                });
+                let Ok(rest) = went else {
+                    return;
+                };
+                cx.background_executor().timer(rest).await;
+            }
+        })
     }
 
     #[cfg(windows)]
@@ -452,8 +461,18 @@ impl Watch {
     }
 
     /// Plays something else with the same mpv, large or small as it is.
-    pub fn play_instead(&mut self, asked: Asked, told: Option<Following>, cx: &mut Context<Self>) {
+    pub fn play_instead(
+        &mut self,
+        asked: Asked,
+        told: Option<Following>,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) {
         if self.player.is_none() {
+            return;
+        }
+        // With this mpv nothing would play.
+        if self.state.phase == Phase::Failed(Failure::Stuck) && !self.another_mpv(window, cx) {
             return;
         }
         // The one before is saved before this one begins.
@@ -677,18 +696,62 @@ impl Watch {
         }
         cx.notify();
         // mpv ends on another thread: it waits for its own window, whose parent is this thread's.
-        let ended = cx.background_spawn(async move { drop(player) });
+        let ended = end(player);
         cx.spawn_in(window, async move |this, cx| {
-            ended.await;
+            let late = cx.background_executor().timer(ENDS);
+            let stuck = matches!(select(ended, late).await, Either::Right(_));
+            if stuck {
+                tracing::warn!("mpv doesn't end; it's left behind");
+            }
             let _ = this.update_in(cx, |this, _, cx| {
                 #[cfg(windows)]
-                drop(this.video.take());
+                match this.video.take() {
+                    Some(video) if stuck => video.leave(),
+                    video => drop(video),
+                }
                 this.shut_outside(cx);
                 cx.emit(Happened::Closed);
             });
         })
         .detach();
     }
+}
+
+/// An mpv that draws in the window `within`, and what tells of its changes.
+fn run(
+    folder: &Path,
+    within: Option<isize>,
+) -> Result<(Player, UnboundedReceiver<()>), WatchError> {
+    let library = Library::load().map_err(|missing| {
+        tracing::warn!("{missing}; looked in {:?}", missing.looked_in);
+        WatchError(format!(
+            "{missing}. It comes with the official Stremio app; or put it beside this one."
+        ))
+    })?;
+    let (changed, changes) = unbounded();
+    let options = Options {
+        window: within,
+        glass: Some(folder.join("glass.glsl")),
+        extra: own_options(folder)
+            .into_iter()
+            .chain(extra_options())
+            .collect(),
+    };
+    let player = Player::new(&library, options, move || {
+        let _ = changed.unbounded_send(());
+    })
+    .map_err(|failure| WatchError(failure.reason()))?;
+    Ok((player, changes))
+}
+
+/// Ends mpv on a thread of its own: one that's stuck keeps it for good. Tells when it has.
+fn end(player: Player) -> oneshot::Receiver<()> {
+    let (ended, hears) = oneshot::channel();
+    std::thread::spawn(move || {
+        drop(player);
+        let _ = ended.send(());
+    });
+    hears
 }
 
 /// Tells one release of one film or episode from all others, the next time too: the link won't.
@@ -721,6 +784,13 @@ fn extra_options() -> Vec<(String, String)> {
         .filter_map(|option| option.split_once('='))
         .map(|(name, value)| (name.to_owned(), value.to_owned()))
         .collect()
+}
+
+/// The picture's window, in the app's.
+#[cfg(windows)]
+fn picture_in(window: &Window) -> Result<player::window::VideoWindow, WatchError> {
+    player::window::VideoWindow::within(handle(window)?)
+        .map_err(|error| WatchError(format!("Its window didn't open: {error}")))
 }
 
 #[cfg(windows)]

@@ -13,9 +13,10 @@ use std::{
 use serde::de::DeserializeOwned;
 
 use crate::{
-    Failure, Glass, Library, Phase, State,
+    Failure, Glass, Library, Phase, State, Stuck,
     ffi::{Format, Handle, RawEndFile, RawEvent, RawLog, RawProperty, c, end, event},
     glass,
+    pulse::Pulse,
 };
 
 /// Something to play.
@@ -87,6 +88,8 @@ pub struct Options {
 pub const LOUDEST: f64 = 200.0;
 /// What the answer to making it louder comes back with.
 const LOUDER: u64 = 1;
+/// And what's only asked to see whether there's an answer.
+const PING: u64 = 3;
 
 /// mpv, running. Its commands return at once: what comes of them shows in [`Player::state`].
 pub struct Player {
@@ -95,6 +98,7 @@ pub struct Player {
     events: Option<JoinHandle<()>>,
     /// What somebody's own options tell their own shaders.
     shader_opts: Option<String>,
+    pulse: Pulse,
 }
 
 #[derive(Default)]
@@ -113,6 +117,36 @@ struct Shared {
     size: Option<u64>,
     /// There's a picture or sound.
     restarted: bool,
+    /// [`PING`] was asked, and isn't answered yet.
+    pinged: bool,
+    /// The graphics card is gone for what mpv draws with. mpv doesn't look for it again.
+    card_lost: bool,
+    lines: Lines,
+}
+
+/// How large subtitles are, in a picture 720 high.
+#[derive(Clone, Copy)]
+struct Lines {
+    size: f64,
+    /// Under them.
+    margin: f64,
+}
+
+impl Default for Lines {
+    /// mpv's own.
+    fn default() -> Self {
+        Self {
+            size: 38.0,
+            margin: 34.0,
+        }
+    }
+}
+
+/// What mpv knows of the file, as long as that matters: until it has begun.
+#[derive(Default)]
+struct File {
+    bytes: Option<f64>,
+    seconds: Option<f64>,
 }
 
 impl Shared {
@@ -160,6 +194,8 @@ const OBSERVED: &[(&str, Format)] = &[
     ("hwdec-current", Format::String),
     ("current-vo", Format::String),
     ("frame-drop-count", Format::Int),
+    ("sub-font-size", Format::Double),
+    ("sub-margin-y", Format::Double),
 ];
 
 /// Told only while somebody looks at them: some change with every frame.
@@ -227,6 +263,9 @@ const FOR_THE_SYSTEM: &[(&str, &str)] = &[
     ("gpu-context", "d3d11"),
     // In a window that GPUI draws for, Windows shows a child's picture only this way.
     ("d3d11-flip", "yes"),
+    // Not waiting for the screen with each frame, just as the app doesn't. Where that never comes,
+    // mpv would stand still for good.
+    ("d3d11-sync-interval", "0"),
     ("media-controls", "no"),
 ];
 #[cfg(not(windows))]
@@ -290,6 +329,7 @@ impl Player {
             shared,
             events: Some(events),
             shader_opts: own.next().map(|(_, value)| value),
+            pulse: Pulse::default(),
         })
     }
 
@@ -305,6 +345,38 @@ impl Player {
 
     pub fn state(&self) -> State {
         self.shared.lock().expect("player").state.clone()
+    }
+
+    /// Whether it's stuck and has to be made anew. To be asked once a second.
+    pub fn check(&mut self) -> Option<Stuck> {
+        let (state, answers, lost) = {
+            let mut shared = self.shared.lock().expect("player");
+            let answers = !std::mem::replace(&mut shared.pinged, true);
+            (shared.state.clone(), answers, shared.card_lost)
+        };
+        if answers {
+            // It does nothing, on the thread that does all the others.
+            self.mpv.ask(PING, &["ignore"]);
+        }
+        let stuck = self.pulse.look(&state, answers, lost)?;
+        tracing::warn!(
+            "mpv is stuck ({stuck:?}) at {:.1} s, {:?}{}{}, decoded by {}, {} frames dropped; \
+             it {}",
+            state.time,
+            state.phase,
+            if state.paused { ", paused" } else { "" },
+            if state.has_glass { "" } else { ", no glass" },
+            state.hardware.as_deref().unwrap_or("software"),
+            state.dropped_frames,
+            if answers { "answers" } else { "doesn't answer" },
+        );
+        Some(stuck)
+    }
+
+    /// It has been made anew often enough.
+    pub fn give_up(&self) {
+        self.shared.lock().expect("player").state.phase = Phase::Failed(Failure::Stuck);
+        self.stop();
     }
 
     pub fn load(&self, media: &Media) {
@@ -484,9 +556,9 @@ impl Player {
     pub fn lines_take(&self, lines: u32, size: f64) -> f64 {
         // As they're told: in a picture this high.
         const HIGH: f64 = 720.0;
-        let of = |name, usual| self.mpv.number(name).unwrap_or(usual);
-        let line = of("sub-font-size", 38.0) * size * 1.05;
-        (of("sub-margin-y", 34.0) + f64::from(lines) * line) / HIGH
+        // Not asked now: whoever asks a stuck mpv something waits with it.
+        let told = self.shared.lock().expect("player").lines;
+        (told.margin + f64::from(lines) * told.size * size * 1.05) / HIGH
     }
 
     pub fn set_scale(&self, scale: Scale) {
@@ -630,10 +702,22 @@ impl Mpv {
             if event.id == event::SHUTDOWN {
                 break;
             }
+            // Asked before anything is locked: a stuck mpv doesn't answer, and the app's own thread
+            // mustn't come to wait for that.
+            let loading = shared.lock().expect("player").state.phase == Phase::Loading;
+            let may_begin = matches!(event.id, event::PLAYBACK_RESTART | event::PROPERTY_CHANGE);
+            let file = if loading && may_begin {
+                File {
+                    bytes: self.number("file-size"),
+                    seconds: self.number("duration"),
+                }
+            } else {
+                File::default()
+            };
             let new = {
                 let mut shared = shared.lock().expect("player");
                 let before = shared.state.clone();
-                self.apply(event, &mut shared);
+                self.apply(event, &mut shared, &file);
                 shared.state != before
             };
             if new {
@@ -645,14 +729,13 @@ impl Mpv {
     }
 
     /// Shows what was loaded once it has begun, if that's what was asked for.
-    fn show(&self, shared: &mut Shared) {
+    fn show(&self, shared: &mut Shared, file: &File) {
         if !shared.has_begun() {
             return;
         }
         let notice = shared.size.is_some_and(|size| {
-            let (bytes, seconds) = (self.number("file-size"), self.number("duration"));
-            bytes
-                .zip(seconds)
+            file.bytes
+                .zip(file.seconds)
                 .is_some_and(|(bytes, seconds)| is_a_notice(size, bytes, seconds))
         });
         if notice {
@@ -667,7 +750,7 @@ impl Mpv {
 
     /// Once it's known how long the file is, goes to where it should have started. `timed` when
     /// mpv has just said where it is.
-    fn start_right(&self, shared: &mut Shared, timed: bool) {
+    fn start_right(&self, shared: &mut Shared, timed: bool, file: &File) {
         if !shared.begun {
             return;
         }
@@ -675,7 +758,7 @@ impl Mpv {
         // left near its end would be taken for watched in a shorter file.
         let now = shared.state.duration;
         let asks = timed && now.is_none() && shared.start.is_some();
-        let now = now.or_else(|| asks.then(|| self.number("duration"))?);
+        let now = now.or(file.seconds.filter(|_| asks));
         if let Some(now) = now
             && let Some((start, was)) = shared.start.take()
             && let Some(to) = start_in(start, was, now)
@@ -692,10 +775,10 @@ impl Mpv {
                 .going
                 .filter(|to| (shared.state.time - to).abs() > 3.0);
         }
-        self.show(shared);
+        self.show(shared, file);
     }
 
-    fn apply(&self, event: &RawEvent, shared: &mut Shared) {
+    fn apply(&self, event: &RawEvent, shared: &mut Shared, file: &File) {
         let state = &mut shared.state;
         match event.id {
             event::START_FILE => {
@@ -706,7 +789,7 @@ impl Mpv {
             // Comes after each seek too.
             event::PLAYBACK_RESTART if shared.begun => {
                 shared.restarted = true;
-                self.show(shared);
+                self.show(shared, file);
             }
             event::END_FILE => {
                 // SAFETY: this event's data is an `mpv_event_end_file`, which starts so.
@@ -723,6 +806,7 @@ impl Mpv {
                     _ => {}
                 }
             }
+            event::COMMAND_REPLY if event.reply == PING => shared.pinged = false,
             event::COMMAND_REPLY if event.error < 0 && event.reply == LOUDER => {
                 // Without its limiter, then.
                 if let Some(volume) = shared.louder.take() {
@@ -744,6 +828,7 @@ impl Mpv {
                 if text.starts_with("Failed executing hook") {
                     state.has_glass = false;
                 }
+                shared.card_lost |= text.starts_with("Device lost");
                 tracing::info!("mpv {}: {text}", from.to_string_lossy());
             }
             event::PROPERTY_CHANGE => {
@@ -758,10 +843,16 @@ impl Mpv {
                 match name.unwrap_or_default() {
                     // Its part of a volume that's above what it's told of.
                     "volume" if shared.louder.is_some() => {}
+                    "sub-font-size" => {
+                        shared.lines.size = value.double().unwrap_or(shared.lines.size)
+                    }
+                    "sub-margin-y" => {
+                        shared.lines.margin = value.double().unwrap_or(shared.lines.margin)
+                    }
                     name if event.reply == DETAIL => state.detail(name, value),
                     name => state.set(name, value),
                 }
-                self.start_right(shared, timed);
+                self.start_right(shared, timed, file);
             }
             _ => {}
         }

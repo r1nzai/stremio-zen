@@ -19,9 +19,14 @@ use crate::{
 impl Watch {
     /// What can be done about one that doesn't play, the likeliest to help first.
     fn ways_on(&self, failure: &Failure, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let broke = *failure == Failure::Broke;
+        // It isn't this release that's at fault.
+        let broke = matches!(failure, Failure::Broke | Failure::Stuck);
         let again = Button::new("again")
-            .child(if broke { "Go on" } else { "Try again" })
+            .child(if *failure == Failure::Broke {
+                "Go on"
+            } else {
+                "Try again"
+            })
             .when(!broke, |b| b.variant(ButtonVariant::Outline))
             .on_click(cx.listener(|_, _, _, cx| cx.emit(Happened::Again)));
         let another = Button::new("another")
@@ -35,7 +40,7 @@ impl Watch {
                 }
             }));
         let ways = match failure {
-            Failure::Broke => vec![again, another],
+            Failure::Broke | Failure::Stuck => vec![again, another],
             // The same notice would come again.
             Failure::Notice => vec![another],
             _ => vec![another, again],
@@ -286,15 +291,11 @@ impl Render for Watch {
                             .flex_col()
                             .items_center()
                             .gap(px(16.0))
-                            .child(
-                                div()
-                                    .text(TextSize::Xl)
-                                    .child(if *failure == Failure::Broke {
-                                        "The stream broke off"
-                                    } else {
-                                        "This one doesn't play"
-                                    }),
-                            )
+                            .child(div().text(TextSize::Xl).child(match failure {
+                                Failure::Broke => "The stream broke off",
+                                Failure::Stuck => "The picture stopped",
+                                _ => "This one doesn't play",
+                            }))
                             .child(
                                 div()
                                     .text_color(white().opacity(0.7))

@@ -104,7 +104,7 @@ pub enum Fitting {
     /// Stremio is asked first, which takes a moment and hears the whole film.
     Asking(Instant),
     Listening {
-        ear: Ear,
+        ear: Box<Ear>,
         from: f64,
         /// Seconds.
         heard: f64,
@@ -135,6 +135,8 @@ pub struct Tracks {
     /// Chosen for this film, by itself or by hand.
     settled: bool,
     audio_settled: bool,
+    /// What another mpv has to be told once it has the film: the sound, by its number.
+    again: Option<Option<i64>>,
     /// Opened by hand.
     own: Vec<Variant>,
     files: Vec<File>,
@@ -174,6 +176,7 @@ impl Tracks {
             was_shown: None,
             settled: false,
             audio_settled: false,
+            again: None,
             own: vec![],
             files: vec![],
             fetching: None,
@@ -410,6 +413,13 @@ impl Watch {
         if !matches!(self.state.phase, Phase::Showing) {
             return;
         }
+        if let Some(sound) = self.tracks.again.take() {
+            self.play_sound(sound, cx);
+            if let Some(player) = &self.player {
+                player.set_audio_delay(self.tracks.audio_delay);
+            }
+            self.show(self.tracks.shown.clone(), cx);
+        }
         if !self.tracks.audio_settled {
             self.tracks.audio_settled = true;
             let sounds: Vec<&Track> = self.sounds().collect();
@@ -443,6 +453,16 @@ impl Watch {
                 self.show(best, cx);
             }
         }
+    }
+
+    /// Another mpv plays the same film from here on, with the sound and the subtitles there are.
+    pub(super) fn choose_again(&mut self) {
+        // Unless the one before never got to hear of it.
+        if self.tracks.audio_settled && self.tracks.again.is_none() {
+            let playing = self.sounds().find(|track| track.selected);
+            self.tracks.again = Some(playing.map(|track| track.id));
+        }
+        self.stop_fitting();
     }
 
     /// Reads what core has of subtitles.
@@ -876,7 +896,7 @@ impl Watch {
         match ear {
             Ok(ear) => {
                 self.tracks.fitting = Fitting::Listening {
-                    ear,
+                    ear: Box::new(ear),
                     from,
                     heard: 0.0,
                     looked_at: 0.0,

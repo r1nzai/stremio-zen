@@ -1,6 +1,6 @@
 # Progress
 
-**Phase 1, the spike.** Version 0.22.3. Last updated 2026-12-28.
+**Phase 1, the spike.** Version 0.22.4. Last updated 2026-12-30.
 
 The spike runs on the PC. Seen there in screenshots on 2026-12-24: the window with its own title bar, Board with real addons and posters, Continue Watching, a series with its episodes, and releases from a real AIOStreams. Films have been played there since: the controls, the audio and subtitle menus and the volume work. **Not told yet: how the picture itself behaves**, and everything else in [WINDOWS.md](WINDOWS.md).
 
@@ -130,6 +130,13 @@ Seen working on Linux, with the made-up addons of `tools/demo.py`, unless it say
 | Tooltips on every button without words, an empty Board that says what's really missing, names for the window's own buttons, and panels that end above the subtitles ([design.md](design.md), [player.md](player.md#subtitles-and-audio)) | 0.22.2 |
 | A square behind the update's ring: fixed in Zen 0.59.1, which this version has | 0.22.2 |
 | What stands in while something loads didn't match what came: every page, compared and measured, with one source for the sizes ([design.md](design.md#while-it-loads)) | 0.22.3 |
+| A film got stuck, without its blur, when another program's window opened in front of it: mpv doesn't wait for the screen any more, and one that's stuck all the same is replaced at the same second ([player.md](player.md#when-the-picture-stops)). The cause is likely and not proven, so this one is for the PC | 0.22.4 |
+
+## What the review of 0.22.4 found
+
+- While a film starts, the thread that hears mpv asked it for the length of the file with the player's state locked. An mpv that got stuck just then would have taken the app's window with it. It asks before it locks now, and the panel's room for subtitles is worked out from what mpv has told already.
+- Two mpvs in one window: only the older heard of its size, and the picture was cut off in the small player. Seen under Wine; each has a window of its own.
+- A player closed while mpv was stuck never let go, so that nothing else could be played.
 
 ## What the review of 0.22.3 found
 

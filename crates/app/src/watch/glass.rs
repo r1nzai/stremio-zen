@@ -35,6 +35,11 @@ impl Glass {
     pub(super) fn seen(&self) -> f32 {
         self.fades.borrow_mut().now().0
     }
+
+    /// Another mpv has to be told all of it.
+    pub(super) fn forget(&self) {
+        self.told.take();
+    }
 }
 
 /// The controls come and go with GPUI's own transition. This is where that is now.

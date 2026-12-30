@@ -154,3 +154,55 @@ fn stays_in_its_window() {
         drop(video);
     }
 }
+
+/// Another thread's window in it, as mpv's is, and that thread never answers again.
+#[test]
+fn doesnt_wait_for_one_thats_stuck() {
+    let (done, hears) = std::sync::mpsc::channel();
+    // By itself, or the test would be what's stuck.
+    std::thread::spawn(move || unsafe {
+        let usual = (WS_EX_APPWINDOW, WS_OVERLAPPEDWINDOW);
+        let app = open(w!("app"), usual, [100, 100, 640, 400]);
+        let video = VideoWindow::within(app.0 as isize).unwrap();
+        let (made, is_made) = std::sync::mpsc::channel();
+        let within = video.handle();
+        std::thread::spawn(move || {
+            let style = WS_CHILD | WS_VISIBLE;
+            let parent = Some(HWND(within as *mut _));
+            let how = WS_EX_NOPARENTNOTIFY;
+            let name = w!("STATIC");
+            let picture = CreateWindowExW(
+                how, name, name, style, 0, 0, 64, 64, parent, None, None, None,
+            );
+            made.send(picture.unwrap().0 as isize).unwrap();
+            loop {
+                std::thread::park();
+            }
+        });
+        let picture = HWND(is_made.recv().unwrap() as *mut _);
+        assert_eq!(GetParent(picture).unwrap(), HWND(within as *mut _));
+        let part = Part {
+            x: 40,
+            y: 30,
+            width: 320,
+            height: 180,
+        };
+        video.place(Some(part));
+        let next = video.another().unwrap();
+        assert!(!IsWindowVisible(picture).as_bool());
+        // In the same place, and it hears of the window's size as the one before did.
+        let there = HWND(next.handle() as *mut _);
+        assert!(IsWindowVisible(there).as_bool());
+        assert_eq!(size(there), (320, 180));
+        next.place(None);
+        SetWindowPos(app, None, 0, 0, 800, 600, SWP_NOZORDER).unwrap();
+        assert_eq!(on_screen(there), on_screen(app));
+        drop(next);
+        DestroyWindow(app).unwrap();
+        // It's still there for whoever draws in it.
+        assert!(IsWindow(Some(picture)).as_bool());
+        done.send(()).unwrap();
+    });
+    let went = hears.recv_timeout(std::time::Duration::from_secs(5));
+    assert!(went.is_ok(), "it waited, or failed");
+}
