@@ -133,6 +133,11 @@ Seen working on Linux, with the made-up addons of `tools/demo.py`, unless it say
 | A film got stuck, without its blur, when another program's window opened in front of it: one that's stuck is replaced at the same second ([player.md](player.md#when-the-picture-stops)). It also stopped mpv from waiting for the screen, for a cause that the log didn't bear out | 0.22.4 |
 | The same, after the log of it: the graphics card was held up for seconds, not mpv for good. The glass holds up the sound far less while the picture is slow, Windows is asked to serve the app before others, the card decodes again once it has got over it, and a film that only creeps is noticed. Why the card was held up isn't known; the log says more the next time. *For the PC* | 0.22.5 |
 
+## What the review of 0.22.5 found
+
+- The app's place before others on the graphics card was given back once mpv had ended, up to two seconds after a film was closed. A film opened in between would have lost it. It's given back as closing begins.
+- What a graphics card is asked for the log was asked on the app's main thread, where one that's held up would have held up the window too. It has a thread of its own.
+
 ## What the review of 0.22.4 found
 
 - While a film starts, the thread that hears mpv asked it for the length of the file with the player's state locked. An mpv that got stuck just then would have taken the app's window with it. It asks before it locks now, and the panel's room for subtitles is worked out from what mpv has told already.

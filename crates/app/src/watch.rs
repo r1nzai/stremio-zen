@@ -696,6 +696,9 @@ impl Watch {
         let Some(player) = self.player.take() else {
             return;
         };
+        // Now, and not once mpv has ended: by then the next film may be there.
+        #[cfg(windows)]
+        player::card::first(false);
         self.show_pointer(true);
         self.panel = None;
         if !self.is_small() {
@@ -716,8 +719,6 @@ impl Watch {
                     Some(video) if stuck => video.leave(),
                     video => drop(video),
                 }
-                #[cfg(windows)]
-                player::card::first(false);
                 this.shut_outside(cx);
                 cx.emit(Happened::Closed);
             });
