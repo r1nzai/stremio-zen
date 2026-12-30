@@ -161,7 +161,12 @@ impl Watch {
                     };
                     let mut told = this.glass.told.borrow_mut();
                     let changed = *told != now && !(told.panes.is_empty() && now.panes.is_empty());
-                    if changed && let Some(player) = &this.player {
+                    // The last step of a fade is drawn once that's over.
+                    let fades = || this.glass.fades.borrow_mut().now().1;
+                    if changed
+                        && let Some(player) = &this.player
+                        && !(player.is_slow() && fades())
+                    {
                         player.set_glass(&now);
                         *told = now;
                     }

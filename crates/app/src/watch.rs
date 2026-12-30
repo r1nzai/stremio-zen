@@ -393,6 +393,8 @@ impl Watch {
             was_fullscreen: window.is_fullscreen(),
             _changes: listen,
         };
+        #[cfg(windows)]
+        player::card::first(true);
         this.look();
         Self::look_after(window, cx);
         this
@@ -561,6 +563,11 @@ impl Watch {
             );
             self.linger(cx);
         }
+        // With another film it's asked anyway.
+        if state.phase == Phase::Showing && self.state.phase == Phase::Showing {
+            let (before, now) = (&self.state.hardware, &state.hardware);
+            self.anew.decodes(before.as_deref(), now.as_deref());
+        }
         let over = state.phase == Phase::Ended;
         self.state = state;
         self.keep_shape(cx);
@@ -709,6 +716,8 @@ impl Watch {
                     Some(video) if stuck => video.leave(),
                     video => drop(video),
                 }
+                #[cfg(windows)]
+                player::card::first(false);
                 this.shut_outside(cx);
                 cx.emit(Happened::Closed);
             });

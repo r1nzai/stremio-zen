@@ -1,6 +1,8 @@
 //! mpv as this app uses it. [`Player`] takes commands and tells its [`State`]; on Windows,
 //! [`window::VideoWindow`] is where its picture goes. No interface in here. See `specs/player.md`.
 
+#[cfg(windows)]
+pub mod card;
 mod ffi;
 mod glass;
 mod hear;

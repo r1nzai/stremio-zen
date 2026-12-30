@@ -18,7 +18,7 @@ Options that matter on Windows (our choices; shell-ng uses the same family):
 | --- | --- | --- |
 | `vo` | `gpu-next,gpu` | Best HDR handling, with a fallback |
 | `gpu-context` | `d3d11` | Hardware decode without copies |
-| `d3d11-sync-interval` | 0 | A frame doesn't wait for the screen ([below](#when-the-picture-stops), 0.22.4) |
+| `d3d11-sync-interval` | 0 | A frame doesn't wait for the screen, as a precaution ([below](#when-the-picture-stops), 0.22.4) |
 | `hwdec` | `auto-safe` | Falls back to software quietly |
 | `target-colorspace-hint` | `auto` | HDR passthrough on an HDR display |
 | `keep-open` | `yes` | The last frame stays while the next episode loads |
@@ -73,33 +73,39 @@ Known risks, each to be settled on the PC:
 
 ## When the picture stops
 
-Reported from the PC on 2026-12-30: with a browser's window opening in front, the film got stuck and the blur behind the controls went away. In code: `player/src/pulse.rs` finds it out, `app/src/watch/anew.rs` does something about it. Since 0.22.4.
+Reported from the PC on 2026-12-30: with a browser's window opening in front, the film got stuck and the blur behind the controls went away. In code: `player/src/pulse.rs` finds it out, `player/src/card.rs` asks about the graphics card, `app/src/watch/anew.rs` does something about it. Since 0.22.4; the cause and what follows from it are corrected in 0.22.5.
 
-**What it was.**
+**What it was.** The app's log of that film came after 0.22.4 was out, from a run before it.
 
-- mpv makes the picture and the blur, GPUI the controls. In both screenshots of it the controls are drawn anew, and the picture under them has no blur: mpv had stopped drawing while GPUI went on. *Confirmed* here, with mpv's drawing thread held still by a debugger: the same picture, the same bar, no blur where it's new.
-- The time stands at the same second in both, to the pixel, with minutes read ahead and nothing paused. mpv's time comes to stand only if its drawing thread doesn't come back; had mpv lost the graphics card, the time would have gone on (*confirmed in mpv's source*: a lost card makes `draw_frame` return at once, for good, and nobody is told but the log).
-- What that thread waits for is most likely Windows taking its frame. mpv presents with an interval of 1, which waits for the screen, and GPUI's own window with 0, which doesn't, and that one went on (*confirmed* in the sources of both). A window in front changes how Windows puts the picture on the screen, and there are many reports of films that freeze there, for every browser, with recent Windows 11 and overlay planes. *Inferred: it can't be shown without real Windows, as Wine has none of that.*
+- **The graphics card was held up for seconds on end, and came back by itself.** Twice in that log, both times with the sound dropping out first, then "Failed to begin frame: 0x8000000a" from the decoder. That's `E_PENDING`, by which Windows says that the hardware is busy (*confirmed* in Microsoft's documentation). FFmpeg asks 51 times with a short sleep in between, which is 0.78 s with Windows' usual clock, and the refusals in the log are that far apart (*confirmed* in its source). The first time it was over after about 20 seconds. The second time five refusals came in a row after half a minute, mpv went over to decoding on the processor, and the sound dropped out twice more after that. The decoder alone wasn't it, then.
+- **Everything mpv does stands still meanwhile**: it decodes on the thread that also hears commands and passes on the sound (*confirmed* in its source). It draws the blur as well, so that comes late or not at all, while GPUI's controls go on.
+- **Why the card was held up isn't known.** The log doesn't say. Other programs may take it all, Windows may have taken this app's share of its memory away, or it's Windows' own way of putting windows on the screen, which others report trouble with. 0.22.4 took it for mpv waiting for the screen and called that likely. The log doesn't bear it out: mpv wasn't frozen for good, and the time went on.
+- **One part was ours.** With each step in which the bar comes and goes, the app tells mpv where the glass is, and mpv does nothing else until its picture has taken that in (*confirmed* in its source; of all the app tells it, only this waits). *Measured* under Wine with the libmpv we ship and its drawing thread slowed to three pictures a second: over 20 seconds no gap in the sound with the pointer still, and six with the bar coming and going.
 
 **What's done.**
 
-- mpv doesn't wait for the screen any more (`d3d11-sync-interval=0`), just as GPUI. Windows still shows whole frames only: a flipped picture tears only where that's asked for. mpv times its frames by the sound, so the interval played no part in that. *How smooth it looks is for the PC.*
-- **If it still gets stuck**, it's noticed and another mpv goes on at the same second. Once a second the app looks whether the time moves, unless it's paused or waits for the network, and asks mpv for a sign of life, which needs no picture. 4 looks in a row without a move (8 at the start and after a seek, where it's busy), 8 without a sign, or a word in mpv's log that the card is gone, and mpv counts as stuck.
+- **The glass is told less.** One set of numbers at a time: what's new while mpv is at the last is left out, but for the newest. And when the last took longer than 80 ms, a fade is told only where it ends. *Measured* as above, four runs of 20 seconds each: 20 gaps in the sound before, 8 after. The rest is the one wait that each change needs.
+- **Windows is asked to serve this app's drawing before others'** while a film is open (`D3DKMTSetProcessSchedulingPriorityClass`, one class above the usual, and back when it's closed). The log says whether Windows let it. *PC: whether it does, and whether it helps.*
+- **The graphics card gets another chance.** Once mpv has gone over to the processor, it stays there for the rest of the film. After a minute the app has it try the card again, at the next pause or seek, where it doesn't show.
+- **mpv doesn't wait for the screen** (`d3d11-sync-interval=0`), just as GPUI. That's from 0.22.4 and stays as a precaution, not as the cure. Nothing draws without a limit for it: mpv draws a frame when it's due and when the glass changes, and GPUI had it that way before. *How smooth it looks is for the PC.*
+- **If it still gets stuck**, another mpv goes on at the same second. Once a second the app looks how far the time has come, unless it's paused or waits for the network, and asks mpv for a sign of life, which needs no picture. 10 looks in a row with less than a quarter of what should have played, 15 at the start and after a seek, 15 without a sign, or a word in mpv's log that the card is gone, and mpv counts as stuck. It was 4 and 8 looks without any move at all in 0.22.4: a film that creeps wasn't noticed by that, and one that's only held up would have been started again for nothing, which takes longer than the wait.
 - The other mpv has a window of its own in the same place: two in one window don't both hear how large it is (*confirmed in mpv's source, and seen under Wine*). It gets the volume, the speed, the sound track, the subtitles with their timing, and pause as they were. What had been read ahead is fetched again. The old one is told to end and isn't waited for.
 - If it happens again within two minutes, the processor decodes instead of the graphics card. After three in a row it stays: *The picture stopped*, with *Try again*, which starts another.
-- Closing a stuck film waits 2 seconds for mpv and then leaves it behind. Before, the player never closed, and nothing else could be played until the app was restarted. Nothing on the app's main thread asks mpv something and waits for the answer.
-- **The log** says when the app stopped being in front, when mpv got stuck and how, with the second, the decoder and the frames dropped, and what came of it.
+- Closing a stuck film waits 2 seconds for mpv and then leaves it behind. Nothing on the app's main thread asks mpv something and waits for the answer.
+- **The log** names the graphics cards when a film starts. When a film is held up for two seconds it says so, with the second, the decoder, the frames dropped, whether mpv answers and how much of the card's memory the app has and may have, and later when it goes on and after how long. Also when the app stopped being in front, when mpv got stuck, and what came of it.
 
-*Tried* with mpv's drawing thread held still, on Linux (mpv 0.37) and with the Windows build and the libmpv we ship under Wine: about 5 seconds, and it goes on, with blur and subtitles. Large, small, after a seek, three times in a row, by *Try again*, and closed while it's stuck.
+*Tried* with mpv's drawing thread held still, on Linux (mpv 0.37) and with the Windows build and the libmpv we ship under Wine: about 10 seconds, and it goes on, with blur and subtitles (about 5 in 0.22.4, tried large, small, after a seek, three times in a row, by *Try again*, and closed while it's stuck). Not tried: the card decoding again, as there's no card here that decodes. mpv takes what it's told for that, and goes on where it was sent.
 
 What isn't noticed: a picture that stops while mpv goes on all the same, its time and its sound with it.
+
+**Looked at and left.** A longer sound buffer (`audio-buffer`, 1 s for 0.2) takes the sound over a hold-up: *measured* the same way, with pictures of 0.7 s, seven gaps without and none with it. But a change of speed, and of the volume above 100%, is then heard a second late, every time.
 
 ## Glass
 
 What lies over the picture is glass ([design.md](design.md#glass-over-a-film)), and mpv makes the picture soft behind it. In code: `player/src/glass.rs` and `app/src/watch/glass.rs`. Since 0.19.1, clearer and bent at its edges since 0.20.1.
 
 - **A shader of ours** (`glass.glsl` in the data folder, written by the app) hooks mpv's finished picture (`OUTPUT`). Under up to six panes with round corners it's made a quarter as large, blurred both ways with Zen's 18 px, given stronger colours, and held back where it's bright. Near a pane's edge it's taken from further in and less soft. Subtitles are drawn later and stay sharp.
-- **Where the panes are** goes to it as numbers (`glsl-shader-opts`), only when they change, and as they fade in and out with the controls. Nothing is compiled again for that. Without a pane the shader isn't run (`//!WHEN`).
+- **Where the panes are** goes to it as numbers (`glsl-shader-opts`), only when they change, and as they fade in and out with the controls, one set at a time ([why](#when-the-picture-stops)). Nothing is compiled again for that. Without a pane the shader isn't run (`//!WHEN`).
 - **Only `gpu-next`** takes such numbers. With the older `gpu`, which mpv falls back to, there's no blur and the panes are dark. *Drawn by* in the player's details says which it is, and so does the log. The same if a graphics card doesn't take the shader: mpv says so, and the panes go dark.
 - One's own shaders in `mpv.conf` stay, before ours.
 - **What it costs**, on a processor in place of a graphics card, a 720p film in 2560 x 1440: 18 ms a frame beside 84 ms for the rest of mpv's drawing, where the glass of 0.20.0 took 16. For a wide film 12 ms. Only while something lies over the film, and nothing otherwise. A graphics card does all this many times faster; how fast on the PC isn't measured.

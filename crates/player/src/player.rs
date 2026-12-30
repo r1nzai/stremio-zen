@@ -7,7 +7,7 @@ use std::{
     ptr,
     sync::{Arc, Mutex},
     thread::JoinHandle,
-    time::Instant,
+    time::{Duration, Instant},
 };
 
 use serde::de::DeserializeOwned;
@@ -16,7 +16,7 @@ use crate::{
     Failure, Glass, Library, Phase, State, Stuck,
     ffi::{Format, Handle, RawEndFile, RawEvent, RawLog, RawProperty, c, end, event},
     glass,
-    pulse::Pulse,
+    pulse::{Look as Beat, Pulse},
 };
 
 /// Something to play.
@@ -90,6 +90,8 @@ pub const LOUDEST: f64 = 200.0;
 const LOUDER: u64 = 1;
 /// And what's only asked to see whether there's an answer.
 const PING: u64 = 3;
+/// And the glass's numbers.
+const GLASS: u64 = 4;
 
 /// mpv, running. Its commands return at once: what comes of them shows in [`Player::state`].
 pub struct Player {
@@ -122,7 +124,24 @@ struct Shared {
     /// The graphics card is gone for what mpv draws with. mpv doesn't look for it again.
     card_lost: bool,
     lines: Lines,
+    glass: Told,
 }
+
+/// Numbers for the glass. mpv does nothing else until its picture has taken them in, sound
+/// included, and with a slow card that takes long. So it has one set at a time, and what was new
+/// in between is left out.
+#[derive(Default)]
+struct Told {
+    /// Since when it hasn't taken those it was told last.
+    since: Option<Instant>,
+    /// These are newer.
+    next: Option<String>,
+    /// How long it took with the last.
+    took: Duration,
+}
+
+/// Longer than this and the picture can't follow what moves.
+const SLOW: Duration = Duration::from_millis(80);
 
 /// How large subtitles are, in a picture 720 high.
 #[derive(Clone, Copy)]
@@ -305,6 +324,8 @@ impl Player {
             unsafe { (functions.terminate_destroy)(handle) };
             return Err(Failure::from_code(code, library.error(code)));
         }
+        #[cfg(windows)]
+        crate::card::log_names();
         // SAFETY: mpv copies the level's name.
         unsafe { (functions.request_log_messages)(handle, c("warn").as_ptr()) };
         if let Some(path) = &options.glass {
@@ -340,7 +361,21 @@ impl Player {
             Some(own) => format!("{own},{numbers}"),
             None => numbers,
         };
-        self.mpv.set("glsl-shader-opts", &all);
+        let glass = &mut self.shared.lock().expect("player").glass;
+        if glass.since.is_some() {
+            glass.next = Some(all);
+        } else {
+            glass.since = Some(Instant::now());
+            self.mpv.tell_glass(&all);
+        }
+    }
+
+    /// Whether glass that moves is too much for it now. Each step holds up the sound too, so then
+    /// it's better told only where the glass comes to.
+    pub fn is_slow(&self) -> bool {
+        let glass = &self.shared.lock().expect("player").glass;
+        let waits = glass.since.is_some_and(|since| since.elapsed() > SLOW);
+        waits || glass.took > SLOW
     }
 
     pub fn state(&self) -> State {
@@ -358,10 +393,14 @@ impl Player {
             // It does nothing, on the thread that does all the others.
             self.mpv.ask(PING, &["ignore"]);
         }
-        let stuck = self.pulse.look(&state, answers, lost)?;
+        let (stuck, says) = match self.pulse.look(&state, answers, lost) {
+            Beat::Well => return None,
+            Beat::HeldUp => (None, "the film is held up".into()),
+            Beat::Again(after) => (None, format!("the film goes on after {after} s")),
+            Beat::Stuck(stuck) => (Some(stuck), format!("mpv is stuck ({stuck:?})")),
+        };
         tracing::warn!(
-            "mpv is stuck ({stuck:?}) at {:.1} s, {:?}{}{}, decoded by {}, {} frames dropped; \
-             it {}",
+            "{says}: at {:.1} s, {:?}{}{}, decoded by {}, {} frames dropped; mpv {}",
             state.time,
             state.phase,
             if state.paused { ", paused" } else { "" },
@@ -370,7 +409,9 @@ impl Player {
             state.dropped_frames,
             if answers { "answers" } else { "doesn't answer" },
         );
-        Some(stuck)
+        #[cfg(windows)]
+        crate::card::log_memory();
+        stuck
     }
 
     /// It has been made anew often enough.
@@ -527,6 +568,14 @@ impl Player {
         self.mpv.set("audio-spdif", codecs);
     }
 
+    /// Has the graphics card decode again, after mpv had given up on that. It goes over what it has
+    /// decoded once more, which shows for a moment.
+    pub fn decode_on_card_again(&self) {
+        for hwdec in ["no", "auto-safe"] {
+            self.mpv.set("hwdec", hwdec);
+        }
+    }
+
     pub fn set_look(&self, look: &Look) {
         let see_through = look.behind.len() == 9 && look.behind.ends_with("00");
         let border = if see_through {
@@ -657,6 +706,10 @@ impl Mpv {
         if let Some(path) = path.to_str() {
             self.command(&["change-list", "glsl-shaders", "append", path]);
         }
+    }
+
+    fn tell_glass(&self, numbers: &str) {
+        self.ask(GLASS, &["set", "glsl-shader-opts", numbers]);
     }
 
     /// Queued: they run in this order, and none is waited for.
@@ -807,6 +860,17 @@ impl Mpv {
                 }
             }
             event::COMMAND_REPLY if event.reply == PING => shared.pinged = false,
+            event::COMMAND_REPLY if event.reply == GLASS => {
+                let glass = &mut shared.glass;
+                glass.took = glass
+                    .since
+                    .take()
+                    .map_or(glass.took, |since| since.elapsed());
+                if let Some(newer) = glass.next.take() {
+                    glass.since = Some(Instant::now());
+                    self.tell_glass(&newer);
+                }
+            }
             event::COMMAND_REPLY if event.error < 0 && event.reply == LOUDER => {
                 // Without its limiter, then.
                 if let Some(volume) = shared.louder.take() {

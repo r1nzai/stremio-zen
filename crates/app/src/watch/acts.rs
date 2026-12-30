@@ -167,6 +167,9 @@ impl Watch {
     }
 
     pub fn pause(&mut self, cx: &mut Context<Self>) {
+        if !self.state.paused {
+            self.may_use_the_card();
+        }
         self.with(cx, |player, state| {
             if state.phase == Phase::Ended {
                 player.seek_to(0.0);
@@ -181,6 +184,7 @@ impl Watch {
     /// Goes there. What's asked while it's still on its way elsewhere counts from there.
     pub(super) fn seek_to(&mut self, to: f64, cx: &mut Context<Self>) {
         let to = to.clamp(0.0, self.state.duration.unwrap_or(f64::MAX));
+        self.may_use_the_card();
         self.going_to = Some(GoingTo {
             time: to,
             asked: Instant::now(),

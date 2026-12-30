@@ -1,5 +1,6 @@
 //! An mpv that's stuck is left behind, and another goes on with the film where it stood.
-//! `player::Stuck` says how that's found out, and `specs/player.md` what it comes from.
+//! `player::Stuck` says how that's found out, and `specs/player.md` what it comes from. Here's also
+//! when the graphics card is asked to decode again, once mpv has given up on it.
 
 use std::time::{Duration, Instant};
 
@@ -14,6 +15,8 @@ const LOOKS: Duration = Duration::from_secs(1);
 const TRIES: u32 = 3;
 /// One that has played this long since isn't the same trouble any more.
 const WELL: Duration = Duration::from_secs(120);
+/// The card has had this long to get over it.
+const RESTED: Duration = Duration::from_secs(60);
 
 /// What was done about it so far.
 #[derive(Default)]
@@ -21,6 +24,8 @@ pub(super) struct Anew {
     /// How often in a row, and when last.
     tries: u32,
     last: Option<Instant>,
+    /// Since then the processor decodes, though the card was to.
+    fell_back: Option<Instant>,
 }
 
 /// What to do about one that's stuck.
@@ -33,6 +38,15 @@ enum Next {
 }
 
 impl Anew {
+    /// What decoded until now and what does from now on.
+    pub(super) fn decodes(&mut self, before: Option<&str>, now: Option<&str>) {
+        if now.is_some() {
+            self.fell_back = None;
+        } else if before.is_some() {
+            self.fell_back = Some(Instant::now());
+        }
+    }
+
     fn next(&mut self, now: Instant) -> Next {
         if self.last.is_none_or(|last| now - last > WELL) {
             self.tries = 0;
@@ -52,6 +66,18 @@ impl Anew {
 }
 
 impl Watch {
+    /// At a moment that nobody sees it by: a seek, or a pause.
+    pub(super) fn may_use_the_card(&mut self) {
+        let rested = |since: &mut Instant| since.elapsed() > RESTED;
+        if self.playback.hardware
+            && self.anew.fell_back.take_if(rested).is_some()
+            && let Some(player) = &self.player
+        {
+            tracing::info!("the graphics card may decode again");
+            player.decode_on_card_again();
+        }
+    }
+
     /// Looks once a second whether mpv goes on, for as long as there is one.
     pub(super) fn look_after(window: &Window, cx: &Context<Self>) {
         cx.spawn_in(window, async move |this, cx| {
@@ -96,6 +122,7 @@ impl Watch {
         if next == Next::Plainly {
             player.set_decoding(false, self.playback.passthrough);
         }
+        self.anew.fell_back = None;
         tracing::info!("another mpv goes on ({next:?})");
         // Until it says so itself.
         self.state = State {
@@ -177,5 +204,21 @@ mod tests {
         assert_eq!(anew.next(after(9030)), Next::GiveUp);
         // By hand.
         assert_eq!(anew.next(after(9040)), Next::Again);
+    }
+
+    #[test]
+    fn knows_when_the_card_gave_up() {
+        let mut anew = Anew::default();
+        // A film that it never decoded.
+        anew.decodes(None, None);
+        assert!(anew.fell_back.is_none());
+        anew.decodes(Some("d3d11va"), None);
+        let since = anew.fell_back;
+        assert!(since.is_some());
+        // Later news doesn't count anew.
+        anew.decodes(None, None);
+        assert_eq!(anew.fell_back, since);
+        anew.decodes(None, Some("d3d11va"));
+        assert!(anew.fell_back.is_none());
     }
 }

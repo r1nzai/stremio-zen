@@ -208,6 +208,8 @@ fn goes_back_after_all_of_the_file_came() {
     });
     until(&player, &changes, "played near the end", |s| s.time > 57.2);
     for to in [2.0, 58.0, 30.0] {
+        // This goes back to where it was, but where to is said after it.
+        player.decode_on_card_again();
         player.seek_to(to);
         until(&player, &changes, "went on from there", |s| {
             s.phase == Phase::Showing && (to + 0.1..to + 1.5).contains(&s.time)
@@ -315,9 +317,8 @@ fn says_when_it_goes_on_and_gives_up_for_good() {
     };
     player.load(&test_card(60));
     until(&player, &changes, "showed", |s| s.phase == Phase::Showing);
-    // Often enough for one that never answers to be found out.
-    for _ in 0..12 {
-        std::thread::sleep(Duration::from_millis(200));
+    for _ in 0..4 {
+        std::thread::sleep(Duration::from_secs(1));
         assert_eq!(player.check(), None);
     }
     player.give_up();
