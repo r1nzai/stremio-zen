@@ -134,6 +134,10 @@ Seen working on Linux, with the made-up addons of `tools/demo.py`, unless it say
 | The same, after the log of it: the graphics card was held up for seconds, not mpv for good. The glass holds up the sound far less while the picture is slow, Windows is asked to serve the app before others, the card decodes again once it has got over it, and a film that only creeps is noticed. Why the card was held up isn't known; the log says more the next time. *For the PC* | 0.22.5 |
 | Updates don't pile up gigabytes: what one was built from is cleared a minute after the new version starts, with a switch and *Clear now* on the Updates page ([updates.md](updates.md#what-an-update-leaves)) | 0.22.6 |
 
+## What the review of 0.22.6 found
+
+- Another source folder could be chosen while the first was being cleared, and what came of that would have been said of the new one. *Change* waits for it.
+
 ## What the review of 0.22.5 found
 
 - The app's place before others on the graphics card was given back once mpv had ended, up to two seconds after a film was closed. A film opened in between would have lost it. It's given back as closing begins.

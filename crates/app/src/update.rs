@@ -977,6 +977,8 @@ impl HasSheet for UpdatesPage {
             });
         let change = Button::new("source")
             .variant(ButtonVariant::Outline)
+            // What comes of clearing is about the folder that's shown.
+            .disabled(updates.left.clearing)
             .child("Change")
             .on_click(cx.listener(|this, _, window, cx| this.change_source(window, cx)));
         let root = cx.entity();
