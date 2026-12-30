@@ -1,6 +1,6 @@
 # Progress
 
-**Phase 1, the spike.** Version 0.22.6. Last updated 2026-12-30.
+**Phase 1, the spike.** Version 0.22.7. Last updated 2026-12-30.
 
 The spike runs on the PC. Seen there in screenshots on 2026-12-24: the window with its own title bar, Board with real addons and posters, Continue Watching, a series with its episodes, and releases from a real AIOStreams. Films have been played there since: the controls, the audio and subtitle menus and the volume work. **Not told yet: how the picture itself behaves**, and everything else in [WINDOWS.md](WINDOWS.md).
 
@@ -85,7 +85,7 @@ Seen working on Linux, with the made-up addons of `tools/demo.py`, unless it say
 | Trakt through the link in the Stremio account, with nothing to set up: it's used as it is ([trakt.md](trakt.md#through-the-stremio-account)) | 0.16.0 |
 | Addons, and most pages of Settings, were hard to read and badly laid out: one layout for all of them ([design.md](design.md#settings-and-the-like)) | 0.16.0 |
 | Nothing about the trouble with Local Files ([addons.md](addons.md)). 0.16.0 claimed it and still showed it on a title's releases | 0.16.1 |
-| The app shows in docks while it's open, and not as an empty window in Alt+Tab: one window without an owner, and stills of the film ([player.md](player.md#as-other-programs-see-it)). *The PC has the last word* | 0.16.0 |
+| The app shows in docks while it's open, and not as an empty window in Alt+Tab: one window without an owner, and stills of the film ([player.md](player.md#as-other-programs-see-it)). Seen in a dock on the PC | 0.16.0 |
 | The video and the app change together on minimizing, maximizing and resizing: both at once now, while something plays ([player.md](player.md#moving-together)) | 0.16.0 |
 | Found on the way: at 2560 x 1440 the Calendar left a third of the window empty | 0.16.0 |
 | Updates with a progress bar in the app, and no terminal: the app updates itself, with a bar, a ring on other pages, Cancel, and the reason when it fails ([updates.md](updates.md#in-the-app-without-a-terminal)). The update *to* this version is still started by the one before, with its terminal | 0.16.2 |
@@ -133,6 +133,10 @@ Seen working on Linux, with the made-up addons of `tools/demo.py`, unless it say
 | A film got stuck, without its blur, when another program's window opened in front of it: one that's stuck is replaced at the same second ([player.md](player.md#when-the-picture-stops)). It also stopped mpv from waiting for the screen, for a cause that the log didn't bear out | 0.22.4 |
 | The same, after the log of it: the graphics card was held up for seconds, not mpv for good. The glass holds up the sound far less while the picture is slow, Windows is asked to serve the app before others, the card decodes again once it has got over it, and a film that only creeps is noticed. Why the card was held up isn't known; the log says more the next time. *For the PC* | 0.22.5 |
 | Updates don't pile up gigabytes: what one was built from is cleared a minute after the new version starts, with a switch and *Clear now* on the Updates page ([updates.md](updates.md#what-an-update-leaves)) | 0.22.6 |
+| The whole bar with Zen's light, not only its coloured parts: it runs along the edge near the pointer again, on the bar and on every other pane over a film ([design.md](design.md#glass-over-a-film)) | 0.22.7 |
+| The blur over episodes that aren't watched was blocky: a real one now ([design.md](design.md)) | 0.22.7 |
+| Found in a review by someone who hadn't written the code: a new version that crashes as it opens left no way back. The last one comes back by itself now ([updates.md](updates.md#a-new-version-that-wont-open)) | 0.22.7 |
+| The timeline and the volume should grow smoothly under the pointer. They grow in whole pixels, 6, 8 and 10: Zen's to change ([Zen gaps](#zen-gaps)) | Zen |
 
 ## What the review of 0.22.6 found
 
@@ -340,6 +344,8 @@ General parts the app needs that Zen for GPUI v0.59.1 doesn't export. They're ma
 - `CodeInput` can't hide what's typed, for a PIN. Here it shows, as nothing else can take four digits one by one.
 - A row of a `SortableList` that's dragged goes out of sight once its own place has scrolled out of the list's view, while the gap for it still shows: it's painted from there and cut off. Here since lists scroll in their cards, 0.19.1.
 - `Skeleton`, `Card` and the rest have glass for a page. Over what another window draws they can't blur; here mpv does ([player.md](player.md#glass)).
+- `glow_edge` lights an element's border, and can't be had without one. Glass over a film has none, so here a border that can't be seen lies round it (`watch/glass.rs`).
+- A slider's track grows in steps: its edges are laid on whole pixels, so at 100% it's 6, then 8, then 10 px, about 50 and 125 ms after the pointer comes (*measured*, the same with the film paused; no frame was left out). At 125% there are three steps too, at 150% four or five (*by sums*).
 - Icons: link, a circled minus for *Mark as unwatched*, home, window minimize, maximize and restore, fullscreen, subtitles, person, a filled bookmark, a compass, a puzzle piece.
 - `Backdrop` drifts six times a second for as long as the window is open, and each step draws the whole window again. It could rest while the window isn't the active one. (Without a graphics card, as on the Linux machine, that's a whole processor core; with one it should hardly show. M12 will tell.)
 - `Carousel` slides, and can't fade. Here `spotlight.rs` leaves its slides empty and fades what's over them.

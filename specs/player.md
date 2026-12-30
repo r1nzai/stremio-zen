@@ -63,7 +63,7 @@ What else there was to choose from: mpv's swapchain as a layer in GPUI's own tre
 
 The app has to show in docks while it's open, and in Alt+Tab with a picture (2026-12-24: it was missing in one and empty in the other). It's one ordinary window whatever plays: class `GPUI::Window`, "Stremio Zen", no owner, `WS_EX_APPWINDOW`. App ID: none set, on the process or the shortcuts, so Windows goes by the program's path for both. With the film in it, its small picture in Alt+Tab, the taskbar and a dock is Windows' own again, and moves. *PC.*
 
-If a dock leaves it out all the same, it does so by a rule of its own: the extended style is `00040100`, on Windows also `WS_EX_NOREDIRECTIONBITMAP`, as GPUI makes it (*confirmed in its source*).
+Seen on the PC: a dock lists it (told on 2026-12-30).
 
 Known risks, each to be settled on the PC:
 

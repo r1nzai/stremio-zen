@@ -59,10 +59,11 @@ Where it still differs, and why:
 
 Asked for on 2026-12-26: the player's bar more modern, of glass and with a glow, by Zen's rules. Built in 0.19.1. On a real film the tint hid nearly all of it, and on a wide film there was only black behind it, so on 2026-12-27 a clearer one was picked from two drawings, and built in 0.20.1.
 
-- **The bar** is a pane, Zen's `Card`, 20 px from the edges and 1240 px wide at most: where it is along the top, and under that the volume, the ways through the film around a play button of Zen's first kind, and what's chosen. Its edge lights up near the pointer, as every card's does.
+- **The bar** is a pane, Zen's `Card`, 20 px from the edges and 1240 px wide at most: where it is along the top, and under that the volume, the ways through the film around a play button of Zen's first kind, and what's chosen. Its edge lights up near the pointer, as every card's does (gone from 0.20.1 to 0.22.6).
 - **The glass** (`look.rs`, `watch/glass.rs`): the film behind it soft by Zen's 18 px, its colours a little stronger and what's bright held back, under a grey tint of 30%. A white film becomes a grey of 35%, on which words can be read; a dark one keeps nearly all its light.
 - **It bends the film** within 14 px of its edge, as thick glass with a round edge does: there the film is taken from up to 24 px further in, and is nearly sharp and a little brighter. A line of light runs round it, brighter above.
 - **The coloured parts light it** (`watch/light.rs`): the play button, and what's filled of the timeline and the volume, each with a soft light in Zen's glow colour that moves with it, also while it's dragged. Kept faint: no neon, no coloured edge and no colour fringes, which were turned down in a drawing.
+- **The edge near the pointer lights up too**, on every pane: Zen's own `glow_edge`, with its strength and the theme's glow, on the line of light that runs round the glass. Zen draws that light in a border, and clear glass had lost its border. None is drawn once the controls are gone. Measured on Linux with a film playing: 1 to 3% more work while the pointer moves over the bar, none that shows while it's hidden.
 - **It shows only what's really behind it.** Beside a wide film that's black, so there the glass is dark, with the light on its edge and that of its coloured parts. Where the film ends under the bar, it goes over into the dark within 36 px. 0.20.1 had mpv put the film there, enlarged and soft: a bright window showed in the bar beside where it was in the film, and looked like a fault. Any piece of the film there would, with black between it and the film.
 - **The panels, *Up next*, *Skip intro*, the small player's buttons and picture in picture's** are of the same glass.
 - **Words**: Zen's grey can't be read on it over a white film, so what lies on it has a theme of its own (Zen's `Themed`) in which that grey is lighter. The app's own words there take `quiet` from `look.rs`.
@@ -190,7 +191,7 @@ Two panes side by side, each scrolling by itself, in a window from 1000 px wide:
 - **What it's about**, three lines; *More* has all of it, with everybody, awards, the country and the links.
 - Episodes: still, number and name, two lines of what happens, date. One that isn't out yet is dimmed. Double click plays. Each has a tick to mark it as watched ([browse.md](browse.md#right-click)). A begun one says how much is left.
 - **Finding an episode** (0.18.0): by name, number, "s2e30" or day, over all seasons. *Go to S2 E30* is there when the one to go on with isn't in view.
-- **What isn't watched yet can be blurred**, its picture alone (Settings, Playback).
+- **What isn't watched yet can be blurred**, its picture alone (Settings, Playback). It's blurred once, as it's decoded, by a ninth of its height, and the small result is stretched (`art.rs`). Until 0.22.6 it was only decoded at a sixteenth of its size, which showed as blocks.
 - **A series whose addon tells of no episodes** has two numbers to set, season and episode, and the releases for them.
 
 ### Cast and crew

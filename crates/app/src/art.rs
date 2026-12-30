@@ -24,6 +24,11 @@ const IN_USE: Duration = Duration::from_secs(3);
 /// Not shown for this long, it isn't fetched or decoded when its turn comes.
 const PASSED: Duration = Duration::from_secs(1);
 const FADE: f32 = 0.18;
+/// How high a blurred one is. It's stretched to where it's shown, and nothing in it is so small that
+/// this can be seen.
+const SOFT: u32 = 48;
+/// How far it's blurred, as a share of its height: no face is left, and no word.
+const BLUR: f32 = 1.0 / 9.0;
 /// Larger than any poster or backdrop.
 const LARGEST: usize = 40 << 20;
 /// One that couldn't be had is asked for again after this long, then after twice as long, and so on
@@ -45,8 +50,17 @@ struct Key {
     /// Device pixels.
     width: u32,
     height: u32,
-    /// All of it, and not cut to that shape.
-    whole: bool,
+    form: Form,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+enum Form {
+    /// Cut to that shape.
+    Cut,
+    /// All of it, as large as fits.
+    Whole,
+    /// Cut to that shape, and blurred.
+    Soft,
 }
 
 struct Picture {
@@ -142,7 +156,7 @@ impl Art {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> Look {
-        self.get_as(link, size, false, window, cx)
+        self.get_as(link, size, Form::Cut, window, cx)
     }
 
     /// All of it, as large as fits into `size`.
@@ -153,23 +167,38 @@ impl Art {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> Look {
-        self.get_as(link, size, true, window, cx)
+        self.get_as(link, size, Form::Whole, window, cx)
+    }
+
+    /// Too blurred to give anything away. The same one serves every size of that shape.
+    pub fn get_soft(
+        &mut self,
+        link: &Url,
+        size: Size<Pixels>,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Look {
+        self.get_as(link, size, Form::Soft, window, cx)
     }
 
     fn get_as(
         &mut self,
         link: &Url,
         size: Size<Pixels>,
-        whole: bool,
+        form: Form,
         window: &Window,
         cx: &mut Context<Self>,
     ) -> Look {
-        let device = |length: Pixels| (f32::from(length) * window.scale_factor()).ceil() as u32;
+        let dots = match form {
+            Form::Soft => SOFT as f32 / f32::from(size.height),
+            Form::Cut | Form::Whole => window.scale_factor(),
+        };
+        let device = |length: Pixels| (f32::from(length) * dots).ceil() as u32;
         let key = Key {
             link: link.clone(),
             width: device(size.width).max(1),
             height: device(size.height).max(1),
-            whole,
+            form,
         };
         if let Some(picture) = self.pictures.get_mut(&key) {
             picture.used.again();
@@ -338,8 +367,8 @@ impl Loader {
         if passed() {
             return None;
         }
-        let (width, height, whole) = (key.width, key.height, key.whole);
-        let decoding = move || decode(&bytes, width, height, whole);
+        let (width, height, form) = (key.width, key.height, key.form);
+        let decoding = move || decode(&bytes, width, height, form);
         let frame = self.tokio.spawn_blocking(decoding).await.ok().flatten();
         if frame.is_none() {
             // Not a picture, or not all of one: the next time it comes from its server again.
@@ -355,17 +384,21 @@ impl Loader {
     }
 }
 
-/// Cut to fill `width` by `height`, the middle kept, and no larger than it is; or the `whole`
+/// Cut to fill `width` by `height`, the middle kept, and no larger than it is; or the whole
 /// picture, as large as fits.
-fn decode(bytes: &[u8], width: u32, height: u32, whole: bool) -> Option<ImageFrame> {
+fn decode(bytes: &[u8], width: u32, height: u32, form: Form) -> Option<ImageFrame> {
     let picture = image::load_from_memory(bytes).ok()?;
     let filter = image::imageops::FilterType::CatmullRom;
-    let picture = if !whole {
-        cut(&picture, width, height, filter)
-    } else if picture.width() > width || picture.height() > height {
-        picture.resize(width, height, filter)
-    } else {
-        picture
+    let picture = match form {
+        Form::Cut => cut(&picture, width, height, filter),
+        Form::Soft => {
+            let small = cut(&picture, width, height, filter);
+            small.blur(small.height() as f32 * BLUR)
+        }
+        Form::Whole if picture.width() > width || picture.height() > height => {
+            picture.resize(width, height, filter)
+        }
+        Form::Whole => picture,
     };
     let mut pixels = picture.into_rgba8();
     for pixel in pixels.as_chunks_mut::<4>().0 {
@@ -429,19 +462,44 @@ mod tests {
     #[test]
     fn decodes_to_the_size_shown_and_never_larger() {
         let size = |bytes: &[u8], w, h| {
-            let size = decode(bytes, w, h, false).unwrap().size();
+            let size = decode(bytes, w, h, Form::Cut).unwrap().size();
             (size.width.0, size.height.0)
         };
         assert_eq!(size(&png(600, 900), 168, 252), (168, 252));
         assert_eq!(size(&png(900, 900), 168, 252), (168, 252));
         // A small one keeps its pixels, in the shape asked for.
         assert_eq!(size(&png(84, 126), 168, 252), (84, 126));
-        let whole = |w, h| decode(&png(800, 310), w, h, true).unwrap().size();
+        let whole = |w, h| decode(&png(800, 310), w, h, Form::Whole).unwrap().size();
         assert_eq!(whole(400, 100).height.0, 100);
         assert_eq!(whole(1000, 400).width.0, 800);
-        assert!(decode(b"<html>", 10, 10, false).is_none());
-        let frame = decode(&png(2, 2), 2, 2, false).unwrap();
+        assert!(decode(b"<html>", 10, 10, Form::Cut).is_none());
+        let frame = decode(&png(2, 2), 2, 2, Form::Cut).unwrap();
         assert_eq!(&frame.as_bytes()[..4], [50, 100, 200, 255]);
+    }
+
+    #[test]
+    fn a_soft_one_has_no_edges_left() {
+        // Black and white in stripes as wide as an eye in a still, and black beside white.
+        let striped = |x: u32| if x < 320 { x / 20 % 2 } else { x / 480 };
+        let drawn =
+            image::RgbImage::from_fn(640, 360, |x, _| image::Rgb([striped(x) as u8 * 255; 3]));
+        let mut file = std::io::Cursor::new(vec![]);
+        drawn.write_to(&mut file, image::ImageFormat::Png).unwrap();
+        let frame = decode(&file.into_inner(), 86, 48, Form::Soft).unwrap();
+        let row: Vec<i32> = frame
+            .as_bytes()
+            .chunks(4)
+            .take(86)
+            .map(|p| p[0].into())
+            .collect();
+        let stripes = &row[10..30];
+        let (low, high) = (stripes.iter().min().unwrap(), stripes.iter().max().unwrap());
+        assert!(high - low < 12, "{row:?}");
+        assert!(
+            row.windows(2).all(|two| (two[0] - two[1]).abs() < 24),
+            "{row:?}"
+        );
+        assert!(row[85] > 200 && row[50] < 40, "{row:?}");
     }
 
     #[test]
@@ -466,7 +524,7 @@ mod tests {
             link: "http://127.0.0.1:9/poster.png".parse().unwrap(),
             width: 10,
             height: 10,
-            whole: false,
+            form: Form::Cut,
         };
         let mut hasher = DefaultHasher::new();
         key.link.hash(&mut hasher);

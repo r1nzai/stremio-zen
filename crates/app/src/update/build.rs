@@ -675,20 +675,22 @@ pub(super) fn patiently<T>(mut act: impl FnMut() -> io::Result<T>) -> io::Result
     act()
 }
 
-fn beside(exe: &Path, end: &str) -> PathBuf {
+pub(super) fn beside(exe: &Path, end: &str) -> PathBuf {
     let mut name = exe.as_os_str().to_owned();
     name.push(end);
     name.into()
 }
 
 /// Puts `made` where `exe` is. It can run: Windows lets a running exe be renamed. The old one stays
-/// beside it as `.old`, which the app deletes from its next start, and comes back if this fails.
+/// beside it as `.old` until the new one has shown that it opens (`trial.rs`), and comes back if
+/// this fails.
 fn swap_in(made: &Path, exe: &Path) -> Tried<()> {
     let new = beside(exe, ".new");
     let copied = fs::copy(made, &new).and_then(|_| {
         // Looked at, not taken from the copy's own answer: that isn't the same everywhere.
         match fs::metadata(made)?.len() == fs::metadata(&new)?.len() {
-            true => Ok(()),
+            // On the disk before it gets its name, or a power cut leaves an empty file with it.
+            true => fs::OpenOptions::new().write(true).open(&new)?.sync_all(),
             false => Err(io::Error::other("only a part of it was written")),
         }
     });
@@ -699,8 +701,8 @@ fn swap_in(made: &Path, exe: &Path) -> Tried<()> {
         ));
     }
     let mut old = beside(exe, ".old");
-    // Still in use when an earlier update hasn't been restarted into.
-    if old.exists() && fs::remove_file(&old).is_err() {
+    // Then `exe` hasn't shown yet that it opens, and that one has: it's the one to go back to.
+    if old.exists() {
         let now = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH);
         let now = now.unwrap_or_default().as_millis();
         old = beside(exe, &format!(".old-{now}"));
@@ -846,6 +848,19 @@ echo "new $(git rev-parse HEAD)" > target/update/stremio-zen
             Outcome::Failed(why) => why,
             other => panic!("{other:?}"),
         }
+    }
+
+    #[test]
+    fn the_last_version_that_opened_stays_the_one_to_go_back_to() {
+        let place = tempfile::tempdir().unwrap();
+        let at = |name: &str| place.path().join(name);
+        fs::write(at("zen"), "1").unwrap();
+        for made in ["2", "3"] {
+            fs::write(at("made"), made).unwrap();
+            swap_in(&at("made"), &at("zen")).unwrap();
+            assert_eq!(fs::read_to_string(at("zen")).unwrap(), made);
+        }
+        assert_eq!(fs::read_to_string(at("zen.old")).unwrap(), "1");
     }
 
     #[test]

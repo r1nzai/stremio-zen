@@ -7,7 +7,8 @@
 #   powershell -ExecutionPolicy Bypass -File tools\update-from-source.ps1 -Exe target\release\stremio-zen.exe
 #
 # -Exe    the copy to update. It can be running: Windows lets a running exe be renamed, so the old
-#         one becomes stremio-zen.exe.old, and the app deletes that once the new one has started.
+#         one becomes stremio-zen.exe.old, and the app deletes that once the new one has had its
+#         window for a minute, or goes back to it if the new one won't open.
 # -Built  the commit that copy was built from. The app passes its own; without it, this checkout's.
 # -Check  only looks: exit 0 when there's nothing new, 10 when there is, 1 with the reason on the
 #         last line when it can't update.
@@ -122,11 +123,12 @@ function Move-To([string] $target, [string] $on) {
 # Puts $made where $exe is. The old one stays beside it as .old, and comes back if this fails.
 function Swap-In([string] $exe) {
     Copy-Item $made "$exe.new" -Force
+    # On the disk before it gets its name, or a power cut leaves an empty file with it.
+    $file = [System.IO.File]::Open("$exe.new", 'Open', 'ReadWrite')
+    try { $file.Flush($true) } finally { $file.Dispose() }
     $old = "$exe.old"
-    if (Test-Path $old) {
-        # Still in use when an earlier update hasn't been restarted into.
-        try { Remove-Item $old -Force } catch { $old = "$exe.old-$([DateTime]::UtcNow.Ticks)" }
-    }
+    # Then $exe hasn't shown yet that it opens, and that one has: it's the one to go back to.
+    if (Test-Path $old) { $old = "$exe.old-$([DateTime]::UtcNow.Ticks)" }
     $had = Test-Path $exe
     if ($had) { Move-Item $exe $old }
     try {

@@ -353,7 +353,7 @@ pub fn look(
     art.update(cx, |art, cx| art.get(link, area, window, cx))
 }
 
-/// An episode's still, too coarse to give anything away if it's `hidden`.
+/// An episode's still, too blurred to give anything away if it's `hidden`.
 pub fn still_of(
     art: &Entity<Art>,
     link: &Url,
@@ -362,12 +362,11 @@ pub fn still_of(
     window: &Window,
     cx: &mut App,
 ) -> Look {
-    let area = if hidden {
-        area.map(|side| side / 16.0)
+    if hidden {
+        art.update(cx, |art, cx| art.get_soft(link, area, window, cx))
     } else {
-        area
-    };
-    look(art, link, area, window, cx)
+        look(art, link, area, window, cx)
+    }
 }
 
 /// The picture over its whole box, fading in when it has just come. Over a page or a film nothing

@@ -7,6 +7,7 @@
 mod build;
 mod clean;
 mod group;
+mod trial;
 mod words;
 
 use std::{
@@ -37,6 +38,7 @@ use zen::{
 pub use build::{Outcome, Told, close};
 use build::{Plan, Progress, Share, Step, Stop};
 use clean::{Space, What};
+pub use trial::closed;
 
 use crate::{
     buttons::hint,
@@ -60,57 +62,31 @@ const TICK: Duration = Duration::from_secs(10);
 /// The first look waits until the app has settled, and then there's one an hour.
 const FIRST: Duration = Duration::from_secs(15);
 const EACH: Duration = Duration::from_secs(60 * 60);
-/// A new version has run this long before what it was built from goes.
+/// A new version has had its window this long before the last one goes, and what it was built from.
 const SETTLED: Duration = Duration::from_secs(60);
-/// What a swap that was cut off left is this old. Before, one may still be at it.
-const LEFT: Duration = Duration::from_secs(60 * 60);
 /// So many commits are named; the rest are counted.
 const NAMED: usize = 12;
 
 static EXE: OnceLock<PathBuf> = OnceLock::new();
 static AGAIN: AtomicBool = AtomicBool::new(false);
 
-/// Remembers the file this runs from, and deletes what an update left beside it.
+/// Remembers the file this runs from.
 pub fn started_from(exe: Option<PathBuf>) {
     let Some(exe) = exe else { return };
     installed_version(&exe);
-    if let (Some(folder), Some(name)) = (exe.parent(), exe.file_name()) {
-        let (folder, name) = (folder.to_owned(), name.to_string_lossy().into_owned());
-        // The one that started this may still be on its way out, and its file in use till then.
-        std::thread::spawn(move || {
-            for _ in 0..20 {
-                if remove_old(&folder, &name) {
-                    break;
-                }
-                std::thread::sleep(Duration::from_millis(500));
-            }
-        });
-    }
     let _ = EXE.set(exe);
 }
 
-/// Deletes `name.old` and its like, and says whether they're gone. One that still runs can't be.
-/// A `name.new` is there only for a moment, or for good when that was cut off.
-fn remove_old(folder: &Path, name: &str) -> bool {
-    let Ok(files) = fs::read_dir(folder) else {
-        return true;
-    };
-    let (old, new) = (format!("{name}.old"), format!("{name}.new"));
-    let mut gone = true;
-    for file in files.flatten() {
-        let Ok(about) = file.metadata() else { continue };
-        let is_left = || {
-            let age = about.modified().ok().and_then(|at| at.elapsed().ok());
-            age.is_some_and(|age| age > LEFT)
-        };
-        let called = file.file_name();
-        let called = called.to_string_lossy();
-        let goes = called.starts_with(&old) || called == new && is_left();
-        if about.is_file() && goes {
-            gone &= fs::remove_file(file.path()).is_ok();
-        }
-    }
-    gone
+/// Whether this version was taken out just now, since it hasn't opened the last times. Then the one
+/// before it is what `start` starts.
+pub fn is_taken_out(folder: &Path) -> bool {
+    exe().is_some_and(|exe| trial::start(folder, exe, &this_version()))
+}
+
+/// As it's told apart from others, and named to the user.
+fn this_version() -> String {
+    let commit = COMMIT.get(..8).unwrap_or("no commit");
+    format!("{} ({commit})", env!("CARGO_PKG_VERSION"))
 }
 
 /// The file this runs from.
@@ -514,7 +490,16 @@ impl UpdatesPage {
     }
 
     /// Looks now and then, for as long as the window is there.
-    pub fn watch_for_updates(&mut self, window: &Window, cx: &Context<Self>) {
+    pub fn watch_for_updates(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        trial::opened();
+        if let Some(version) = trial::taken_out(self.shared.now.folder()) {
+            self.updates.work = Work::Failed(format!(
+                "{version} closed by itself while it opened, twice. So the version before it is \
+                 back."
+            ));
+            self.updates.unsaid = true;
+            self.tell_how_it_ended(window, cx);
+        }
         self.updates.round = Some(cx.spawn_in(window, async move |this, cx| {
             let mut wait = FIRST;
             loop {
@@ -530,9 +515,16 @@ impl UpdatesPage {
                 }
             }
         }));
+        let folder = self.shared.now.folder().to_owned();
         self.updates.clears = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(SETTLED).await;
+            let passed = async move {
+                if let Some(exe) = exe() {
+                    trial::passed(&folder, exe);
+                }
+            };
+            cx.background_spawn(passed).await;
             loop {
-                cx.background_executor().timer(SETTLED).await;
                 // Not while a film plays from the same disk.
                 let waits = this.update(cx, |this, cx| {
                     let watches = this.shared.now.watch().is_some();
@@ -545,6 +537,7 @@ impl UpdatesPage {
                 if !waits.unwrap_or(false) {
                     return;
                 }
+                cx.background_executor().timer(SETTLED).await;
             }
         }));
     }
@@ -1159,38 +1152,5 @@ mod tests {
     fn what_was_kept_before_there_was_clearing_still_reads() {
         let kept: Kept = serde_json::from_str(r#"{"look":false,"source":null}"#).unwrap();
         assert!(!kept.look && kept.clear);
-    }
-
-    #[test]
-    fn only_what_an_update_left_is_deleted() {
-        let place = tempfile::tempdir().unwrap();
-        let names = [
-            "stremio-zen.exe",
-            "stremio-zen.exe.old",
-            "stremio-zen.exe.old-123",
-            "stremio-zen.exe.new",
-            "libmpv-2.dll",
-        ];
-        for name in names {
-            fs::write(place.path().join(name), "").unwrap();
-        }
-        let left = || {
-            assert!(remove_old(place.path(), "stremio-zen.exe"));
-            let files = fs::read_dir(place.path()).unwrap();
-            let mut names: Vec<_> = files
-                .map(|file| file.unwrap().file_name().into_string().unwrap())
-                .collect();
-            names.sort();
-            names
-        };
-        // The last may be on its way into place.
-        assert_eq!(
-            left(),
-            ["libmpv-2.dll", "stremio-zen.exe", "stremio-zen.exe.new"]
-        );
-        let new = fs::File::create(place.path().join("stremio-zen.exe.new")).unwrap();
-        new.set_modified(std::time::SystemTime::now() - 2 * LEFT)
-            .unwrap();
-        assert_eq!(left(), ["libmpv-2.dll", "stremio-zen.exe"]);
     }
 }

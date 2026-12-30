@@ -8,7 +8,7 @@ The app updates from source, by a pattern that other desktop apps built on Zen a
 - **Says so** with a dot on the account's button in the title bar, a badge on Updates in its menu, and one toast, never over a film. The Updates page shows the count and what the newest commits say.
 - **Nothing is fetched or built until *Update from source* is pressed.** Then the app does it itself (`crates/app/src/update/`), with no console anywhere: see [In the app](#in-the-app-without-a-terminal).
 - **Builds before replacing.** The `update` profile has its own folder, `target\update`, so the running copy isn't in the linker's way. A build that fails leaves the copy there was, and stays on offer.
-- **Replaces while it runs.** Windows lets a running exe be renamed, not overwritten: the old one becomes `stremio-zen.exe.old`, the new one takes its name, and if that fails the old one comes back. The next start deletes the `.old`, and since 0.22.6 also a `.new` that a swap left when it was cut off.
+- **Replaces while it runs.** Windows lets a running exe be renamed, not overwritten: the old one becomes `stremio-zen.exe.old`, the new one takes its name, and if that fails the old one comes back. The new file is forced to the disk before it gets its name. The `.old` stays until the new version has shown that it opens ([below](#a-new-version-that-wont-open)); a `.new` that a cut-off swap left goes with it.
 - **Never restarts by itself.** Once it's in place the page offers *Restart now*, and a toast does on any other page, or when the player is left. Else the new version is there from the next start.
 - **The data folder isn't touched**, apart from `updates.json` with this page's settings and `update.log`, which each update writes anew.
 
@@ -47,6 +47,18 @@ Since 0.19.0 closing hands the build on to the icon beside the clock, if that st
 **A failure** is a sentence that says what to do, for: no Git, no Rust, no C++ tools, a Rust that's too old, the network, a sign-in, an SSH key or a host that isn't known, a full disk, no memory left, a folder of another Windows account, and what the checkout itself doesn't allow. Anything else is the first error of git or cargo. *Open the log* has all they said (`update.log` in the data folder, without the passwords that web addresses can hold).
 
 **The script stays**, for updating by hand and for versions up to 0.16.1, which start it in a window. Both hold the same lock.
+
+## A new version that won't open
+
+Since 0.22.7 (`update/trial.rs`). Before, a new version deleted the last one as nearly the first thing it did, so one that crashed as it opened left nothing to go back to, and the updater is inside the app.
+
+- **It's on trial while there's a `.old`.** Each start with a window is counted in the data folder (`update-trial`). Closing the app as usual takes that back, and so does a minute with its window: then the `.old` is deleted.
+- **The third start after two that failed puts the last version back**, before anything else is opened, and starts it. That one says so in a toast and on Updates, and keeps offering the update: a later fix comes the same way. What the failed build made stays for the next one.
+- **Two updates without a start in between** keep the `.old` of the version that ran.
+- **Not covered**: a program Windows can't even load, since it has to run to put the last one back. Then rename `stremio-zen.exe.old` by hand, or run the setup. A PC that's switched off within a minute of the start, twice in a row, counts as failing too. And if the last version is 0.22.6 or older, it comes back without a word.
+- The icon beside the clock has no window, so its starts aren't counted.
+
+*Tried* on Linux with a build made to crash as its window opens, over one that works, and with the Windows build under Wine, ended by force as it opened: the third start had the last version back, and it said so.
 
 ## What an update leaves
 

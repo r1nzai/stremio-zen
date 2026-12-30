@@ -171,6 +171,10 @@ fn main() {
         std::process::exit(1);
     }
     update::started_from(exe);
+    if !alone && update::is_taken_out(&folder) {
+        return update::start(link.as_deref());
+    }
+    let data = folder.clone();
     let (bridge, changes) = match bridge::Bridge::start(&folder) {
         Ok(started) => started,
         Err(error) if alone => {
@@ -241,6 +245,7 @@ fn main() {
             cx.activate(true);
         });
     update::close();
+    update::closed(&data);
     if update::starts_again() {
         update::start(None);
     } else if tray::comes() {

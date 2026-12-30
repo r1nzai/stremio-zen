@@ -1,7 +1,7 @@
 //! What lies over the film: glass, with the picture soft behind it and bent at its edges. The film
 //! is what mpv draws, so mpv is told where the glass is and does that part
-//! (`player/src/glass.rs`). Here's the rest: a little tint, and the light on its edge. Without an
-//! mpv that can, it's darker instead.
+//! (`player/src/glass.rs`). Here's the rest: a little tint, the light on its edge, and Zen's own
+//! light that follows the pointer along that. Without an mpv that can, it's darker instead.
 
 use std::{
     cell::RefCell,
@@ -9,10 +9,12 @@ use std::{
 };
 
 use gpui::{
-    Bounds, Context, IntoElement, PathBuilder, Pixels, Styled, Window, canvas,
-    linear_color_stop as stop, linear_gradient_stops, point, prelude::*, px, white,
+    App, Bounds, Context, IntoElement, PathBuilder, Pixels, RenderOnce, Styled, Window, canvas,
+    div, linear_color_stop as stop, linear_gradient_stops, point, prelude::*, px,
+    transparent_black, white,
 };
 use player::Pane;
+use zen::GlowEdgeExt;
 
 use super::{FADE, Watch, light::Lights};
 use crate::look::OnPicture;
@@ -105,10 +107,11 @@ impl Watch {
         element.child(self.pane(round, fades))
     }
 
-    /// Has the film soft behind what this is put in.
+    /// Has the film soft behind what this is put in, and Zen's light on its edge.
     pub(super) fn pane(&self, round: Pixels, fades: bool) -> impl IntoElement + use<> {
         let (glass, has_glass) = (self.glass.clone(), self.state.has_glass);
-        canvas(
+        let is_seen = !fades || glass.seen() > 0.0;
+        let soft = canvas(
             move |bounds, window, _| {
                 let scale = window.scale_factor();
                 let device = |length: Pixels| f32::from(length) * scale;
@@ -129,7 +132,9 @@ impl Watch {
             },
         )
         .absolute()
-        .inset_0()
+        .inset_0();
+        let light = (has_glass && is_seen).then_some(EdgeLight { round });
+        div().absolute().inset_0().child(soft).children(light)
     }
 
     /// Tells mpv of the panes in this frame, if they've changed. `corner` is where its window
@@ -175,6 +180,26 @@ impl Watch {
         )
         .absolute()
         .size(px(0.0))
+    }
+}
+
+/// Zen's light near the pointer, along the edge of a pane. Zen draws it in a part's border, and
+/// clear glass has none of its own: this is one that can't be seen, for the light alone. Zen
+/// lights what's just inside the border, so this one lies just outside the pane.
+#[derive(IntoElement)]
+struct EdgeLight {
+    round: Pixels,
+}
+
+impl RenderOnce for EdgeLight {
+    fn render(self, window: &mut Window, _: &mut App) -> impl IntoElement {
+        div()
+            .absolute()
+            .inset(px(-1.0))
+            .rounded(self.round)
+            .border_1()
+            .border_color(transparent_black())
+            .glow_edge(window)
     }
 }
 

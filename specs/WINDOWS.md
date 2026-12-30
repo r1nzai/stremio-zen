@@ -64,11 +64,10 @@ Each line is something only the PC can tell. Write what you see beside it, or ju
 - [ ] The spotlight fades from one title to the next, without a jerk, and its buttons stay where they are.
 
 **In the taskbar, Alt+Tab and a dock** (0.16.0). For each: one Stremio Zen, with its name and icon, and a small picture that isn't empty.
-- [ ] On Board, with nothing playing.
+- [x] On Board, with nothing playing: a dock lists it.
 - [ ] While a film plays: the small picture is of the film with its controls, and moves. Also in fullscreen.
 - [ ] Minimized while a film plays.
 - [ ] After closing the film.
-- [ ] If a dock still leaves it out on Board, the reason is in the dock: [player.md](player.md#as-other-programs-see-it) has what it can compare.
 - [ ] While a film plays, open another app over it and click Stremio Zen again: the picture and its buttons are together at once.
 - [ ] Win+Ctrl+arrow to another virtual desktop while it plays: nothing of it is left there.
 
@@ -130,7 +129,7 @@ Each line is something only the PC can tell. Write what you see beside it, or ju
 - [ ] *Cancel* ends it: Task Manager shows no `cargo`, `rustc` or `link` a moment later. So does closing the app during a build.
 - [ ] Once built, it asks to restart and doesn't by itself. After *Restart now* your account and posters are still there.
 - [ ] Press it while something plays: the film goes on, and *Restart now* shows once you leave it.
-- [ ] Beside the exe there's no `stremio-zen.exe.old` a minute later.
+- [ ] Beside the exe there's no `stremio-zen.exe.old` two minutes later.
 
 **Watched and cached** (0.17.0)
 - [ ] The last episode of a season that has no next one, or a film, to its end: back on its page, with a tick. The official app and Trakt have it as watched.
@@ -212,6 +211,13 @@ Each line is something only the PC can tell. Write what you see beside it, or ju
 - [ ] With *Releases* or *Subtitles* open over a film, two lines of subtitles can be read to their end.
 - [ ] Minimize, maximize and close work by the mouse as before, with snap layouts on maximize. With Narrator on, each says its name.
 - [ ] During an update, the ring in the title bar has a round glow and no square.
+
+**The light on the glass** (0.22.7)
+- [ ] Along the edge of the player's bar and of the panels over a film, a light in the theme's glow follows the pointer. Faint, one line, and gone where the pointer isn't near.
+- [ ] The film stays as smooth while the pointer moves over the bar.
+
+**After an update** (0.22.7)
+- [ ] `stremio-zen.exe.old` is beside the exe at first, and gone a minute after the new version's window opened.
 
 **Clearing up after updates** (0.22.6)
 - [ ] A minute after the first start of 0.22.6, `target\update` in the source folder is gone, and *Build files* on the Updates page says there are none. If they're still there, the page or `log.txt` says why.
